@@ -61,7 +61,7 @@ func (s *ConfigService) Update(input *schemas.UpdateConfigInput) (*schemas.Confi
 		s.logger.Info("App config updated successfully in SQLite app_settings table")
 	}
 
-	return &s.cached, nil
+	return &updated, nil
 }
 
 func (s *ConfigService) Save(cfg *schemas.ConfigFile) error {

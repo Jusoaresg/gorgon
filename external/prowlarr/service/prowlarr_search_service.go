@@ -29,6 +29,8 @@ func (m *ProwlarrHostPortNotSet) IsProwlarrConfigWarn() bool {
 }
 
 var (
+	defaultLimiter       = rate.NewLimiter(5, 10)
+	defaultSemaphore     = make(chan struct{}, 5)
 	interactiveLimiter   = rate.NewLimiter(5, 10)
 	interactiveSemaphore = make(chan struct{}, 5)
 )
@@ -42,32 +44,14 @@ type ProwlarrSearchService struct {
 }
 
 func NewProwlarrSearchService(logger *slog.Logger) (*ProwlarrSearchService, error) {
-	return newProwlarrSearchService(logger, rate.Limit(5), 10, 5)
+	return newProwlarrSearchService(logger, defaultLimiter, defaultSemaphore)
 }
 
 func NewInteractiveProwlarrSearchService(logger *slog.Logger) (*ProwlarrSearchService, error) {
-	configFile, err := config.LoadConfig()
-	if err != nil {
-		return nil, err
-	}
-
-	host := configFile.ProwlarrHost
-	port := configFile.ProwlarrPort
-
-	if host == "" || port == "" {
-		return nil, &ProwlarrHostPortNotSet{}
-	}
-
-	return &ProwlarrSearchService{
-		ApiKey:     configFile.ProwlarrApiKey,
-		Logger:     logger,
-		APIService: *services.NewAPIService(fmt.Sprintf("%s:%s", host, port), logger),
-		limiter:    interactiveLimiter,
-		semaphore:  interactiveSemaphore,
-	}, nil
+	return newProwlarrSearchService(logger, interactiveLimiter, interactiveSemaphore)
 }
 
-func newProwlarrSearchService(logger *slog.Logger, limit rate.Limit, burst int, semSize int) (*ProwlarrSearchService, error) {
+func newProwlarrSearchService(logger *slog.Logger, limiter *rate.Limiter, semaphore chan struct{}) (*ProwlarrSearchService, error) {
 	configFile, err := config.LoadConfig()
 	if err != nil {
 		return nil, err
@@ -84,8 +68,8 @@ func newProwlarrSearchService(logger *slog.Logger, limit rate.Limit, burst int, 
 		ApiKey:     configFile.ProwlarrApiKey,
 		Logger:     logger,
 		APIService: *services.NewAPIService(fmt.Sprintf("%s:%s", host, port), logger),
-		limiter:    rate.NewLimiter(limit, burst),
-		semaphore:  make(chan struct{}, semSize),
+		limiter:    limiter,
+		semaphore:  semaphore,
 	}, nil
 }
 

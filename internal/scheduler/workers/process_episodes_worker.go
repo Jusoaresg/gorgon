@@ -41,26 +41,37 @@ func processEpisodesWorker(ctx context.Context, episodesChan <-chan model.Episod
 			if !ok {
 				return
 			}
-			episodeLogger.Info("Start processing episode",
-				slog.Int("episodeID", int(episode.ID)),
-				slog.Int64("showID", episode.ShowID),
-				slog.String("episodeName", episode.Name),
-			)
-			err := jobs.ProcessBackfillSingleEpisode(&episode, prowlarrService, qbittorrentService)
-			if err != nil {
-				episodeLogger.Error(
-					"Error processing single episode",
-					slog.Int("episodeID", int(episode.ID)),
-					slog.Int64("showID", episode.ShowID),
-					slog.String("episodeName", episode.Name),
-					slog.String("error", err.Error()))
-			} else {
-				episodeLogger.Info("Finished processing episode",
-					slog.Int("episodeID", int(episode.ID)),
-					slog.Int64("showID", episode.ShowID),
-					slog.String("episodeName", episode.Name),
+			func(ep model.Episode) {
+				defer func() {
+					if r := recover(); r != nil {
+						episodeLogger.Error(
+							"Recovered from panic processing backfill episode",
+							slog.Int64("episodeID", ep.ID),
+							slog.Any("panic", r),
+						)
+					}
+				}()
+				episodeLogger.Info("Start processing episode",
+					slog.Int("episodeID", int(ep.ID)),
+					slog.Int64("showID", ep.ShowID),
+					slog.String("episodeName", ep.Name),
 				)
-			}
+				err := jobs.ProcessBackfillSingleEpisode(&ep, prowlarrService, qbittorrentService)
+				if err != nil {
+					episodeLogger.Error(
+						"Error processing single episode",
+						slog.Int("episodeID", int(ep.ID)),
+						slog.Int64("showID", ep.ShowID),
+						slog.String("episodeName", ep.Name),
+						slog.String("error", err.Error()))
+				} else {
+					episodeLogger.Info("Finished processing episode",
+						slog.Int("episodeID", int(ep.ID)),
+						slog.Int64("showID", ep.ShowID),
+						slog.String("episodeName", ep.Name),
+					)
+				}
+			}(episode)
 		}
 	}
 }

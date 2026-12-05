@@ -42,6 +42,7 @@ func StartRssEpisodeFetcherWorker(ctx context.Context, workerCount int, prowlarr
 	rssProcessor := NewRssReleaseProcessor(config.GetSQLite())
 	searcher := &episodeService.EpisodeSearcher{}
 	seenReleases := make(map[string]time.Time)
+	var seenMu sync.Mutex
 
 	jobChan := make(chan EpisodeJob, workerCount)
 
@@ -67,16 +68,34 @@ func StartRssEpisodeFetcherWorker(ctx context.Context, workerCount int, prowlarr
 					if !ok {
 						return
 					}
-					err := rssProcessor.RssProcessRelease(job.Episode, job.Responses)
-					if err != nil {
-						logger.Error(
-							"failed to process episode",
-							slog.String("error", err.Error()),
-							slog.Int64("show_id", job.Episode.ShowID),
-							slog.Int64("episode_id", job.Episode.ID),
-						)
-						continue
-					}
+					func(j EpisodeJob) {
+						defer func() {
+							if r := recover(); r != nil {
+								logger.Error(
+									"Recovered from panic processing RSS episode job",
+									slog.Int64("episode_id", j.Episode.ID),
+									slog.Any("panic", r),
+								)
+							}
+						}()
+						err := rssProcessor.RssProcessRelease(j.Episode, j.Responses)
+						if err != nil {
+							logger.Error(
+								"failed to process episode",
+								slog.String("error", err.Error()),
+								slog.Int64("show_id", j.Episode.ShowID),
+								slog.Int64("episode_id", j.Episode.ID),
+							)
+							return
+						}
+						processedAt := time.Now()
+						seenMu.Lock()
+						for _, r := range j.Responses {
+							cacheKey := fmt.Sprintf("%d:%s:%s", j.Episode.ID, j.Episode.Tracking, releaseIdentifier(r))
+							seenReleases[cacheKey] = processedAt
+						}
+						seenMu.Unlock()
+					}(job)
 				}
 			}
 		}()
@@ -105,11 +124,13 @@ func StartRssEpisodeFetcherWorker(ctx context.Context, workerCount int, prowlarr
 
 			// Prune expired entries from seenReleases cache
 			now := time.Now()
+			seenMu.Lock()
 			for k, ts := range seenReleases {
 				if now.Sub(ts) > rssSeenCacheTTL {
 					delete(seenReleases, k)
 				}
 			}
+			seenMu.Unlock()
 
 			currentResponses, err := searcher.FetchRssFeed(rssFetchLimit)
 			if err != nil && prowlarrService != nil {
@@ -126,15 +147,16 @@ func StartRssEpisodeFetcherWorker(ctx context.Context, workerCount int, prowlarr
 
 			matchedJobs := rssProcessor.MatchReleasesToEpisodes(episodes, currentResponses)
 			for _, job := range matchedJobs {
-				// Filter out releases already evaluated for this specific episode and tracking state
+				// Filter out releases already successfully evaluated for this specific episode and tracking state
 				var unseenForEpisode []schema.SearchResponse
+				seenMu.Lock()
 				for _, r := range job.Responses {
 					cacheKey := fmt.Sprintf("%d:%s:%s", job.Episode.ID, job.Episode.Tracking, releaseIdentifier(r))
 					if _, seen := seenReleases[cacheKey]; !seen {
-						seenReleases[cacheKey] = now
 						unseenForEpisode = append(unseenForEpisode, r)
 					}
 				}
+				seenMu.Unlock()
 				if len(unseenForEpisode) == 0 {
 					continue
 				}

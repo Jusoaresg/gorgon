@@ -22,9 +22,11 @@ func StartVerifyEpisodeWasDeleted(ctx context.Context, callback func()) {
 			logger.Info("verification of deleted episodes stopped")
 			return
 		case <-ticker.C:
-			logger.Info("Starting to verifying if any episode has been deleted")
-			callback()
-			logger.Info("Verification of deleted episodes completed")
+			if callback != nil {
+				logger.Info("Starting to verifying if any episode has been deleted")
+				callback()
+				logger.Info("Verification of deleted episodes completed")
+			}
 		}
 	}
 }
