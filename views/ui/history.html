@@ -103,9 +103,14 @@
 </script>
 {{ end }}
 
-{{ define "history-list" }}
+{{ define "history-list-htmx" }}
 {{ $data := .Data }}
 <span id="history-total-pill" hx-swap-oob="true" class="history-total-pill">{{ $data.Total }} {{ if eq $data.Total 1 }}event{{ else }}events{{ end }}</span>
+{{ template "history-list" . }}
+{{ end }}
+
+{{ define "history-list" }}
+{{ $data := .Data }}
 {{ if not $data.Events }}
 <div class="history-empty">
     <div class="history-empty-icon-wrap">
@@ -163,7 +168,11 @@
     <div class="history-meta-row">
         {{ if $ev.Indexer }}
         <span class="history-meta-chip">
-            <svg class="history-meta-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9"></path></svg>
+            <svg class="history-meta-icon" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="10"></circle>
+                <path d="M2 12h20"></path>
+                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+            </svg>
             {{ $ev.Indexer }}
         </span>
         {{ end }}

@@ -161,5 +161,5 @@ func (h *Handler) HistoryItemsHTMX(c echo.Context) error {
 	}
 	c.Response().Header().Set("HX-Replace-Url", pushURL)
 
-	return c.Render(http.StatusOK, "history-list", views.PageData{Data: data})
+	return c.Render(http.StatusOK, "history-list-htmx", views.PageData{Data: data})
 }
