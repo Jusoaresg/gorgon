@@ -31,4 +31,5 @@ func RegisterShowRoutes(e *echo.Echo, deps *show.Dependencies) {
 	front.GET("show/:id/modal/edit", handler.EditShowModalHTMX)
 	front.GET("season/:id/modal/tracking", handler.ChangeSeasonTrackingModal)
 	front.GET("calendar/week", handler.CalendarWeekHTMX)
+	front.POST("shows/:id/scan", handler.ScanShowLibraryHTMX)
 }

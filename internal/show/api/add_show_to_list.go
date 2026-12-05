@@ -9,6 +9,7 @@ import (
 	episodeRepository "github.com/jusoaresg/gorgon/internal/episode/repository"
 	filterSettingsModel "github.com/jusoaresg/gorgon/internal/filter_settings/model"
 	filterSettingsRepository "github.com/jusoaresg/gorgon/internal/filter_settings/repository"
+	"github.com/jusoaresg/gorgon/internal/library"
 	seasonRepository "github.com/jusoaresg/gorgon/internal/season/repository"
 	"github.com/jusoaresg/gorgon/internal/show/model"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
@@ -187,6 +188,16 @@ func (h *Handler) addShowToListHandler(c echo.Context, request *showSchema.AddSh
 		h.Logger.Error("Failed to commit transaction", slog.String("error", err.Error()))
 		schemas.SendError(c, 500, "Failed to commit transaction")
 		return nil, err
+	}
+
+	if request.ScanExisting {
+		scanner := library.NewScanner(h.DB, h.Logger)
+		if _, scanErr := scanner.ScanShow(showID, "", false); scanErr != nil {
+			h.Logger.Warn("Failed to scan existing library files after adding show",
+				slog.Int64("show_id", showID),
+				slog.String("error", scanErr.Error()),
+			)
+		}
 	}
 
 	return &show, nil

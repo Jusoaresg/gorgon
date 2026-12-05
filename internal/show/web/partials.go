@@ -3,6 +3,7 @@ package web
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 	filterProfileRepository "github.com/jusoaresg/gorgon/internal/filter_profile/repository"
 	filterSettingsModel "github.com/jusoaresg/gorgon/internal/filter_settings/model"
 	filterSettingsRepository "github.com/jusoaresg/gorgon/internal/filter_settings/repository"
+	"github.com/jusoaresg/gorgon/internal/library"
 	seasonModel "github.com/jusoaresg/gorgon/internal/season/model"
 	seasonRepository "github.com/jusoaresg/gorgon/internal/season/repository"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
@@ -194,8 +196,66 @@ func (h *Handler) AddShowHTMX(c echo.Context) error {
 		return err
 	}
 
+	scanExisting := strings.EqualFold(c.FormValue("scan_existing"), "true") || strings.EqualFold(c.FormValue("scan_existing"), "on")
+	if scanExisting {
+		scanner := library.NewScanner(h.DB, logger)
+		if scanRes, scanErr := scanner.ScanShow(showID, "", false); scanErr != nil {
+			logger.Warn("Failed to scan existing library files after adding show",
+				slog.Int64("show_id", showID),
+				slog.String("error", scanErr.Error()),
+			)
+		} else if scanRes.UpdatedEpisodes > 0 {
+			logger.Info("Registered existing episodes on disk while adding show",
+				slog.Int64("show_id", showID),
+				slog.Int("updated_episodes", scanRes.UpdatedEpisodes),
+			)
+		}
+	}
+
 	c.Response().Header().Set("HX-Redirect", "/")
 	return c.NoContent(http.StatusOK)
+}
+
+func (h *Handler) ScanShowLibraryHTMX(c echo.Context) error {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		schemas.SendError(c, http.StatusBadRequest, "Invalid show ID")
+		return nil
+	}
+
+	dryRun := strings.EqualFold(c.QueryParam("dry_run"), "true") || strings.EqualFold(c.FormValue("dry_run"), "true")
+
+	logger := config.GetLogger()
+	scanner := library.NewScanner(h.DB, logger)
+	result, err := scanner.ScanShow(id, "", dryRun)
+	if err != nil {
+		logger.Error("Failed to scan show library",
+			slog.Int64("show_id", id),
+			slog.String("error", err.Error()),
+		)
+		schemas.SendError(c, http.StatusInternalServerError, "Failed to scan show library")
+		return nil
+	}
+
+	var toastMsg string
+	switch {
+	case !result.FolderFound:
+		toastMsg = "No show folder found on disk"
+	case result.DryRun:
+		toastMsg = fmt.Sprintf("Dry run: %d episode(s) matched (%d unmatched file(s))", result.MatchedEpisodes, len(result.UnmatchedFiles))
+	case result.UpdatedEpisodes > 0:
+		toastMsg = fmt.Sprintf("Registered %d existing episode(s) from disk", result.UpdatedEpisodes)
+	case result.SkippedExisting > 0:
+		toastMsg = fmt.Sprintf("Library up to date (%d episode(s) already tracked)", result.SkippedExisting)
+	default:
+		toastMsg = "Scan complete — no new episodes found on disk"
+	}
+
+	schemas.SendSuccess(c, "Scan Show Library", map[string]any{
+		"toastMessage": toastMsg,
+		"scanResult":   result,
+	})
+	return nil
 }
 
 type editShowModalData struct {
