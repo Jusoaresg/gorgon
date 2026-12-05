@@ -5,6 +5,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 	"github.com/jusoaresg/gorgon/config"
+	"github.com/jusoaresg/gorgon/internal/backup"
 	"github.com/jusoaresg/gorgon/internal/blacklist"
 	appConfig "github.com/jusoaresg/gorgon/internal/config"
 	"github.com/jusoaresg/gorgon/internal/downloads"
@@ -30,6 +31,7 @@ type Dependencies struct {
 	ShowSettings   *show_settings.Dependencies
 	FilterSettings *filter_settings.Dependencies
 	Blacklist      *blacklist.Dependencies
+	Backup         *backup.Dependencies
 	Logger         *slog.Logger
 	DB             *sqlx.DB
 }
@@ -50,6 +52,7 @@ func NewDependencies() *Dependencies {
 		ShowSettings:   show_settings.NewDependencies(db, logger),
 		FilterSettings: filter_settings.NewDependencies(db, logger),
 		Blacklist:      blacklist.NewDependencies(db, logger),
+		Backup:         backup.NewDependencies(db, logger),
 		Logger:         logger,
 		DB:             db,
 	}

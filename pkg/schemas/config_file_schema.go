@@ -38,6 +38,10 @@ type ConfigFile struct {
 	AuthApiKey        string `json:"authApiKey"`
 	AuthSessionSecret string `json:"-"`
 	AuthPublicHealth  bool   `json:"authPublicHealth"`
+
+	AutoBackupEnabled       bool `json:"autoBackupEnabled"`
+	AutoBackupIntervalHours int  `json:"autoBackupIntervalHours"`
+	AutoBackupRetention     int  `json:"autoBackupRetention"`
 }
 
 type FlexBool bool
@@ -107,6 +111,10 @@ type UpdateConfigInput struct {
 	AuthPassword     *string   `json:"authPassword"`
 	AuthApiKey       *string   `json:"authApiKey"`
 	AuthPublicHealth *FlexBool `json:"authPublicHealth"`
+
+	AutoBackupEnabled       *FlexBool `json:"autoBackupEnabled"`
+	AutoBackupIntervalHours *FlexInt  `json:"autoBackupIntervalHours"`
+	AutoBackupRetention     *FlexInt  `json:"autoBackupRetention"`
 }
 
 func setString(dst *string, src *string) {
@@ -167,4 +175,14 @@ func (c *ConfigFile) Apply(input *UpdateConfigInput) {
 	setString(&c.AuthUsername, input.AuthUsername)
 	setString(&c.AuthApiKey, input.AuthApiKey)
 	setFlexBool(&c.AuthPublicHealth, input.AuthPublicHealth)
+
+	setFlexBool(&c.AutoBackupEnabled, input.AutoBackupEnabled)
+	setFlexInt(&c.AutoBackupIntervalHours, input.AutoBackupIntervalHours)
+	if c.AutoBackupIntervalHours < 1 {
+		c.AutoBackupIntervalHours = 24
+	}
+	setFlexInt(&c.AutoBackupRetention, input.AutoBackupRetention)
+	if c.AutoBackupRetention < 1 {
+		c.AutoBackupRetention = 7
+	}
 }

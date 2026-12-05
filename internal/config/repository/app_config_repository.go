@@ -33,6 +33,9 @@ const (
 	KeyAuthApiKey                  = "auth.api_key"
 	KeyAuthSessionSecret           = "auth.session_secret"
 	KeyAuthPublicHealth            = "auth.public_health"
+	KeyBackupAutoEnabled           = "backup.auto_enabled"
+	KeyBackupIntervalHours         = "backup.interval_hours"
+	KeyBackupRetention             = "backup.retention"
 )
 
 const (
@@ -42,6 +45,7 @@ const (
 	CategoryStorage     = "storage"
 	CategoryTelegram    = "telegram"
 	CategorySecurity    = "security"
+	CategoryBackup      = "backup"
 )
 
 var KeyCategoryMap = map[string]string{
@@ -70,6 +74,9 @@ var KeyCategoryMap = map[string]string{
 	KeyAuthApiKey:                  CategorySecurity,
 	KeyAuthSessionSecret:           CategorySecurity,
 	KeyAuthPublicHealth:            CategorySecurity,
+	KeyBackupAutoEnabled:           CategoryBackup,
+	KeyBackupIntervalHours:         CategoryBackup,
+	KeyBackupRetention:             CategoryBackup,
 }
 
 type SettingRow struct {
@@ -214,6 +221,19 @@ func (r *AppConfigRepository) GetConfig() (*schemas.ConfigFile, error) {
 	if val, ok := m[KeyAuthPublicHealth]; ok {
 		cfg.AuthPublicHealth = parseBool(val, true)
 	}
+	if val, ok := m[KeyBackupAutoEnabled]; ok {
+		cfg.AutoBackupEnabled = parseBool(val, false)
+	}
+	if val, ok := m[KeyBackupIntervalHours]; ok {
+		if n, err := strconv.Atoi(val); err == nil && n >= 1 {
+			cfg.AutoBackupIntervalHours = n
+		}
+	}
+	if val, ok := m[KeyBackupRetention]; ok {
+		if n, err := strconv.Atoi(val); err == nil && n >= 1 {
+			cfg.AutoBackupRetention = n
+		}
+	}
 
 	return &cfg, nil
 }
@@ -259,6 +279,9 @@ func (r *AppConfigRepository) SaveConfig(config *schemas.ConfigFile) error {
 		KeyAuthApiKey:                  config.AuthApiKey,
 		KeyAuthSessionSecret:           config.AuthSessionSecret,
 		KeyAuthPublicHealth:            strconv.FormatBool(config.AuthPublicHealth),
+		KeyBackupAutoEnabled:           strconv.FormatBool(config.AutoBackupEnabled),
+		KeyBackupIntervalHours:         strconv.Itoa(maxInt(config.AutoBackupIntervalHours, 1)),
+		KeyBackupRetention:             strconv.Itoa(maxInt(config.AutoBackupRetention, 1)),
 	}
 
 	tx, err := r.db.Beginx()
@@ -340,6 +363,9 @@ func DefaultConfigFile(inDocker bool) schemas.ConfigFile {
 		AuthApiKey:                  "",
 		AuthSessionSecret:           "",
 		AuthPublicHealth:            true,
+		AutoBackupEnabled:           false,
+		AutoBackupIntervalHours:     24,
+		AutoBackupRetention:         7,
 	}
 
 	if inDocker {
@@ -354,6 +380,13 @@ func DefaultConfigFile(inDocker bool) schemas.ConfigFile {
 	}
 
 	return cfg
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 var _ AppConfigRepositoryInterface = (*AppConfigRepository)(nil)
