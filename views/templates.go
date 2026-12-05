@@ -198,52 +198,9 @@ func NewTemplate() *Template {
 			}
 			return pct
 		},
-		"torrentStateLabel": func(state string) string {
-			switch state {
-			case "downloading", "forcedDL", "forcedDownloading":
-				return "Downloading"
-			case "metaDL", "forcedMetaDL":
-				return "Fetching Metadata"
-			case "queuedDL", "queuedForChecking":
-				return "Queued"
-			case "stalledDL":
-				return "Stalled"
-			case "pausedDL", "stoppedDL":
-				return "Paused"
-			case "checkingDL", "checkingResumeData", "checkingForResume":
-				return "Checking"
-			case "allocating":
-				return "Allocating"
-			case "moving":
-				return "Moving"
-			case "uploading", "stalledUP", "queuedUP", "pausedUP", "stoppedUP", "forcedUP", "forcedUploading", "checkingUP":
-				return "Waiting to Import"
-			case "error":
-				return "Error"
-			case "missingFiles":
-				return "Missing Files"
-			case "unknown":
-				return "Unknown"
-			default:
-				s := strings.ToLower(state)
-				if strings.Contains(s, "pause") || strings.Contains(s, "stop") {
-					return "Paused"
-				}
-				if strings.Contains(s, "meta") {
-					return "Fetching Metadata"
-				}
-				if strings.Contains(s, "check") || strings.Contains(s, "allocat") {
-					return "Checking"
-				}
-				if strings.Contains(s, "up") || strings.Contains(s, "seed") {
-					return "Waiting to Import"
-				}
-				if strings.Contains(s, "dl") || strings.Contains(s, "down") {
-					return "Downloading"
-				}
-				return "Starting"
-			}
-		},
+		"torrentStateLabel": torrentStateLabel,
+		"orphanTorrentStateLabel": orphanTorrentStateLabel,
+		"shortHash": shortHash,
 		"torrentStateClass": func(state string) string {
 			switch state {
 			case "downloading", "forcedDL", "forcedDownloading":
@@ -423,5 +380,77 @@ func formatNextEpisodeLabel(episodes []episodeModel.Episode, status string) stri
 func formatNextEpisodeInfo(episodes []episodeModel.Episode, status string) string {
 	loc := config.GetAppLocation()
 	return formatNextEpisodeInfoAt(episodes, status, time.Now(), loc)
+}
+
+func torrentStateLabel(state string) string {
+	switch state {
+	case "downloading", "forcedDL", "forcedDownloading":
+		return "Downloading"
+	case "metaDL", "forcedMetaDL":
+		return "Fetching Metadata"
+	case "queuedDL", "queuedForChecking":
+		return "Queued"
+	case "stalledDL":
+		return "Stalled"
+	case "pausedDL", "stoppedDL":
+		return "Paused"
+	case "checkingDL", "checkingResumeData", "checkingForResume":
+		return "Checking"
+	case "allocating":
+		return "Allocating"
+	case "moving":
+		return "Moving"
+	case "uploading", "stalledUP", "queuedUP", "pausedUP", "stoppedUP", "forcedUP", "forcedUploading", "checkingUP":
+		return "Waiting to Import"
+	case "error":
+		return "Error"
+	case "missingFiles":
+		return "Missing Files"
+	case "unknown":
+		return "Unknown"
+	default:
+		s := strings.ToLower(state)
+		if strings.Contains(s, "pause") || strings.Contains(s, "stop") {
+			return "Paused"
+		}
+		if strings.Contains(s, "meta") {
+			return "Fetching Metadata"
+		}
+		if strings.Contains(s, "check") || strings.Contains(s, "allocat") {
+			return "Checking"
+		}
+		if strings.Contains(s, "up") || strings.Contains(s, "seed") {
+			return "Waiting to Import"
+		}
+		if strings.Contains(s, "dl") || strings.Contains(s, "down") {
+			return "Downloading"
+		}
+		return "Starting"
+	}
+}
+
+func orphanTorrentStateLabel(state string) string {
+	switch state {
+	case "uploading", "forcedUP", "forcedUploading":
+		return "Seeding"
+	case "stalledUP", "queuedUP", "pausedUP", "stoppedUP":
+		return "Completed"
+	case "checkingUP":
+		return "Checking"
+	default:
+		label := torrentStateLabel(state)
+		if label == "Waiting to Import" {
+			return "Completed"
+		}
+		return label
+	}
+}
+
+func shortHash(hash string) string {
+	h := strings.TrimSpace(hash)
+	if len(h) <= 8 {
+		return h
+	}
+	return h[:8]
 }
 

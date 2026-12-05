@@ -171,6 +171,15 @@
                         <svg class="download-stat-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 .55.45 1 1 1h14c.55 0 1-.45 1-1V7c0-.55-.45-1-1-1H5c-.55 0-1 .45-1 1zm2 3h12M6 13h4"></path></svg>
                         {{ formatBytes $item.Torrent.Completed }} / {{ formatBytes $item.Torrent.Size }}
                     </span>
+                    {{ if $item.Torrent.Hash }}
+                    <button type="button" class="download-stat download-hash-btn"
+                            data-hash="{{ $item.Torrent.Hash }}"
+                            title="Copy full hash: {{ $item.Torrent.Hash }}"
+                            onclick="copyTorrentHash(this.dataset.hash)">
+                        <svg class="download-stat-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14"></path></svg>
+                        {{ shortHash $item.Torrent.Hash }}
+                    </button>
+                    {{ end }}
                 </div>
             </div>
         </div>
@@ -206,10 +215,19 @@
                     <div class="orphaned-card-meta">
                         <span class="download-stat">{{ formatBytes $orphan.Size }}</span>
                         <span class="download-stat">Added {{ formatAge $orphan.AddedOn }}</span>
+                        {{ if $orphan.Hash }}
+                        <button type="button" class="download-stat download-hash-btn"
+                                data-hash="{{ $orphan.Hash }}"
+                                title="Copy full hash: {{ $orphan.Hash }}"
+                                onclick="copyTorrentHash(this.dataset.hash)">
+                            <svg class="download-stat-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14"></path></svg>
+                            {{ shortHash $orphan.Hash }}
+                        </button>
+                        {{ end }}
                     </div>
                 </div>
                 <div class="orphaned-card-right">
-                    <span class="download-state-badge state-{{ torrentStateClass $orphan.State }}">{{ torrentStateLabel $orphan.State }}</span>
+                    <span class="download-state-badge state-{{ torrentStateClass $orphan.State }}">{{ orphanTorrentStateLabel $orphan.State }}</span>
                     <button class="download-action-btn download-action-remove" title="Delete Orphaned Torrent"
                             hx-post="/front/downloads/remove"
                             hx-vals='{"hash": "{{ $orphan.Hash }}"}'

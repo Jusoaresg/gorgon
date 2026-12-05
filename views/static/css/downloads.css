@@ -338,6 +338,22 @@
     color: var(--text-muted);
 }
 
+.download-hash-btn {
+    background: transparent;
+    border: none;
+    padding: 0.1rem 0.35rem;
+    margin: -0.1rem -0.35rem;
+    border-radius: 5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.download-hash-btn:hover {
+    background-color: var(--tertiary-bg, rgba(255, 255, 255, 0.06));
+    color: var(--text-primary);
+}
+
 .downloads-empty {
     display: flex;
     flex-direction: column;

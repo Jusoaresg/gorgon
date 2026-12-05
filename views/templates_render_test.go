@@ -267,11 +267,17 @@ func TestRenderDownloadsOrphanedSection(t *testing.T) {
 		"hx-confirm=",
 		"Old.Show.S01E01.1080p",
 		"1.0 GB",
+		"Completed",
+		`data-hash="orphanhash1"`,
+		"orphanha",
 		`hx-vals='{"hash": "orphanhash1"}'`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("rendered orphaned section missing %q\n---\n%s", want, out)
 		}
+	}
+	if strings.Contains(out, "Waiting to Import") {
+		t.Errorf("orphaned torrent should not render misleading 'Waiting to Import' label\n---\n%s", out)
 	}
 }
 

@@ -1079,8 +1079,41 @@
         init();
     }
 
+    function copyTorrentHash(hash) {
+        if (!hash) return;
+        var onSuccess = function () {
+            displayToast('Hash copied: ' + hash.slice(0, 8), 'info');
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(hash).then(onSuccess).catch(function () {
+                fallbackCopyText(hash, onSuccess);
+            });
+            return;
+        }
+        fallbackCopyText(hash, onSuccess);
+    }
+
+    function fallbackCopyText(text, onSuccess) {
+        var el = document.createElement('textarea');
+        el.value = text;
+        el.setAttribute('readonly', '');
+        el.style.position = 'fixed';
+        el.style.opacity = '0';
+        document.body.appendChild(el);
+        el.select();
+        try {
+            if (document.execCommand('copy') && onSuccess) {
+                onSuccess();
+            }
+        } catch (e) {
+            // ignore clipboard errors
+        }
+        document.body.removeChild(el);
+    }
+
     window.showToast = showToast;
     window.toast = displayToast;
+    window.copyTorrentHash = copyTorrentHash;
     window.handleAliasAdded = handleAliasAdded;
     window.addShowSearchPatternRow = addShowSearchPatternRow;
 })();
