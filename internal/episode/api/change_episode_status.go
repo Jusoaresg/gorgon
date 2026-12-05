@@ -77,38 +77,41 @@ func (h *Handler) ChangeEpisodeStatus(c echo.Context) error {
 		downloadFolder = filepath.Join(cfg.QBittorrentDownloadFolder)
 	}
 
+	shouldCleanupMedia := request.Tracking != episodeModel.TrackingDownloaded && request.Tracking != episodeModel.TrackingSnatched
+
 	updatedCount := 0
 	failedCount := 0
 
 	for _, episode := range episodes {
 		episodeTorrent, hasTorrent := torrentsByEpisodeID[episode.ID]
-		hashes := episodeTorrent.AllHashes()
 
-		if len(hashes) > 0 {
-			qbit, qbitErr := getTorrentClient()
-			if qbitErr != nil || qbit == nil {
-				h.Logger.Error(
-					"Skipping episode status update because qBittorrent client is unavailable",
-					slog.Int64("episode_id", episode.ID),
-					slog.Any("hashes", hashes),
-				)
-				failedCount++
-				continue
+		if shouldCleanupMedia {
+			hashes := episodeTorrent.AllHashes()
+
+			if len(hashes) > 0 {
+				qbit, qbitErr := getTorrentClient()
+				if qbitErr != nil || qbit == nil {
+					h.Logger.Error(
+						"Skipping episode status update because qBittorrent client is unavailable",
+						slog.Int64("episode_id", episode.ID),
+						slog.Any("hashes", hashes),
+					)
+					failedCount++
+					continue
+				}
+
+				if err := qbit.DeleteTorrents(hashes, true); err != nil {
+					h.Logger.Error(
+						"Error while deleting torrent; keeping episode and torrent record intact",
+						slog.String("error", err.Error()),
+						slog.Int64("episode_id", episode.ID),
+						slog.Any("hashes", hashes),
+					)
+					failedCount++
+					continue
+				}
 			}
 
-			if err := qbit.DeleteTorrents(hashes, true); err != nil {
-				h.Logger.Error(
-					"Error while deleting torrent; keeping episode and torrent record intact",
-					slog.String("error", err.Error()),
-					slog.Int64("episode_id", episode.ID),
-					slog.Any("hashes", hashes),
-				)
-				failedCount++
-				continue
-			}
-		}
-
-		if request.Tracking != episodeModel.TrackingDownloaded {
 			show, showErr := h.ShowRepo.GetById(episode.ShowID)
 			episodeContents, contentErr := h.EpisodeContentRepo.ListByEpisodeId(episode.ID)
 			if contentErr == nil {
@@ -132,15 +135,15 @@ func (h *Handler) ChangeEpisodeStatus(c echo.Context) error {
 				_ = utils.DeleteSymlink(cfg.ShowsFolder, show.Name, episode, epContentModel.EpisodeContent{})
 				_ = utils.CleanBrokenSymlinksInSeason(cfg.ShowsFolder, show.Name, episode.Season)
 			}
-		}
 
-		if hasTorrent {
-			if err := h.EpisodeTorrentRepo.DeleteByEpisodeID(episode.ID); err != nil {
-				h.Logger.Error(
-					"Error while deleting episode torrent",
-					slog.String("error", err.Error()),
-					slog.Int64("episode_id", episode.ID),
-				)
+			if hasTorrent {
+				if err := h.EpisodeTorrentRepo.DeleteByEpisodeID(episode.ID); err != nil {
+					h.Logger.Error(
+						"Error while deleting episode torrent",
+						slog.String("error", err.Error()),
+						slog.Int64("episode_id", episode.ID),
+					)
+				}
 			}
 		}
 
@@ -157,7 +160,11 @@ func (h *Handler) ChangeEpisodeStatus(c echo.Context) error {
 		}
 
 		updatedCount++
-		episodeEvents.EmitEpisodeTrackingUpdatedEvent(episode.ID, episode.Tracking, "")
+		infoURL := ""
+		if !shouldCleanupMedia && hasTorrent {
+			infoURL = episodeTorrent.InfoUrl
+		}
+		episodeEvents.EmitEpisodeTrackingUpdatedEvent(episode.ID, episode.Tracking, infoURL)
 	}
 
 	if failedCount > 0 {

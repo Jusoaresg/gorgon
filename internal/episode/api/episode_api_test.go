@@ -158,7 +158,7 @@ func TestDeleteDownloadedEpisode_Success(t *testing.T) {
 	c.SetParamValues(strconv.FormatInt(epID, 10))
 
 	err := h.DeleteDownloadedEpisode(c)
-	if err != nil {
+	if err != nil || rec.Result().StatusCode == http.StatusBadRequest {
 		t.Skip("Config file not available in test environment")
 		return
 	}
@@ -202,7 +202,7 @@ func TestDeleteDownloadedEpisode_DeletesCurrentAndPreviousHashAndFiles(t *testin
 	// First torrent, then upgraded to second torrent -> PreviousHash preserved
 	_, err = h.EpisodeTorrentRepo.Upsert(episodeTorrentModel.EpisodeTorrent{EpisodeId: epID, Hash: "oldhash111"})
 	require.NoError(t, err)
-	_, err = h.EpisodeTorrentRepo.Upsert(episodeTorrentModel.EpisodeTorrent{EpisodeId: epID, Hash: "newhash222"})
+	_, err = h.EpisodeTorrentRepo.Upsert(episodeTorrentModel.EpisodeTorrent{EpisodeId: epID, Hash: "newhash222", PreviousHash: "oldhash111"})
 	require.NoError(t, err)
 
 	tmpDir := t.TempDir()
@@ -297,7 +297,7 @@ func TestDeleteDownloadedEpisode_QBittorrentFailurePreservesDBAndFiles(t *testin
 	c.SetParamValues(strconv.FormatInt(epID, 10))
 
 	err = h.DeleteDownloadedEpisode(c)
-	require.Error(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, http.StatusInternalServerError, rec.Result().StatusCode)
 
 	// Torrent record, content, file, and tracking must all remain intact for retry
@@ -399,6 +399,78 @@ func TestChangeEpisodeStatus_PartialFailureContinuesRemainingEpisodes(t *testing
 	torr2, err := h.EpisodeTorrentRepo.GetByEpisodeID(ep2ID)
 	require.NoError(t, err)
 	assert.Equal(t, "hash-fail-2", torr2.Hash)
+}
+
+func TestChangeEpisodeStatus_ToDownloadedPreservesTorrentAndFiles(t *testing.T) {
+	h, epRepo, showRepo, seasonRepo := newEpisodeTestHandler()
+	_, epID := createEpisodeWithDeps(t, epRepo, showRepo, seasonRepo)
+
+	ep, err := epRepo.GetByID(epID)
+	require.NoError(t, err)
+	ep.Tracking = episodeModel.TrackingSnatched
+	require.NoError(t, epRepo.Update(ep))
+
+	_, err = h.EpisodeTorrentRepo.Upsert(episodeTorrentModel.EpisodeTorrent{
+		EpisodeId: epID,
+		Hash:      "keep-torrent-hash",
+		InfoUrl:   "https://indexer.local/1",
+	})
+	require.NoError(t, err)
+
+	tmpDir := t.TempDir()
+	epFile := filepath.Join(tmpDir, "episode.mkv")
+	require.NoError(t, os.WriteFile(epFile, []byte("video"), 0644))
+	_, err = h.EpisodeContentRepo.Create(epContentModel.EpisodeContent{
+		EpisodeId: epID,
+		Name:      "episode.mkv",
+		FilePath:  epFile,
+	})
+	require.NoError(t, err)
+
+	fakeQbit := &fakeTorrentDeleter{}
+	h.NewTorrentClient = func(*slog.Logger) (qbittorrentService.TorrentDeleter, error) {
+		return fakeQbit, nil
+	}
+	h.LoadConfig = func() (*schemas.ConfigFile, error) {
+		return &schemas.ConfigFile{
+			QBittorrentDownloadFolder: tmpDir,
+			ShowsFolder:               tmpDir,
+		}, nil
+	}
+
+	body, err := json.Marshal(map[string]any{
+		"episode_ids": []int64{epID},
+		"tracking":    episodeModel.TrackingDownloaded,
+	})
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/database/show/episode/status", bytes.NewReader(body))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := echo.New().NewContext(req, rec)
+
+	err = h.ChangeEpisodeStatus(c)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, rec.Result().StatusCode)
+
+	// Torrent client must NOT have been asked to delete anything
+	assert.Empty(t, fakeQbit.deletedBatches)
+
+	// Episode torrent, content, and file on disk must remain intact
+	torr, err := h.EpisodeTorrentRepo.GetByEpisodeID(epID)
+	require.NoError(t, err)
+	assert.Equal(t, "keep-torrent-hash", torr.Hash)
+
+	contents, err := h.EpisodeContentRepo.ListByEpisodeId(epID)
+	require.NoError(t, err)
+	assert.Len(t, contents, 1)
+
+	_, statErr := os.Stat(epFile)
+	assert.NoError(t, statErr)
+
+	updatedEp, err := epRepo.GetByID(epID)
+	require.NoError(t, err)
+	assert.Equal(t, episodeModel.TrackingDownloaded, updatedEp.Tracking)
 }
 
 

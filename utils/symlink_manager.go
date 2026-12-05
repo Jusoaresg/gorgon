@@ -16,6 +16,150 @@ const (
 	LinkModeSymlink  = "symlink"
 )
 
+var videoExtensions = map[string]bool{
+	".mkv":  true,
+	".mp4":  true,
+	".avi":  true,
+	".m4v":  true,
+	".ts":   true,
+	".webm": true,
+	".mov":  true,
+	".wmv":  true,
+}
+
+var subtitleExtensions = map[string]bool{
+	".srt": true,
+	".ass": true,
+	".ssa": true,
+	".sub": true,
+	".vtt": true,
+	".idx": true,
+}
+
+func isVideoFile(name string) bool {
+	return videoExtensions[strings.ToLower(filepath.Ext(name))]
+}
+
+func isSubtitleFile(name string) bool {
+	return subtitleExtensions[strings.ToLower(filepath.Ext(name))]
+}
+
+func isInSampleDir(name string) bool {
+	normalized := strings.ReplaceAll(name, "\\", "/")
+	parts := strings.Split(normalized, "/")
+	for i := 0; i < len(parts)-1; i++ {
+		if strings.EqualFold(strings.TrimSpace(parts[i]), "sample") {
+			return true
+		}
+	}
+	return false
+}
+
+func hasSampleToken(name string) bool {
+	base := filepath.Base(strings.ReplaceAll(name, "\\", "/"))
+	stem := strings.TrimSuffix(base, filepath.Ext(base))
+	tokens := strings.FieldsFunc(strings.ToLower(stem), func(r rune) bool {
+		return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'))
+	})
+	for _, tok := range tokens {
+		if tok == "sample" {
+			return true
+		}
+	}
+	return false
+}
+
+// FilterMediaContents filters raw torrent contents to importable media files:
+// keeps the largest non-sample video file (skipping sample videos and non-media junk/archives)
+// along with all subtitle files.
+func FilterMediaContents(contents []epContentModel.EpisodeContent) []epContentModel.EpisodeContent {
+	var nonSampleVideos []epContentModel.EpisodeContent
+	var sampleNameVideos []epContentModel.EpisodeContent
+	var subtitles []epContentModel.EpisodeContent
+
+	for _, c := range contents {
+		if isVideoFile(c.Name) {
+			if isInSampleDir(c.Name) {
+				continue
+			}
+			if hasSampleToken(c.Name) {
+				sampleNameVideos = append(sampleNameVideos, c)
+			} else {
+				nonSampleVideos = append(nonSampleVideos, c)
+			}
+		} else if isSubtitleFile(c.Name) {
+			if isInSampleDir(c.Name) {
+				continue
+			}
+			subtitles = append(subtitles, c)
+		}
+	}
+
+	videos := nonSampleVideos
+	if len(videos) == 0 {
+		videos = sampleNameVideos
+	}
+
+	result := make([]epContentModel.EpisodeContent, 0, 1+len(subtitles))
+	if len(videos) > 0 {
+		best := videos[0]
+		for _, v := range videos[1:] {
+			if v.Size > best.Size {
+				best = v
+			}
+		}
+		result = append(result, best)
+	}
+	result = append(result, subtitles...)
+	return result
+}
+
+func extractSubtitleTag(name string) string {
+	base := filepath.Base(strings.ReplaceAll(name, "\\", "/"))
+	stem := strings.TrimSuffix(base, filepath.Ext(base))
+	if stem == "" {
+		return ""
+	}
+	parts := strings.Split(stem, ".")
+	last := strings.TrimSpace(parts[len(parts)-1])
+	if last != "" && len(last) <= 16 {
+		return NormalizeFileName(last)
+	}
+	return ""
+}
+
+// UniqueSymlinkPathForEpisode computes the destination link path for an episode file,
+// preserving a distinguishing suffix (e.g. subtitle language tag or numeric index) if
+// the default path is already present in usedPaths.
+func UniqueSymlinkPathForEpisode(showsFolder, showName string, episode episodeModel.Episode, episodeContent epContentModel.EpisodeContent, usedPaths map[string]bool) (string, error) {
+	destPath, err := SymlinkPathForEpisode(showsFolder, showName, episode, episodeContent)
+	if err != nil {
+		return "", err
+	}
+	if len(usedPaths) == 0 || !usedPaths[destPath] {
+		return destPath, nil
+	}
+
+	ext := filepath.Ext(destPath)
+	baseNoExt := strings.TrimSuffix(destPath, ext)
+
+	if isSubtitleFile(episodeContent.Name) {
+		if tag := extractSubtitleTag(episodeContent.Name); tag != "" {
+			candidate := fmt.Sprintf("%s.%s%s", baseNoExt, tag, ext)
+			if !usedPaths[candidate] {
+				return candidate, nil
+			}
+		}
+	}
+
+	for i := 2; ; i++ {
+		candidate := fmt.Sprintf("%s.%d%s", baseNoExt, i, ext)
+		if !usedPaths[candidate] {
+			return candidate, nil
+		}
+	}
+}
+
 // ShowFolderPath returns the absolute normalized path for a show's directory inside showsFolder.
 func ShowFolderPath(showsFolder, showName string) (string, error) {
 	normalizedShow := NormalizeFileName(showName)
@@ -488,9 +632,6 @@ func ReconcileEpisodeLink(
 		if currentPath != newDestPath {
 			if err := CheckCreateAllFolders(filepath.Dir(newDestPath)); err != nil {
 				return "", err
-			}
-			if _, err := os.Lstat(newDestPath); err == nil {
-				_ = os.Remove(newDestPath)
 			}
 			if err := os.Rename(currentPath, newDestPath); err != nil {
 				return "", err

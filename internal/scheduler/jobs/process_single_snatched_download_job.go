@@ -1,6 +1,8 @@
 package jobs
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -129,8 +131,11 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 
 	episodeTorrent, err := episodeTorrentRepo.GetByEpisodeID(ep.ID)
 	if err != nil {
-		logger.Info(fmt.Sprintf("Episode S%02d E%02d %s has no torrent associated, resetting to skipped.", ep.Season, ep.Number, ep.Name))
-		return resetToSkipped(ep, episodeRepo)
+		if errors.Is(err, sql.ErrNoRows) {
+			logger.Info(fmt.Sprintf("Episode S%02d E%02d %s has no torrent associated, resetting to skipped.", ep.Season, ep.Number, ep.Name))
+			return resetToSkipped(ep, episodeRepo)
+		}
+		return err
 	}
 
 	var torrentResponse []schema.CheckTorrentResponse
@@ -303,17 +308,21 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 		safeDB.Write.Lock()
 		defer safeDB.Write.Unlock()
 
-		ep.Tracking = model.TrackingDownloaded
+		rawContents, err := qbittorrentService.GetContent(torrent.Hash)
+		if err != nil {
+			return err
+		}
+		contents := utils.FilterMediaContents(rawContents)
+		if len(contents) == 0 {
+			return fmt.Errorf("torrent %s for episode %d contains no importable media files", torrent.Hash, ep.ID)
+		}
 
-		contents, err := qbittorrentService.GetContent(torrent.Hash)
+		showRepo := showRepository.NewShowRepository(safeDB.Db)
+		show, err := showRepo.GetById(ep.ShowID)
 		if err != nil {
 			return err
 		}
 
-		showRepo := showRepository.NewShowRepository(config.GetSQLite())
-		show, err := showRepo.GetById(ep.ShowID)
-
-		// Atomic cleanup of prior torrent/files/symlinks if this download is an upgrade
 		existingContents, _ := episodeContentRepo.ListByEpisodeId(ep.ID)
 		hasDistinctPrevious := episodeTorrent.HasPrevious() && !strings.EqualFold(episodeTorrent.PreviousHash, episodeTorrent.Hash)
 		wasUpgrade := len(existingContents) > 0 || hasDistinctPrevious
@@ -330,52 +339,43 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 			}
 		}
 
-		downloadFolder, _ := paths.GetTorrentDownloadFolder()
-		for _, ec := range existingContents {
-			if !sameFileSet[ec.Name] && downloadFolder != "" && ec.Name != "" {
-				_, _ = utils.DeleteFile(downloadFolder, ec.Name)
-			}
-			if cfg != nil && show.Name != "" {
-				_ = utils.DeleteSymlink(cfg.ShowsFolder, show.Name, *ep, ec)
-			}
-			_ = episodeContentRepo.DeleteById(ec.ID)
-		}
-		if cfg != nil && show.Name != "" {
-			_ = utils.DeleteSymlink(cfg.ShowsFolder, show.Name, *ep, epContentModel.EpisodeContent{})
-			_ = utils.CleanBrokenSymlinksInSeason(cfg.ShowsFolder, show.Name, ep.Season)
-		}
+		ep.Tracking = model.TrackingDownloaded
 
-		tx, err := config.GetSQLite().Beginx()
+		tx, err := safeDB.Db.Beginx()
 		if err != nil {
 			return err
 		}
+		defer tx.Rollback()
+
 		if err := episodeRepo.UpdateTx(tx, *ep); err != nil {
-			tx.Rollback()
 			return err
 		}
 		if episodeTorrent.HasPrevious() && !hasDistinctPrevious {
 			if err := episodeTorrentRepo.ClearPreviousTx(tx, ep.ID); err != nil {
-				tx.Rollback()
 				return err
 			}
 		}
+		if err := episodeContentRepo.DeleteByEpisodeIDTx(tx, ep.ID); err != nil {
+			return err
+		}
 
 		var createdLinks []string
+		createdLinkSet := make(map[string]bool, len(contents))
+		cleanupCreatedLinks := func() {
+			for _, p := range createdLinks {
+				_ = os.Remove(p)
+			}
+		}
+
 		for _, content := range contents {
-			destPath, err := utils.SymlinkPathForEpisode(cfg.ShowsFolder, show.Name, *ep, content)
+			destPath, err := utils.UniqueSymlinkPathForEpisode(cfg.ShowsFolder, show.Name, *ep, content, createdLinkSet)
 			if err != nil {
-				for _, p := range createdLinks {
-					_ = os.Remove(p)
-				}
-				tx.Rollback()
+				cleanupCreatedLinks()
 				return err
 			}
 			episodeDownloadFile, err := paths.GetEpisodeDownloadFile(content.Name)
 			if err != nil {
-				for _, p := range createdLinks {
-					_ = os.Remove(p)
-				}
-				tx.Rollback()
+				cleanupCreatedLinks()
 				return err
 			}
 
@@ -386,29 +386,42 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 					slog.String("to", destPath),
 					slog.String("error", err.Error()),
 				)
-				for _, p := range createdLinks {
-					_ = os.Remove(p)
-				}
-				tx.Rollback()
+				cleanupCreatedLinks()
 				return err
 			}
 			createdLinks = append(createdLinks, destPath)
+			createdLinkSet[destPath] = true
 
 			content.FilePath = destPath
 			content.EpisodeId = ep.ID
 			if _, err := episodeContentRepo.CreateTx(tx, content); err != nil {
-				for _, p := range createdLinks {
-					_ = os.Remove(p)
-				}
+				cleanupCreatedLinks()
 				return err
 			}
 		}
 
 		if err := tx.Commit(); err != nil {
-			for _, p := range createdLinks {
-				_ = os.Remove(p)
-			}
+			cleanupCreatedLinks()
 			return err
+		}
+
+		// Clean up obsolete links and download files only after the new links and DB transaction are committed
+		downloadFolder, _ := paths.GetTorrentDownloadFolder()
+		for _, ec := range existingContents {
+			if cfg != nil && show.Name != "" {
+				if oldPath, pathErr := utils.ResolveStoredLinkPath(cfg.ShowsFolder, show.Name, *ep, ec); pathErr == nil && !createdLinkSet[oldPath] {
+					_ = os.Remove(oldPath)
+				}
+				if computedPath, pathErr := utils.SymlinkPathForEpisode(cfg.ShowsFolder, show.Name, *ep, ec); pathErr == nil && !createdLinkSet[computedPath] {
+					_ = os.Remove(computedPath)
+				}
+			}
+			if !sameFileSet[ec.Name] && downloadFolder != "" && ec.Name != "" {
+				_, _ = utils.DeleteFile(downloadFolder, ec.Name)
+			}
+		}
+		if cfg != nil && show.Name != "" {
+			_ = utils.CleanBrokenSymlinksInSeason(cfg.ShowsFolder, show.Name, ep.Season)
 		}
 
 		if hasDistinctPrevious {

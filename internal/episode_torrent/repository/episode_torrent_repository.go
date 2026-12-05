@@ -57,38 +57,26 @@ func (s *EpisodeTorrentRepository) Upsert(t model.EpisodeTorrent) (int64, error)
 	ON CONFLICT(episode_id) DO UPDATE SET
 		previous_hash = CASE
 			WHEN :previous_hash != '' THEN :previous_hash
-			WHEN episode_torrents.hash != '' AND LOWER(episode_torrents.hash) != LOWER(:hash)
-			THEN episode_torrents.hash
 			ELSE episode_torrents.previous_hash
 		END,
 		previous_title = CASE
 			WHEN :previous_hash != '' THEN :previous_title
-			WHEN episode_torrents.hash != '' AND LOWER(episode_torrents.hash) != LOWER(:hash)
-			THEN episode_torrents.title
 			ELSE episode_torrents.previous_title
 		END,
 		previous_indexer = CASE
 			WHEN :previous_hash != '' THEN :previous_indexer
-			WHEN episode_torrents.hash != '' AND LOWER(episode_torrents.hash) != LOWER(:hash)
-			THEN episode_torrents.indexer
 			ELSE episode_torrents.previous_indexer
 		END,
 		previous_info_url = CASE
 			WHEN :previous_hash != '' THEN :previous_info_url
-			WHEN episode_torrents.hash != '' AND LOWER(episode_torrents.hash) != LOWER(:hash)
-			THEN episode_torrents.info_url
 			ELSE episode_torrents.previous_info_url
 		END,
 		previous_publish_date = CASE
 			WHEN :previous_hash != '' THEN :previous_publish_date
-			WHEN episode_torrents.hash != '' AND LOWER(episode_torrents.hash) != LOWER(:hash)
-			THEN episode_torrents.publish_date
 			ELSE episode_torrents.previous_publish_date
 		END,
 		previous_score = CASE
 			WHEN :previous_hash != '' THEN :previous_score
-			WHEN episode_torrents.hash != '' AND LOWER(episode_torrents.hash) != LOWER(:hash)
-			THEN episode_torrents.score
 			ELSE episode_torrents.previous_score
 		END,
 		hash = :hash,
@@ -162,38 +150,26 @@ func (s *EpisodeTorrentRepository) UpsertTx(tx *sqlx.Tx, t model.EpisodeTorrent)
 	ON CONFLICT(episode_id) DO UPDATE SET
 		previous_hash = CASE
 			WHEN :previous_hash != '' THEN :previous_hash
-			WHEN episode_torrents.hash != '' AND LOWER(episode_torrents.hash) != LOWER(:hash)
-			THEN episode_torrents.hash
 			ELSE episode_torrents.previous_hash
 		END,
 		previous_title = CASE
 			WHEN :previous_hash != '' THEN :previous_title
-			WHEN episode_torrents.hash != '' AND LOWER(episode_torrents.hash) != LOWER(:hash)
-			THEN episode_torrents.title
 			ELSE episode_torrents.previous_title
 		END,
 		previous_indexer = CASE
 			WHEN :previous_hash != '' THEN :previous_indexer
-			WHEN episode_torrents.hash != '' AND LOWER(episode_torrents.hash) != LOWER(:hash)
-			THEN episode_torrents.indexer
 			ELSE episode_torrents.previous_indexer
 		END,
 		previous_info_url = CASE
 			WHEN :previous_hash != '' THEN :previous_info_url
-			WHEN episode_torrents.hash != '' AND LOWER(episode_torrents.hash) != LOWER(:hash)
-			THEN episode_torrents.info_url
 			ELSE episode_torrents.previous_info_url
 		END,
 		previous_publish_date = CASE
 			WHEN :previous_hash != '' THEN :previous_publish_date
-			WHEN episode_torrents.hash != '' AND LOWER(episode_torrents.hash) != LOWER(:hash)
-			THEN episode_torrents.publish_date
 			ELSE episode_torrents.previous_publish_date
 		END,
 		previous_score = CASE
 			WHEN :previous_hash != '' THEN :previous_score
-			WHEN episode_torrents.hash != '' AND LOWER(episode_torrents.hash) != LOWER(:hash)
-			THEN episode_torrents.score
 			ELSE episode_torrents.previous_score
 		END,
 		hash = :hash,
@@ -339,6 +315,13 @@ func (s *EpisodeTorrentRepository) DeleteByEpisodeID(episodeID int64) error {
 	return nil
 }
 
+func (s *EpisodeTorrentRepository) DeleteByEpisodeIDTx(tx *sqlx.Tx, episodeID int64) error {
+	if _, err := tx.Exec("DELETE FROM episode_torrents WHERE episode_id = ?", episodeID); err != nil {
+		return err
+	}
+	return nil
+}
+
 func (s *EpisodeTorrentRepository) DeleteByEpisodeIDs(episodeIDs ...int64) error {
 	if len(episodeIDs) <= 0 {
 		return nil
@@ -374,5 +357,6 @@ type EpisodeTorrentRepositoryInterface interface {
 	GetByHash(hash string) (model.EpisodeTorrent, error)
 	ListByEpisodeIDs(episodeIDs []int64) ([]model.EpisodeTorrent, error)
 	DeleteByEpisodeID(episodeID int64) error
+	DeleteByEpisodeIDTx(tx *sqlx.Tx, episodeID int64) error
 	DeleteByEpisodeIDs(episodeIDs ...int64) error
 }

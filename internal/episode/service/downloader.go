@@ -9,6 +9,7 @@ import (
 	"github.com/jusoaresg/gorgon/external/prowlarr/schema"
 	qbittorrentService "github.com/jusoaresg/gorgon/external/qbittorrent/service"
 	"github.com/jusoaresg/gorgon/internal/episode/model"
+	episodeRepository "github.com/jusoaresg/gorgon/internal/episode/repository"
 	episodeTorrentRepository "github.com/jusoaresg/gorgon/internal/episode_torrent/repository"
 )
 
@@ -103,10 +104,18 @@ func (d *EpisodeDownloader) UpgradeEpisode(ep model.Episode, response schema.Sea
 	// If superseding an in-progress snatched torrent (not the downloaded one), record its hash
 	// so we can remove the superseded download once the new torrent is safely added.
 	var supersededSnatchedHash string
-	if ep.Tracking == model.TrackingSnatched {
-		if db := d.getDB(); db != nil {
+	if db := d.getDB(); db != nil {
+		tracking := ep.Tracking
+		epRepo := episodeRepository.NewEpisodeRepository(db)
+		if currentEp, err := epRepo.GetByID(ep.ID); err == nil {
+			tracking = currentEp.Tracking
+		}
+		if tracking == model.TrackingSnatched {
 			epTorrentRepo := episodeTorrentRepository.NewEpisodeTorrentRepository(db)
-			if existing, err := epTorrentRepo.GetByEpisodeID(ep.ID); err == nil && existing.Hash != "" && !strings.EqualFold(existing.Hash, response.InfoHash) {
+			if existing, err := epTorrentRepo.GetByEpisodeID(ep.ID); err == nil &&
+				existing.Hash != "" &&
+				!strings.EqualFold(existing.Hash, response.InfoHash) &&
+				!strings.EqualFold(existing.Hash, existing.PreviousHash) {
 				supersededSnatchedHash = existing.Hash
 			}
 		}

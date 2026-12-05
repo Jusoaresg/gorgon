@@ -98,6 +98,13 @@ func (s *EpisodeContentRepository) DeleteById(id int64) error {
 	return nil
 }
 
+func (s *EpisodeContentRepository) DeleteByEpisodeIDTx(tx *sqlx.Tx, episodeID int64) error {
+	if _, err := tx.Exec("DELETE FROM episode_contents WHERE episode_id = ?", episodeID); err != nil {
+		return err
+	}
+	return nil
+}
+
 func (s *EpisodeContentRepository) List() ([]model.EpisodeContent, error) {
 	var contents []model.EpisodeContent
 	if err := s.db.Select(&contents, "SELECT * FROM episode_contents"); err != nil {

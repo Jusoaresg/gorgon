@@ -272,3 +272,58 @@ func TestReconcileEpisodeLink_RenamesDiskTBAWhenDBAlreadyHasNewName(t *testing.T
 	_, err = os.Lstat(ep10Path)
 	assert.NoError(t, err, "Episode 10 must remain untouched")
 }
+
+func TestFilterMediaContents_SkipsSamplesJunkAndPicksLargestVideo(t *testing.T) {
+	raw := []epContentModel.EpisodeContent{
+		{Name: "Release/README.txt", Size: 1024},
+		{Name: "Release/info.nfo", Size: 2048},
+		{Name: "Release/cover.jpg", Size: 50000},
+		{Name: "Release/archive.rar", Size: 900000000},
+		{Name: "Release/Sample/Show.S01E01.sample.mkv", Size: 50000000},
+		{Name: "Release/Show.S01E01.sample.mkv", Size: 40000000},
+		{Name: "Release/Show.S01E01.extras.mp4", Size: 100000000},
+		{Name: "Release/Show.S01E01.1080p.mkv", Size: 1500000000},
+		{Name: "Release/Subs/Show.S01E01.eng.srt", Size: 65000},
+		{Name: "Release/Subs/Show.S01E01.por.srt", Size: 62000},
+	}
+
+	filtered := FilterMediaContents(raw)
+	assert.Len(t, filtered, 3)
+	assert.Equal(t, "Release/Show.S01E01.1080p.mkv", filtered[0].Name)
+	assert.Equal(t, "Release/Subs/Show.S01E01.eng.srt", filtered[1].Name)
+	assert.Equal(t, "Release/Subs/Show.S01E01.por.srt", filtered[2].Name)
+}
+
+func TestFilterMediaContents_OnlyJunkReturnsEmpty(t *testing.T) {
+	raw := []epContentModel.EpisodeContent{
+		{Name: "Release/info.nfo", Size: 1024},
+		{Name: "Release/archive.zip", Size: 500000},
+	}
+
+	filtered := FilterMediaContents(raw)
+	assert.Empty(t, filtered)
+}
+
+func TestUniqueSymlinkPathForEpisode_DeduplicatesMultipleSubtitles(t *testing.T) {
+	tempDir := t.TempDir()
+	ep := episodeModel.Episode{Season: 1, Number: 1, Name: "Pilot"}
+	used := make(map[string]bool)
+
+	p1, err := UniqueSymlinkPathForEpisode(tempDir, "My Show", ep, epContentModel.EpisodeContent{Name: "Subs/Show.S01E01.eng.srt"}, used)
+	assert.NoError(t, err)
+	used[p1] = true
+
+	p2, err := UniqueSymlinkPathForEpisode(tempDir, "My Show", ep, epContentModel.EpisodeContent{Name: "Subs/Show.S01E01.por.srt"}, used)
+	assert.NoError(t, err)
+	used[p2] = true
+
+	p3, err := UniqueSymlinkPathForEpisode(tempDir, "My Show", ep, epContentModel.EpisodeContent{Name: "Subs/Show.S01E01.por.srt"}, used)
+	assert.NoError(t, err)
+	used[p3] = true
+
+	assert.NotEqual(t, p1, p2)
+	assert.NotEqual(t, p2, p3)
+	assert.NotEqual(t, p1, p3)
+	assert.Contains(t, p2, ".por.srt")
+	assert.Contains(t, p3, ".2.srt")
+}
