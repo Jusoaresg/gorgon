@@ -18,4 +18,7 @@ func RegisterDownloadsRoutes(e *echo.Echo, deps *downloads.Dependencies) {
 	front.POST("downloads/resume", handler.ResumeDownload)
 	front.POST("downloads/import", handler.ImportDownload)
 	front.POST("downloads/orphans/clean", handler.CleanOrphanedDownloads)
+	front.GET("downloads/orphans/:hash/modal/import", handler.OrphanImportModalHTMX)
+	front.GET("downloads/orphans/episodes", handler.OrphanImportEpisodesHTMX)
+	front.POST("downloads/orphans/import", handler.ManualImportOrphan)
 }
