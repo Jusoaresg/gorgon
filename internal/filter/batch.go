@@ -19,8 +19,9 @@ var (
 	// Standard season + episode range: S01E01-E12, S01E01-12, S01E01~E12, S01E01~12, S01.E01-E12
 	batchSeasonEpRangeRe = regexp.MustCompile(`(?i)\b[sS](\d{1,2})[\s._\-]?[eE](\d{1,3})\s*[-–—~]\s*[eE]?(\d{1,3})\b`)
 
-	// Multi-season range: S01-S02, S01-02, S01~S03, Season 1-3, Seasons 1-3
-	batchMultiSeasonRe = regexp.MustCompile(`(?i)(?:\b[sS](\d{1,2})\s*[-–—~]\s*[sS]?(\d{1,2})\b|\bseasons?[\s._\-]*(\d{1,2})\s*[-–—~]\s*(?:season[\s._\-]*)?(\d{1,2})\b)`)
+	// Multi-season range: S01-S02, S01-02, S01~S03, Season 1-3, Seasons 1-3, Season 1 - Season 3
+	// Avoid matching "Season 2 - 03" (where " - " separates season from an anime episode number).
+	batchMultiSeasonRe = regexp.MustCompile(`(?i)(?:\b[sS](\d{1,2})(?:\s*[-–—~]\s*[sS]|[-–—~])(\d{1,2})\b|\bseasons?[\s._\-]*(\d{1,2})(?:\s*[-–—~]\s*season[\s._\-]*|[-–—~]|\s*~\s*)(\d{1,2})\b)`)
 
 	// Explicit episode-word range: E01-E12, E01-12, Ep 01-12, Episode 01-12, Episodes 01~12
 	batchEpWordRangeRe = regexp.MustCompile(`(?i)\b(?:[eE]|ep\.?|episodes?)[\s._\-]*(\d{1,4})\s*[-–—~]\s*(?:[eE]|ep\.?|episodes?)?[\s._\-]*(\d{1,4})\b`)
@@ -135,16 +136,7 @@ func IsBatchRelease(title string) (isBatch bool, season int, startEp int, endEp 
 		}
 	}
 
-	// 4. Bare numeric episode range: 01-12, 01~12, (01-12), [01-12]
-	if ep1, ep2, ok := extractBareEpisodeRange(cleaned); ok {
-		s := 0
-		if hasExplicitSeason {
-			s = explicitSeason
-		}
-		return true, s, ep1, ep2
-	}
-
-	// 5. Volume range: Vol.1-3
+	// 4. Volume range: Vol.1-3 (must be checked before bare numeric range so ".1-3" is not treated as E01-E03)
 	if m := batchVolRangeRe.FindStringSubmatch(cleaned); len(m) > 2 {
 		v1, _ := strconv.Atoi(m[1])
 		v2, _ := strconv.Atoi(m[2])
@@ -155,6 +147,15 @@ func IsBatchRelease(title string) (isBatch bool, season int, startEp int, endEp 
 			}
 			return true, s, 0, 0
 		}
+	}
+
+	// 5. Bare numeric episode range: 01-12, 01~12, (01-12), [01-12]
+	if ep1, ep2, ok := extractBareEpisodeRange(cleaned); ok {
+		s := 0
+		if hasExplicitSeason {
+			s = explicitSeason
+		}
+		return true, s, ep1, ep2
 	}
 
 	// 6. Explicit batch / pack keywords: [Batch], (Batch), Complete, Season Pack, BD Box, etc.
