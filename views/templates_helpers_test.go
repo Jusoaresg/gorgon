@@ -119,3 +119,12 @@ func TestFormatNextEpisodeLabelAndInfo(t *testing.T) {
 		assert.Equal(t, "S01E06 • Sep 29", info)
 	})
 }
+
+func TestFormatAgeAt(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	assert.Equal(t, "Unknown", formatAgeAt(0, now))
+	assert.Equal(t, "just now", formatAgeAt(now.Add(-30*time.Second).Unix(), now))
+	assert.Equal(t, "15m ago", formatAgeAt(now.Add(-15*time.Minute).Unix(), now))
+	assert.Equal(t, "5h ago", formatAgeAt(now.Add(-5*time.Hour).Unix(), now))
+	assert.Equal(t, "3d ago", formatAgeAt(now.Add(-72*time.Hour).Unix(), now))
+}

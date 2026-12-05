@@ -413,6 +413,109 @@
     flex-shrink: 0;
 }
 
+.orphaned-section {
+    margin-top: 2.5rem;
+    padding-top: 1.75rem;
+    border-top: 1px solid var(--border-color);
+}
+
+.orphaned-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
+    margin-bottom: 1rem;
+}
+
+.orphaned-title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.orphaned-header h2 {
+    font-size: 1.2rem;
+    font-weight: 700;
+    margin: 0;
+}
+
+.orphaned-header p {
+    margin: 0.2rem 0 0 0;
+    font-size: 0.85rem;
+}
+
+.orphaned-count {
+    background-color: rgba(245, 158, 11, 0.15);
+    border: 1px solid rgba(245, 158, 11, 0.3);
+    color: var(--warning);
+    padding: 0.15rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+.orphaned-clean-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    border-color: rgba(239, 68, 68, 0.45);
+    color: var(--danger);
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.orphaned-clean-btn:hover {
+    background-color: rgba(239, 68, 68, 0.12);
+    border-color: var(--danger);
+    color: var(--danger);
+}
+
+.orphaned-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+.orphaned-card {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.85rem 1.15rem;
+    background-color: var(--secondary-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+}
+
+.orphaned-card-info {
+    min-width: 0;
+    flex: 1;
+}
+
+.orphaned-card-name {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.orphaned-card-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 1rem;
+    margin-top: 0.25rem;
+}
+
+.orphaned-card-right {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-shrink: 0;
+}
+
 @media (max-width: 640px) {
     .downloads-header {
         flex-direction: column;

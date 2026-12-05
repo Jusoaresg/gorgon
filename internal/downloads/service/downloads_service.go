@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/jusoaresg/gorgon/external/qbittorrent/schema"
@@ -22,9 +23,6 @@ var finishedStates = map[string]bool{
 	"forcedUP":        true,
 	"forcedUploading": true,
 	"checkingUP":      true,
-	"error":           true,
-	"missingFiles":    true,
-	"unknown":         true,
 }
 
 type EpisodeInfo struct {
@@ -159,4 +157,82 @@ func (s *DownloadsService) episodesByHashes(hashes []string) (map[string]Episode
 	}
 
 	return episodesByHash, nil
+}
+
+// FindOrphanedTorrents returns torrents in the gorgon category that are not tracked
+// by any episode_torrents.hash or episode_torrents.previous_hash, and are at least minAge old.
+func (s *DownloadsService) FindOrphanedTorrents(torrents []schema.CheckTorrentResponse, minAge time.Duration, now time.Time) ([]schema.CheckTorrentResponse, error) {
+	hashes := make([]string, 0, len(torrents))
+	for _, torrent := range torrents {
+		if torrent.Category == gorgonCategory && torrent.Hash != "" {
+			hashes = append(hashes, strings.ToLower(torrent.Hash))
+		}
+	}
+
+	if len(hashes) == 0 {
+		return []schema.CheckTorrentResponse{}, nil
+	}
+
+	tracked, err := s.trackedHashes(hashes)
+	if err != nil {
+		return nil, fmt.Errorf("failed to load tracked torrent hashes: %w", err)
+	}
+
+	orphans := make([]schema.CheckTorrentResponse, 0)
+	for _, torrent := range torrents {
+		if torrent.Category != gorgonCategory || torrent.Hash == "" {
+			continue
+		}
+		if _, ok := tracked[strings.ToLower(torrent.Hash)]; ok {
+			continue
+		}
+		if minAge > 0 {
+			if torrent.AddedOn <= 0 || now.Sub(time.Unix(torrent.AddedOn, 0)) < minAge {
+				continue
+			}
+		}
+		orphans = append(orphans, torrent)
+	}
+
+	sort.SliceStable(orphans, func(i, j int) bool {
+		return orphans[i].AddedOn < orphans[j].AddedOn
+	})
+
+	return orphans, nil
+}
+
+func (s *DownloadsService) trackedHashes(hashes []string) (map[string]struct{}, error) {
+	if len(hashes) == 0 {
+		return map[string]struct{}{}, nil
+	}
+
+	query, args, err := sqlx.In(`
+		SELECT hash, previous_hash
+		FROM episode_torrents
+		WHERE LOWER(hash) IN (?) OR (previous_hash != '' AND LOWER(previous_hash) IN (?))
+	`, hashes, hashes)
+	if err != nil {
+		return nil, err
+	}
+
+	query = s.db.Rebind(query)
+	var rows []struct {
+		Hash         string `db:"hash"`
+		PreviousHash string `db:"previous_hash"`
+	}
+	if err := s.db.Select(&rows, query, args...); err != nil {
+		return nil, err
+	}
+
+	tracked := make(map[string]struct{}, len(rows)*2)
+	for _, row := range rows {
+		if row.Hash != "" {
+			tracked[strings.ToLower(row.Hash)] = struct{}{}
+		}
+		if row.PreviousHash != "" {
+			tracked[strings.ToLower(row.PreviousHash)] = struct{}{}
+		}
+	}
+
+	return tracked, nil
 }

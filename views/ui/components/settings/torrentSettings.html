@@ -87,5 +87,63 @@
             </form>
         </div>
     </section>
+
+    <section id="orphan-cleanup" class="settings-section">
+        <div class="section-header">
+            <div class="section-icon">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
+                </svg>
+            </div>
+            <div>
+                <h3>Orphaned Torrents Cleanup</h3>
+                <p>Optionally remove untracked torrents in the gorgon category on a schedule</p>
+            </div>
+        </div>
+        <div class="section-body">
+            <form
+                id="orphan-cleanup-settings-form"
+                hx-patch="/api/v1/app/config"
+                hx-swap="none"
+                hx-ext="json-enc-custom"
+                parse-types="true"
+                empty-as-null="true"
+                hx-on::after-request="showToast(event)"
+            >
+                <div class="form-group">
+                    <label class="checkbox">
+                        <input type="checkbox" id="auto_clean_orphaned_torrents" name="auto_clean_orphaned_torrents" value="true" {{ if .AutoCleanOrphanedTorrents }}checked{{ end }}>
+                        <span class="checkbox-box"></span>
+                        <span class="checkbox-title">Automatically clean orphaned torrents</span>
+                        <small>Periodically delete untracked torrents in the gorgon category (and their files) from qBittorrent</small>
+                    </label>
+                </div>
+
+                <div class="form-group">
+                    <label for="orphan_cleanup_age_hours">Minimum Orphan Age (hours)</label>
+                    <input
+                        type="number"
+                        min="1"
+                        id="orphan_cleanup_age_hours"
+                        name="orphan_cleanup_age_hours"
+                        value="{{ if gt .OrphanCleanupAgeHours 0 }}{{ .OrphanCleanupAgeHours }}{{ else }}24{{ end }}"
+                        style="max-width: 140px;"
+                    >
+                    <small class="text-secondary" style="display: block; margin-top: 0.35rem; font-size: 0.825rem;">
+                        Only orphaned torrents older than this many hours will be automatically deleted (minimum 1 hour).
+                    </small>
+                </div>
+
+                <div class="form-actions">
+                    <button class="btn btn-primary" type="submit">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" width="16" height="16">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+                        </svg>
+                        Save Cleanup Settings
+                    </button>
+                </div>
+            </form>
+        </div>
+    </section>
 </div>
 {{ end }}

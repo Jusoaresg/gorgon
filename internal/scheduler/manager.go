@@ -112,6 +112,13 @@ func (m *Manager) Start(ctx context.Context) {
 		defer m.recoverPanic("dailySummary")
 		cron.StartDailySummaryCron(ctx, m.db)
 	}()
+
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		defer m.recoverPanic("orphanCleanup")
+		cron.StartOrphanCleanupCron(ctx, m.db, 6*time.Hour)
+	}()
 }
 
 func (m *Manager) initWorkers(ctx context.Context) {

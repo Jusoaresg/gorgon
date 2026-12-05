@@ -22,6 +22,8 @@ func TestAppConfigRepository_GetConfig_Default(t *testing.T) {
 	assert.Equal(t, "symlink", cfg.LinkMode)
 	assert.True(t, cfg.TelegramDailySummaryEnabled)
 	assert.Equal(t, "08:00", cfg.TelegramDailySummaryTime)
+	assert.False(t, cfg.AutoCleanOrphanedTorrents)
+	assert.Equal(t, 24, cfg.OrphanCleanupAgeHours)
 }
 
 func TestAppConfigRepository_GetConfig_DockerDefault(t *testing.T) {
@@ -102,4 +104,34 @@ func TestAppConfigRepository_SaveKey(t *testing.T) {
 	cfg, err := repo.GetConfig()
 	require.NoError(t, err)
 	assert.Equal(t, "bot-token-xyz", cfg.TelegramBotApiKey)
+}
+
+func TestAppConfigRepository_OrphanCleanupSettingsPersistence(t *testing.T) {
+	db := testutils.GetTestDB()
+	defer db.Close()
+
+	repo := repository.NewAppConfigRepository(db, false)
+
+	cfg := &schemas.ConfigFile{
+		AutoCleanOrphanedTorrents: true,
+		OrphanCleanupAgeHours:     48,
+	}
+	require.NoError(t, repo.SaveConfig(cfg))
+
+	retrieved, err := repo.GetConfig()
+	require.NoError(t, err)
+	assert.True(t, retrieved.AutoCleanOrphanedTorrents)
+	assert.Equal(t, 48, retrieved.OrphanCleanupAgeHours)
+
+	// When enabled with age < 1, it is clamped to 1
+	cfgInvalid := &schemas.ConfigFile{
+		AutoCleanOrphanedTorrents: true,
+		OrphanCleanupAgeHours:     0,
+	}
+	require.NoError(t, repo.SaveConfig(cfgInvalid))
+
+	retrievedClamped, err := repo.GetConfig()
+	require.NoError(t, err)
+	assert.True(t, retrievedClamped.AutoCleanOrphanedTorrents)
+	assert.Equal(t, 1, retrievedClamped.OrphanCleanupAgeHours)
 }

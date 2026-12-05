@@ -3,6 +3,7 @@ package service
 import (
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/jusoaresg/gorgon/external/qbittorrent/schema"
@@ -78,7 +79,6 @@ func TestBuildDownloads_OnlyGorgonAndActive(t *testing.T) {
 		{Name: "Other", Hash: "otherhash", State: "downloading", Category: "movies"},
 		gorgonTorrent("finished", "uploading"),
 		gorgonTorrent("seeding", "stalledUP"),
-		gorgonTorrent("broken", "error"),
 	}
 
 	items, err := svc.BuildDownloads(torrents)
@@ -229,4 +229,96 @@ func TestComputeSummary(t *testing.T) {
 	assert.Equal(t, 7000000, summary.TotalDlSpeed)
 	assert.Equal(t, 1700000, summary.TotalUpSpeed)
 	assert.Equal(t, 2, summary.ActiveCount)
+}
+
+func TestBuildDownloads_BrokenStatesVisible(t *testing.T) {
+	db := testutils.GetTestDB()
+	svc := newTestService(db)
+
+	torrents := []schema.CheckTorrentResponse{
+		gorgonTorrent("errhash", "error"),
+		gorgonTorrent("missinghash", "missingFiles"),
+		gorgonTorrent("unknownhash", "unknown"),
+	}
+
+	items, err := svc.BuildDownloads(torrents)
+	require.NoError(t, err)
+	require.Len(t, items, 3)
+
+	assert.Equal(t, "errhash", items[0].Torrent.Hash)
+	assert.Equal(t, "missinghash", items[1].Torrent.Hash)
+	assert.Equal(t, "unknownhash", items[2].Torrent.Hash)
+}
+
+func seedEpisodeTorrentWithPrevious(db *sqlx.DB, t *testing.T, hash, previousHash, tracking string) {
+	t.Helper()
+
+	showRepo := showRepository.NewShowRepository(db)
+	seasonRepo := seasonRepository.NewSeasonRepository(db)
+	episodeRepo := episodeRepository.NewEpisodeRepository(db)
+	episodeTorrentRepo := episodeTorrentRepository.NewEpisodeTorrentRepository(db)
+
+	show := testutils.MakeFakeShow()
+	showID, err := showRepo.Create(show)
+	require.NoError(t, err)
+
+	season := testutils.MakeFakeSeason()
+	season.ShowID = showID
+	seasonID, err := seasonRepo.Create(season)
+	require.NoError(t, err)
+
+	episode := testutils.MakeFakeEpisode()
+	episode.ShowID = showID
+	episode.SeasonID = seasonID
+	episode.Tracking = tracking
+	episodeID, err := episodeRepo.Create(episode)
+	require.NoError(t, err)
+
+	_, err = episodeTorrentRepo.Upsert(episodeTorrentModel.EpisodeTorrent{
+		EpisodeId:    episodeID,
+		Hash:         hash,
+		PreviousHash: previousHash,
+	})
+	require.NoError(t, err)
+}
+
+func TestFindOrphanedTorrents(t *testing.T) {
+	db := testutils.GetTestDB()
+	svc := newTestService(db)
+
+	seedEpisodeTorrentWithPrevious(db, t, "TRACKED_HASH_1", "PREV_HASH_1", episodeModel.TrackingSnatched)
+
+	now := time.Unix(1_700_000_000, 0)
+	torrents := []schema.CheckTorrentResponse{
+		// Tracked by current hash (case-insensitive)
+		{Name: "Current", Hash: "tracked_hash_1", Category: gorgonCategory, AddedOn: now.Add(-2 * time.Hour).Unix()},
+		// Tracked by previous_hash (upgrade fallback, case-insensitive)
+		{Name: "Previous", Hash: "prev_hash_1", Category: gorgonCategory, AddedOn: now.Add(-2 * time.Hour).Unix()},
+		// Different category
+		{Name: "Movie", Hash: "movie_hash", Category: "movies", AddedOn: now.Add(-5 * time.Hour).Unix()},
+		// Empty hash
+		{Name: "EmptyHash", Hash: "", Category: gorgonCategory, AddedOn: now.Add(-5 * time.Hour).Unix()},
+		// Too young for 5m minAge
+		{Name: "TooYoung", Hash: "young_orphan", Category: gorgonCategory, AddedOn: now.Add(-2 * time.Minute).Unix()},
+		// Missing AddedOn when minAge > 0
+		{Name: "NoAddedOn", Hash: "noadded_orphan", Category: gorgonCategory, AddedOn: 0},
+		// Genuine orphans (unsorted order)
+		{Name: "OrphanNewer", Hash: "orphan_2", Category: gorgonCategory, AddedOn: now.Add(-30 * time.Minute).Unix()},
+		{Name: "OrphanOlder", Hash: "orphan_1", Category: gorgonCategory, AddedOn: now.Add(-2 * time.Hour).Unix()},
+	}
+
+	orphans, err := svc.FindOrphanedTorrents(torrents, 5*time.Minute, now)
+	require.NoError(t, err)
+	require.Len(t, orphans, 2)
+	assert.Equal(t, "orphan_1", orphans[0].Hash)
+	assert.Equal(t, "orphan_2", orphans[1].Hash)
+
+	// When minAge <= 0, age check is skipped (young_orphan and noadded_orphan are included)
+	allOrphans, err := svc.FindOrphanedTorrents(torrents, 0, now)
+	require.NoError(t, err)
+	require.Len(t, allOrphans, 4)
+	assert.Equal(t, "noadded_orphan", allOrphans[0].Hash)
+	assert.Equal(t, "orphan_1", allOrphans[1].Hash)
+	assert.Equal(t, "orphan_2", allOrphans[2].Hash)
+	assert.Equal(t, "young_orphan", allOrphans[3].Hash)
 }
