@@ -262,3 +262,34 @@ func TestEpisodeTorrentRepository_Upsert_PreservesPreviousHashAndClear(t *testin
 	assert.Equal(t, "", cleared.PreviousHash)
 	assert.Equal(t, []string{"NEWHASH12345"}, cleared.AllHashes())
 }
+
+func TestEpisodeTorrentRepository_Upsert_ReturnsCorrectIDOnConflictUpdate(t *testing.T) {
+	db, repo := getEpTorrentRepo()
+
+	t1 := MakeEpisodeTorrentWithDeps(db)
+	id1, err := repo.Upsert(t1)
+	assert.NoError(t, err)
+	assert.NotZero(t, id1)
+
+	// Insert a second torrent so SQLite's last_insert_rowid() advances to id2.
+	t2 := MakeEpisodeTorrentWithDeps(db)
+	t2.Hash = "secondhash999"
+	id2, err := repo.Upsert(t2)
+	assert.NoError(t, err)
+	assert.NotEqual(t, id1, id2)
+
+	// Conflict-update t1; Upsert must return id1 (not the stale last_insert_rowid id2).
+	t1.Hash = "updatedhash111"
+	updatedID, err := repo.Upsert(t1)
+	assert.NoError(t, err)
+	assert.Equal(t, id1, updatedID)
+
+	// Verify the same behavior for UpsertTx.
+	tx, err := db.Beginx()
+	assert.NoError(t, err)
+	t1.Hash = "updatedhash222"
+	txUpdatedID, err := repo.UpsertTx(tx, t1)
+	assert.NoError(t, err)
+	assert.NoError(t, tx.Commit())
+	assert.Equal(t, id1, txUpdatedID)
+}

@@ -321,3 +321,41 @@ func TestEpisodeRepository_ListBackfillCandidates_TieredCooldown(t *testing.T) {
 	assert.Equal(t, epRecentUnsearched, limited[0].ID)
 	assert.Equal(t, epRecentCooldownExpired, limited[1].ID)
 }
+
+func TestEpisodeRepository_ListReleasedByTracking_ExcludesUnsetAirstamp(t *testing.T) {
+	episodeRepo, db := getEpRepo()
+
+	baseEp, err := MakeEpisodeWithDeps(db)
+	require.NoError(t, err)
+
+	now := time.Now().Unix()
+
+	releasedEp := baseEp
+	releasedEp.Name = "Released Episode"
+	releasedEp.Number = 1
+	releasedEp.AirStamp = now - 3600
+	releasedEp.Tracking = model.TrackingWanted
+	releasedID, err := episodeRepo.Create(releasedEp)
+	require.NoError(t, err)
+
+	unsetEp := baseEp
+	unsetEp.Name = "Unset Airstamp Episode"
+	unsetEp.Number = 2
+	unsetEp.AirStamp = 0
+	unsetEp.Tracking = model.TrackingWanted
+	_, err = episodeRepo.Create(unsetEp)
+	require.NoError(t, err)
+
+	futureEp := baseEp
+	futureEp.Name = "Future Episode"
+	futureEp.Number = 3
+	futureEp.AirStamp = now + 3600
+	futureEp.Tracking = model.TrackingWanted
+	_, err = episodeRepo.Create(futureEp)
+	require.NoError(t, err)
+
+	episodes, err := episodeRepo.ListReleasedByTracking(model.TrackingWanted)
+	require.NoError(t, err)
+	require.Len(t, episodes, 1)
+	assert.Equal(t, releasedID, episodes[0].ID)
+}

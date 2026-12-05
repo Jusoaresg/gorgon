@@ -102,22 +102,13 @@ func (s *EpisodeTorrentRepository) Upsert(t model.EpisodeTorrent) (int64, error)
 		last_amount_left = -1,
 		is_manual = :is_manual
 	`
-	result, err := s.db.NamedExec(query, t)
-	if err != nil {
+	if _, err := s.db.NamedExec(query, t); err != nil {
 		return 0, err
 	}
 
-	id, err := result.LastInsertId()
-	if err != nil {
+	var id int64
+	if err := s.db.Get(&id, "SELECT id FROM episode_torrents WHERE episode_id = ? LIMIT 1", t.EpisodeId); err != nil {
 		return 0, err
-	}
-
-	if id == 0 {
-		var existing model.EpisodeTorrent
-		if err := s.db.Get(&existing, "SELECT * FROM episode_torrents WHERE episode_id = ? LIMIT 1", t.EpisodeId); err != nil {
-			return 0, err
-		}
-		id = existing.ID
 	}
 
 	return id, nil
@@ -207,22 +198,13 @@ func (s *EpisodeTorrentRepository) UpsertTx(tx *sqlx.Tx, t model.EpisodeTorrent)
 		last_amount_left = -1,
 		is_manual = :is_manual
 	`
-	result, err := tx.NamedExec(query, t)
-	if err != nil {
+	if _, err := tx.NamedExec(query, t); err != nil {
 		return 0, err
 	}
 
-	id, err := result.LastInsertId()
-	if err != nil {
+	var id int64
+	if err := tx.Get(&id, "SELECT id FROM episode_torrents WHERE episode_id = ? LIMIT 1", t.EpisodeId); err != nil {
 		return 0, err
-	}
-
-	if id == 0 {
-		var existing model.EpisodeTorrent
-		if err := tx.Get(&existing, "SELECT * FROM episode_torrents WHERE episode_id = ? LIMIT 1", t.EpisodeId); err != nil {
-			return 0, err
-		}
-		id = existing.ID
 	}
 
 	return id, nil

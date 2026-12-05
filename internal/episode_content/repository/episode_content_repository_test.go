@@ -175,3 +175,11 @@ func TestEpisodeContentRepository_Update_Success(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "Updated Name", updatedContent.Name)
 }
+
+func TestEpisodeContentRepository_Update_NotFoundMessage(t *testing.T) {
+	_, epContentRepo := getEpContentRepo()
+
+	err := epContentRepo.Update(model.EpisodeContent{ID: 999999})
+	assert.ErrorIs(t, err, ErrShowNotFound)
+	assert.Equal(t, "episode content not found", err.Error())
+}

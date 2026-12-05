@@ -4,14 +4,44 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
+
+var (
+	telegramBotTokenPattern = regexp.MustCompile(`/bot[^/\s"?]+`)
+	sensitiveQueryPattern   = regexp.MustCompile(`(?i)([?&](?:apikey|api_key|token)=)[^&\s"]+`)
+)
+
+// redactURL masks sensitive credentials (Telegram bot tokens and API key/token query parameters)
+// in URLs and error strings before logging or returning errors.
+func redactURL(rawURL string) string {
+	redacted := telegramBotTokenPattern.ReplaceAllString(rawURL, "/botREDACTED")
+	redacted = sensitiveQueryPattern.ReplaceAllString(redacted, "${1}REDACTED")
+	return redacted
+}
+
+func sanitizeError(err error) error {
+	if err == nil {
+		return nil
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return &url.Error{
+			Op:  urlErr.Op,
+			URL: redactURL(urlErr.URL),
+			Err: urlErr.Err,
+		}
+	}
+	return err
+}
 
 // APIService provides a robust, reusable HTTP client for interacting with internal and external APIs.
 type APIService struct {
@@ -30,7 +60,7 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("API request %s %s failed with status %d: %s", e.Method, e.URL, e.StatusCode, e.Body)
+	return fmt.Sprintf("API request %s %s failed with status %d: %s", e.Method, redactURL(e.URL), e.StatusCode, e.Body)
 }
 
 // Option configures an APIService instance.
@@ -161,6 +191,7 @@ func decodeResponseBody(body []byte, target any) error {
 
 func (a *APIService) doRequest(ctx context.Context, method, endpoint string, reqBody io.Reader, reqBytes []byte, headers map[string]string) (*http.Response, []byte, error) {
 	fullURL := a.buildURL(endpoint)
+	safeURL := redactURL(fullURL)
 
 	if ctx == nil {
 		ctx = context.Background()
@@ -168,10 +199,11 @@ func (a *APIService) doRequest(ctx context.Context, method, endpoint string, req
 
 	req, err := http.NewRequestWithContext(ctx, method, fullURL, reqBody)
 	if err != nil {
+		err = sanitizeError(err)
 		a.Logger.Error("Failed to create request",
 			slog.String("method", method),
-			slog.String("url", fullURL),
-			slog.String("error", err.Error()),
+			slog.String("url", safeURL),
+			slog.String("error", redactURL(err.Error())),
 		)
 		return nil, nil, fmt.Errorf("error creating %s request: %w", method, err)
 	}
@@ -197,9 +229,10 @@ func (a *APIService) doRequest(ctx context.Context, method, endpoint string, req
 
 	resp, err := a.Client.Do(req)
 	if err != nil {
+		err = sanitizeError(err)
 		a.Logger.Error(method+" request failed",
-			slog.String("url", fullURL),
-			slog.String("error", err.Error()),
+			slog.String("url", safeURL),
+			slog.String("error", redactURL(err.Error())),
 		)
 		return nil, nil, fmt.Errorf("error while making %s request: %w", method, err)
 	}
@@ -208,7 +241,7 @@ func (a *APIService) doRequest(ctx context.Context, method, endpoint string, req
 	bodyBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
 		a.Logger.Error("Error reading response body",
-			slog.String("url", fullURL),
+			slog.String("url", safeURL),
 			slog.Int("status", resp.StatusCode),
 			slog.String("error", err.Error()),
 		)
@@ -216,7 +249,7 @@ func (a *APIService) doRequest(ctx context.Context, method, endpoint string, req
 	}
 
 	logAttrs := []any{
-		slog.String("url", fullURL),
+		slog.String("url", safeURL),
 		slog.Int("status", resp.StatusCode),
 	}
 	if len(reqBytes) > 0 {
@@ -245,18 +278,20 @@ func (a *APIService) GetContext(ctx context.Context, endpoint string, response a
 		return err
 	}
 
+	safeURL := redactURL(a.buildURL(endpoint))
+
 	if resp.StatusCode >= http.StatusBadRequest {
 		return &APIError{
 			StatusCode: resp.StatusCode,
 			Method:     http.MethodGet,
-			URL:        a.buildURL(endpoint),
+			URL:        safeURL,
 			Body:       string(bodyBytes),
 		}
 	}
 
 	if err := decodeResponseBody(bodyBytes, response); err != nil {
 		a.Logger.Error("Error decoding GET response body",
-			slog.String("url", a.buildURL(endpoint)),
+			slog.String("url", safeURL),
 			slog.Int("status", resp.StatusCode),
 			slog.String("error", err.Error()),
 		)
@@ -264,7 +299,7 @@ func (a *APIService) GetContext(ctx context.Context, endpoint string, response a
 	}
 
 	a.Logger.Debug("GET request successful",
-		slog.String("url", a.buildURL(endpoint)),
+		slog.String("url", safeURL),
 		slog.Int("status", resp.StatusCode),
 	)
 
@@ -282,7 +317,7 @@ func (a *APIService) GetWithHeadersRaw(endpoint string, headers map[string]strin
 
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
-		return nil, fmt.Errorf("error while creating GET request: %w", err)
+		return nil, fmt.Errorf("error while creating GET request: %w", sanitizeError(err))
 	}
 
 	for k, v := range a.DefaultHeaders {
@@ -295,7 +330,7 @@ func (a *APIService) GetWithHeadersRaw(endpoint string, headers map[string]strin
 
 	resp, err := a.Client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("error while making GET request: %w", err)
+		return nil, fmt.Errorf("error while making GET request: %w", sanitizeError(err))
 	}
 
 	return resp, nil
@@ -308,7 +343,7 @@ func (a *APIService) PostRaw(endpoint, contentType string, body io.Reader, heade
 
 	req, err := http.NewRequest(http.MethodPost, url, body)
 	if err != nil {
-		return nil, fmt.Errorf("error while creating POST request: %w", err)
+		return nil, fmt.Errorf("error while creating POST request: %w", sanitizeError(err))
 	}
 
 	for k, v := range a.DefaultHeaders {
@@ -325,9 +360,10 @@ func (a *APIService) PostRaw(endpoint, contentType string, body io.Reader, heade
 
 	resp, err := a.Client.Do(req)
 	if err != nil {
+		err = sanitizeError(err)
 		a.Logger.Error("POST request failed",
-			slog.String("url", url),
-			slog.String("error", err.Error()),
+			slog.String("url", redactURL(url)),
+			slog.String("error", redactURL(err.Error())),
 		)
 		return nil, fmt.Errorf("error while making POST request: %w", err)
 	}
@@ -360,7 +396,7 @@ func (a *APIService) PostContext(ctx context.Context, endpoint string, requestDa
 			jsonData, err := json.Marshal(requestData)
 			if err != nil {
 				a.Logger.Error("Error marshaling POST request data",
-					slog.String("url", a.buildURL(endpoint)),
+					slog.String("url", redactURL(a.buildURL(endpoint))),
 					slog.String("error", err.Error()),
 				)
 				return nil, fmt.Errorf("error while marshaling request data: %w", err)
@@ -389,10 +425,12 @@ func (a *APIService) PostContext(ctx context.Context, endpoint string, requestDa
 		return resp, err
 	}
 
+	safeURL := redactURL(a.buildURL(endpoint))
+
 	if response != nil && resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices {
 		if err := decodeResponseBody(bodyBytes, response); err != nil {
 			a.Logger.Error("Error decoding POST response body",
-				slog.String("url", a.buildURL(endpoint)),
+				slog.String("url", safeURL),
 				slog.Int("status", resp.StatusCode),
 				slog.String("error", err.Error()),
 			)
@@ -401,7 +439,7 @@ func (a *APIService) PostContext(ctx context.Context, endpoint string, requestDa
 	}
 
 	a.Logger.Info("POST request successful",
-		slog.String("url", a.buildURL(endpoint)),
+		slog.String("url", safeURL),
 		slog.Int("status", resp.StatusCode),
 	)
 

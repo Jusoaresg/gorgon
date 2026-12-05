@@ -8,7 +8,7 @@ import (
 	"github.com/jmoiron/sqlx"
 )
 
-var ErrShowNotFound = errors.New("show not found")
+var ErrShowNotFound = errors.New("episode content not found")
 
 type EpisodeContentRepository struct {
 	db *sqlx.DB
@@ -69,6 +69,7 @@ func (s *EpisodeContentRepository) CreateTx(tx *sqlx.Tx, content model.EpisodeCo
 	}
 	id, err := result.LastInsertId()
 	if err != nil {
+		tx.Rollback()
 		return 0, err
 	}
 
