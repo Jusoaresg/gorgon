@@ -3,6 +3,7 @@ package auth
 import (
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/jusoaresg/gorgon/pkg/schemas"
@@ -33,7 +34,14 @@ type LoginPageData struct {
 
 func sanitizeNext(next string) string {
 	next = strings.TrimSpace(next)
-	if next == "" || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.HasPrefix(next, "/login") {
+	if next == "" || !strings.HasPrefix(next, "/") || (len(next) > 1 && (next[1] == '/' || next[1] == '\\')) {
+		return "/shows"
+	}
+	if strings.ContainsAny(next, "\\\r\n") || strings.HasPrefix(next, "/login") {
+		return "/shows"
+	}
+	u, err := url.Parse(next)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil {
 		return "/shows"
 	}
 	return next

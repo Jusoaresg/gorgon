@@ -159,12 +159,23 @@ func (s *Service) GetBackupPath(filename string) (string, error) {
 	if clean == "" || clean == "." || clean == ".." || clean != filename || !strings.HasSuffix(strings.ToLower(clean), ".db") {
 		return "", fmt.Errorf("invalid backup filename")
 	}
-	fullPath := filepath.Join(s.backupDir, clean)
-	stat, err := os.Stat(fullPath)
-	if err != nil || stat.IsDir() {
+
+	entries, err := os.ReadDir(s.backupDir)
+	if err != nil {
 		return "", fmt.Errorf("backup file not found")
 	}
-	return fullPath, nil
+
+	for _, entry := range entries {
+		if entry.IsDir() || entry.Name() != clean {
+			continue
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			return "", fmt.Errorf("backup file not found")
+		}
+		return filepath.Join(s.backupDir, entry.Name()), nil
+	}
+
+	return "", fmt.Errorf("backup file not found")
 }
 
 func (s *Service) DeleteBackup(filename string) error {

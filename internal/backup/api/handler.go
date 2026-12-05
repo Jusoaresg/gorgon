@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -79,7 +80,7 @@ func (h *Handler) DownloadSavedBackup(c echo.Context) error {
 		schemas.SendError(c, http.StatusNotFound, "Backup not found")
 		return nil
 	}
-	return c.Attachment(fullPath, filename)
+	return c.Attachment(fullPath, filepath.Base(fullPath))
 }
 
 func (h *Handler) DeleteBackup(c echo.Context) error {

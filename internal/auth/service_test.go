@@ -136,4 +136,39 @@ func TestAuthHandler_LoginLogoutAndRotateKey(t *testing.T) {
 	require.NoError(t, h.RotateAPIKey(e.NewContext(req, rec)))
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.NotEqual(t, oldKey, cfgSvc.Get().AuthApiKey)
+
+	// Open redirect attempts must fall back to /shows on authenticated LoginPage and LoginSubmit
+	sessionCookie := cookies[0]
+	badNextValues := []string{
+		"//evil.com",
+		`/\evil.com`,
+		`/shows\evil`,
+		"https://evil.com/path",
+		"/login",
+		"/login?next=/shows",
+	}
+	for _, badNext := range badNextValues {
+		req = httptest.NewRequest(http.MethodGet, "/login?next="+url.QueryEscape(badNext), nil)
+		req.AddCookie(sessionCookie)
+		rec = httptest.NewRecorder()
+		require.NoError(t, h.LoginPage(e.NewContext(req, rec)))
+		assert.Equal(t, http.StatusFound, rec.Code)
+		assert.Equal(t, "/shows", rec.Header().Get("Location"), "LoginPage should reject next=%q", badNext)
+
+		form = url.Values{"username": {"admin"}, "password": {"hunter2"}, "next": {badNext}}
+		req = httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec = httptest.NewRecorder()
+		require.NoError(t, h.LoginSubmit(e.NewContext(req, rec)))
+		assert.Equal(t, http.StatusFound, rec.Code)
+		assert.Equal(t, "/shows", rec.Header().Get("Location"), "LoginSubmit should reject next=%q", badNext)
+	}
+
+	// Valid relative path with query string is preserved
+	req = httptest.NewRequest(http.MethodGet, "/login?next="+url.QueryEscape("/shows?tab=active"), nil)
+	req.AddCookie(sessionCookie)
+	rec = httptest.NewRecorder()
+	require.NoError(t, h.LoginPage(e.NewContext(req, rec)))
+	assert.Equal(t, http.StatusFound, rec.Code)
+	assert.Equal(t, "/shows?tab=active", rec.Header().Get("Location"))
 }

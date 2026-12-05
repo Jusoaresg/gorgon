@@ -33,9 +33,18 @@ func TestBackupService_CreateValidateRestoreAndPrune(t *testing.T) {
 	assert.Greater(t, info.SizeBytes, int64(0))
 	require.NoError(t, backup.ValidateSQLiteFile(backupPath))
 
-	// 2. Path traversal must be rejected
+	// 2. Path traversal and symlinks must be rejected
 	_, err = svc.GetBackupPath("../outside.db")
 	assert.Error(t, err)
+	_, err = svc.GetBackupPath("nested/backup.db")
+	assert.Error(t, err)
+	outsideFile := filepath.Join(t.TempDir(), "outside.db")
+	require.NoError(t, os.WriteFile(outsideFile, []byte("outside"), 0600))
+	symlinkPath := filepath.Join(backupDir, "escape.db")
+	require.NoError(t, os.Symlink(outsideFile, symlinkPath))
+	_, err = svc.GetBackupPath("escape.db")
+	assert.Error(t, err)
+	require.NoError(t, os.Remove(symlinkPath))
 
 	// 3. Mutate live database (add a second show)
 	extraShow := testutils.MakeFakeShow()
