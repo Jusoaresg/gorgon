@@ -156,7 +156,7 @@ func TestDeleteShow_DeletesAssociatedTorrents(t *testing.T) {
 
 	_, err = epTorrentRepo.Upsert(episodeTorrentModel.EpisodeTorrent{EpisodeId: epID, Hash: "oldshowhash"})
 	require.NoError(t, err)
-	_, err = epTorrentRepo.Upsert(episodeTorrentModel.EpisodeTorrent{EpisodeId: epID, Hash: "newshowhash"})
+	_, err = epTorrentRepo.Upsert(episodeTorrentModel.EpisodeTorrent{EpisodeId: epID, Hash: "newshowhash", PreviousHash: "oldshowhash"})
 	require.NoError(t, err)
 
 	fakeQbit := &fakeShowTorrentDeleter{}

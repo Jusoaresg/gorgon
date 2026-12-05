@@ -3,7 +3,6 @@ package service
 import (
 	"log/slog"
 	"strings"
-	"sync"
 
 	"github.com/jusoaresg/gorgon/config"
 	prowlarrSchema "github.com/jusoaresg/gorgon/external/prowlarr/schema"
@@ -17,8 +16,6 @@ import (
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
 	"github.com/jusoaresg/gorgon/pkg/concurrency"
 )
-
-var DbWriteMutex sync.Mutex
 
 type UpgradeInfo struct {
 	OldScore       int
@@ -52,12 +49,16 @@ func SnatchEpisodeWithOptions(episode *model.Episode, response prowlarrSchema.Se
 	episodeRepo := repository.NewEpisodeRepository(safeDB.Db)
 	episodeTorrentRepo := episodeTorrentRepository.NewEpisodeTorrentRepository(safeDB.Db)
 
-	prevTracking := episode.Tracking
-	episode.Tracking = model.TrackingSnatched
 	episodeTorrent := episodeTorrentModel.FromSearchResponse(episode.ID, response, score)
 	episodeTorrent.IsManual = isManual
 
 	err := concurrency.WithWriteLock(safeDB.Write, func() error {
+		currentEp, err := episodeRepo.GetByID(episode.ID)
+		if err != nil {
+			return err
+		}
+		prevTracking := currentEp.Tracking
+
 		if prevTracking == model.TrackingDownloaded || prevTracking == model.TrackingSnatched {
 			if existing, err := episodeTorrentRepo.GetByEpisodeID(episode.ID); err == nil {
 				if prevTracking == model.TrackingDownloaded && existing.Hash != "" && !strings.EqualFold(existing.Hash, response.InfoHash) {
@@ -68,10 +69,26 @@ func SnatchEpisodeWithOptions(episode *model.Episode, response prowlarrSchema.Se
 			}
 		}
 
-		if _, err := episodeTorrentRepo.Upsert(episodeTorrent); err != nil {
+		currentEp.Tracking = model.TrackingSnatched
+
+		tx, err := safeDB.Db.Beginx()
+		if err != nil {
 			return err
 		}
-		return episodeRepo.Update(*episode)
+		defer tx.Rollback()
+
+		if _, err := episodeTorrentRepo.UpsertTx(tx, episodeTorrent); err != nil {
+			return err
+		}
+		if err := episodeRepo.UpdateTx(tx, currentEp); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+
+		episode.Tracking = model.TrackingSnatched
+		return nil
 	})
 	if err != nil {
 		logger.Error(

@@ -225,42 +225,73 @@ func TestEpisodeTorrentRepository_PreviousSnapshot_RestoreAndClear(t *testing.T)
 	assert.Zero(t, cleared.PreviousScore)
 }
 
-func TestEpisodeTorrentRepository_Upsert_PreservesPreviousHashAndClear(t *testing.T) {
+func TestEpisodeTorrentRepository_Upsert_PreviousHashLifecycle(t *testing.T) {
 	db, repo := getEpTorrentRepo()
 
+	// 1. Initial snatch (not downloaded yet)
 	torrent := MakeEpisodeTorrentWithDeps(db)
-	originalHash := torrent.Hash
+	initialHash := torrent.Hash
 	_, err := repo.Upsert(torrent)
 	assert.NoError(t, err)
 
-	// Upserting with a new hash (upgrade) must preserve originalHash in PreviousHash
-	torrent.Hash = "newhash12345"
-	_, err = repo.Upsert(torrent)
+	// 2. Superseding a never-downloaded snatched torrent (no PreviousHash passed)
+	// must NOT populate PreviousHash.
+	superseded := torrent
+	superseded.Hash = "snatch2hash"
+	superseded.Title = "Show.S01E01.1080p.WEB-DL.v2"
+	_, err = repo.Upsert(superseded)
 	assert.NoError(t, err)
 
-	updated, err := repo.GetByEpisodeID(torrent.EpisodeId)
+	afterSnatchSupersede, err := repo.GetByEpisodeID(torrent.EpisodeId)
 	assert.NoError(t, err)
-	assert.Equal(t, "newhash12345", updated.Hash)
-	assert.Equal(t, originalHash, updated.PreviousHash)
-	assert.Equal(t, []string{"newhash12345", originalHash}, updated.AllHashes())
+	assert.Equal(t, "snatch2hash", afterSnatchSupersede.Hash)
+	assert.Equal(t, "", afterSnatchSupersede.PreviousHash)
+	assert.Equal(t, []string{"snatch2hash"}, afterSnatchSupersede.AllHashes())
 
-	// Upserting with the same hash (case-insensitive) must NOT overwrite PreviousHash
-	torrent.Hash = "NEWHASH12345"
-	_, err = repo.Upsert(torrent)
+	// 3. Upgrading an already-downloaded episode explicitly snapshots PreviousHash
+	downloaded := afterSnatchSupersede
+	upgrade1 := model.EpisodeTorrent{
+		EpisodeId: downloaded.EpisodeId,
+		Hash:      "upgrade1hash",
+		Title:     "Show.S01E01.2160p.WEB-DL",
+		Score:     80,
+	}
+	upgrade1.SnapshotPreviousFrom(downloaded)
+	_, err = repo.Upsert(upgrade1)
 	assert.NoError(t, err)
 
-	sameHashResult, err := repo.GetByEpisodeID(torrent.EpisodeId)
+	afterUpgrade1, err := repo.GetByEpisodeID(torrent.EpisodeId)
 	assert.NoError(t, err)
-	assert.Equal(t, originalHash, sameHashResult.PreviousHash)
+	assert.Equal(t, "upgrade1hash", afterUpgrade1.Hash)
+	assert.Equal(t, downloaded.Hash, afterUpgrade1.PreviousHash)
+	assert.Equal(t, []string{"upgrade1hash", downloaded.Hash}, afterUpgrade1.AllHashes())
+	assert.NotEqual(t, initialHash, afterUpgrade1.PreviousHash)
 
-	// ClearPreviousHash must reset PreviousHash to empty
+	// 4. A second upgrade superseding the in-progress first upgrade (without explicit PreviousHash)
+	// must preserve the existing downloaded fallback in PreviousHash.
+	upgrade2 := model.EpisodeTorrent{
+		EpisodeId: downloaded.EpisodeId,
+		Hash:      "upgrade2hash",
+		Title:     "Show.S01E01.2160p.BluRay",
+		Score:     95,
+	}
+	_, err = repo.Upsert(upgrade2)
+	assert.NoError(t, err)
+
+	afterUpgrade2, err := repo.GetByEpisodeID(torrent.EpisodeId)
+	assert.NoError(t, err)
+	assert.Equal(t, "upgrade2hash", afterUpgrade2.Hash)
+	assert.Equal(t, downloaded.Hash, afterUpgrade2.PreviousHash)
+	assert.Equal(t, []string{"upgrade2hash", downloaded.Hash}, afterUpgrade2.AllHashes())
+
+	// 5. ClearPreviousHash must reset PreviousHash to empty
 	err = repo.ClearPreviousHash(torrent.EpisodeId)
 	assert.NoError(t, err)
 
 	cleared, err := repo.GetByEpisodeID(torrent.EpisodeId)
 	assert.NoError(t, err)
 	assert.Equal(t, "", cleared.PreviousHash)
-	assert.Equal(t, []string{"NEWHASH12345"}, cleared.AllHashes())
+	assert.Equal(t, []string{"upgrade2hash"}, cleared.AllHashes())
 }
 
 func TestEpisodeTorrentRepository_Upsert_ReturnsCorrectIDOnConflictUpdate(t *testing.T) {

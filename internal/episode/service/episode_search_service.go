@@ -2,6 +2,7 @@ package service
 
 import (
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -175,6 +176,16 @@ func (s *EpisodeSearchService) ProcessEpisodeReleases(episode model.Episode, sho
 		existingTorrent, err := epTorrentRepo.GetByEpisodeID(episode.ID)
 		existingScore := 0
 		if err == nil {
+			if existingTorrent.Hash != "" && strings.EqualFold(best.InfoHash, existingTorrent.Hash) {
+				s.logger.Debug("Candidate release matches existing torrent hash, skipping upgrade",
+					slog.Int64("episode_id", episode.ID),
+					slog.String("hash", existingTorrent.Hash),
+				)
+				if emitEvents {
+					s.emitSearchFinished(episode, show, SearchResultNoResults, "Already using this release")
+				}
+				return false, nil
+			}
 			existingScore = existingTorrent.Score
 		}
 
@@ -315,6 +326,10 @@ func (s *EpisodeSearchService) ProcessSeasonEpisodes(seasonID int) {
 		var wg sync.WaitGroup
 		for _, episode := range allEpisodes {
 			ep := episode
+
+			if ep.Tracking == model.TrackingSkipped {
+				continue
+			}
 
 			if aired := ep.HasAired(); !aired {
 				continue

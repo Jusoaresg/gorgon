@@ -1,6 +1,8 @@
 package api
 
 import (
+	"database/sql"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -32,38 +34,44 @@ func (h *Handler) DeleteDownloadedEpisode(c echo.Context) error {
 	cfg, err := h.loadConfig()
 	if err != nil {
 		schemas.SendError(c, 400, "Error while loading config file")
-		return err
+		return nil
 	}
 
 	id := c.Param("id")
 	idInt64, err := strconv.ParseInt(id, 10, 64)
 	if err != nil {
 		schemas.SendError(c, 400, "Error while converting id to int")
-		return err
+		return nil
 	}
 
 	ep, err := h.EpisodeRepo.GetByID(idInt64)
 	if err != nil {
 		h.Logger.Error("Error while fetching episode from database to delete", slog.String("error", err.Error()))
 		schemas.SendError(c, 500, "Error while fetching episode to delete")
-		return err
+		return nil
 	}
 
 	episodeContents, err := h.EpisodeContentRepo.ListByEpisodeId(idInt64)
 	if err != nil {
 		h.Logger.Error("Error while fetching episode content from database", slog.String("error", err.Error()))
 		schemas.SendError(c, 500, "Error while fetching episode content")
-		return err
+		return nil
 	}
 
 	show, err := h.ShowRepo.GetById(ep.ShowID)
 	if err != nil {
 		h.Logger.Error("Error while fetching show from database", slog.String("error", err.Error()))
 		schemas.SendError(c, 500, "Error while fetching show")
-		return err
+		return nil
 	}
 
-	episodeTorrent, _ := h.EpisodeTorrentRepo.GetByEpisodeID(ep.ID)
+	episodeTorrent, err := h.EpisodeTorrentRepo.GetByEpisodeID(ep.ID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		h.Logger.Error("Error while fetching episode torrent from database", slog.String("error", err.Error()))
+		schemas.SendError(c, 500, "Error while fetching episode torrent")
+		return nil
+	}
+
 	hashes := episodeTorrent.AllHashes()
 	if len(hashes) > 0 {
 		torrentService, err := h.newTorrentClient()
@@ -74,7 +82,7 @@ func (h *Handler) DeleteDownloadedEpisode(c echo.Context) error {
 				slog.String("error", err.Error()),
 			)
 			schemas.SendError(c, 500, "Failed to connect to qBittorrent; episode was not deleted")
-			return err
+			return nil
 		}
 
 		if err := torrentService.DeleteTorrents(hashes, true); err != nil {
@@ -84,7 +92,7 @@ func (h *Handler) DeleteDownloadedEpisode(c echo.Context) error {
 				slog.String("error", err.Error()),
 			)
 			schemas.SendError(c, 500, "Failed to delete torrent from qBittorrent; episode was not deleted")
-			return err
+			return nil
 		}
 	}
 
@@ -100,25 +108,40 @@ func (h *Handler) DeleteDownloadedEpisode(c echo.Context) error {
 		if err := utils.DeleteSymlink(cfg.ShowsFolder, show.Name, ep, episodeContent); err != nil {
 			h.Logger.Error("Failed to delete episode symlink from shows folder", slog.String("error", err.Error()))
 		}
-
-		if err := h.EpisodeContentRepo.DeleteById(episodeContent.ID); err != nil {
-			h.Logger.Error("Failed to delete episode content from the database (The File was deleted)", slog.String("error", err.Error()))
-		}
 	}
 
 	_ = utils.DeleteSymlink(cfg.ShowsFolder, show.Name, ep, epContentModel.EpisodeContent{})
 	_ = utils.CleanBrokenSymlinksInSeason(cfg.ShowsFolder, show.Name, ep.Season)
 
-	if err := h.EpisodeTorrentRepo.DeleteByEpisodeID(ep.ID); err != nil {
-		h.Logger.Error("Failed to delete episode torrent association", slog.Int64("episode_id", ep.ID), slog.String("error", err.Error()))
-	}
-
 	ep.SetNotInstalled()
-	err = h.EpisodeRepo.Update(ep)
+
+	tx, err := h.DB.Beginx()
 	if err != nil {
+		h.Logger.Error("Failed to start transaction for episode deletion", slog.String("error", err.Error()))
+		schemas.SendError(c, 500, "Failed to update episode status")
+		return nil
+	}
+	defer tx.Rollback()
+
+	if err := h.EpisodeContentRepo.DeleteByEpisodeIDTx(tx, ep.ID); err != nil {
+		h.Logger.Error("Failed to delete episode contents from database", slog.Int64("episode_id", ep.ID), slog.String("error", err.Error()))
+		schemas.SendError(c, 500, "Failed to update episode status")
+		return nil
+	}
+	if err := h.EpisodeTorrentRepo.DeleteByEpisodeIDTx(tx, ep.ID); err != nil {
+		h.Logger.Error("Failed to delete episode torrent association", slog.Int64("episode_id", ep.ID), slog.String("error", err.Error()))
+		schemas.SendError(c, 500, "Failed to update episode status")
+		return nil
+	}
+	if err := h.EpisodeRepo.UpdateTx(tx, ep); err != nil {
 		h.Logger.Error("Failed to set episode to not installed", slog.String("error", err.Error()))
 		schemas.SendError(c, 500, "Failed to update episode status")
-		return err
+		return nil
+	}
+	if err := tx.Commit(); err != nil {
+		h.Logger.Error("Failed to commit episode deletion transaction", slog.Int64("episode_id", ep.ID), slog.String("error", err.Error()))
+		schemas.SendError(c, 500, "Failed to update episode status")
+		return nil
 	}
 
 	episode.EmitEpisodeTrackingUpdatedEvent(ep.ID, episodeModel.TrackingSkipped, "")

@@ -1529,8 +1529,21 @@ func blacklistEpisodeFromBot(
 		return
 	}
 
-	if qbit, err := qbittorrentService.NewQBittorrentService(logger); err == nil && epTorr.Hash != "" {
-		_ = qbit.DeleteTorrent(epTorr.Hash, true)
+	if epTorr.Hash != "" {
+		qbit, err := qbittorrentService.NewQBittorrentService(logger)
+		if err != nil {
+			logger.Error("failed to initialize qbittorrent service for bot blacklist", slog.String("error", err.Error()))
+			_ = client.SendMessage(token, chatID, "⚠️ Torrent client not available; release was not blacklisted.")
+			return
+		}
+		if err := qbit.DeleteTorrent(epTorr.Hash, true); err != nil {
+			logger.Error("failed to delete torrent from qbittorrent for bot blacklist",
+				slog.String("hash", epTorr.Hash),
+				slog.String("error", err.Error()),
+			)
+			_ = client.SendMessage(token, chatID, "⚠️ Failed to remove torrent from qBittorrent; release was not blacklisted.")
+			return
+		}
 	}
 
 	blRepo := blacklistRepository.NewBlacklistRepository(db)
@@ -1545,10 +1558,29 @@ func blacklistEpisodeFromBot(
 		CreatedAt:    time.Now().Unix(),
 	})
 
-	_ = epTorrentRepo.DeleteByEpisodeID(episode.ID)
-	episode.Tracking = episodeModel.TrackingWanted
+	epContentRepo := epContentRepository.NewEpisodeContentRepository(db)
+	episodeContents, _ := epContentRepo.ListByEpisodeId(episode.ID)
+	hasDownloadedFallback := episode.Tracking == episodeModel.TrackingSnatched && (epTorr.HasPrevious() || len(episodeContents) > 0)
+
+	var restoredInfoUrl string
+	if hasDownloadedFallback {
+		if epTorr.HasPrevious() {
+			if _, err := epTorrentRepo.RestorePrevious(episode.ID); err != nil {
+				logger.Error("failed to restore previous episode torrent", slog.String("error", err.Error()))
+			} else {
+				restoredInfoUrl = epTorr.PreviousInfoUrl
+			}
+		} else {
+			_ = epTorrentRepo.DeleteByEpisodeID(episode.ID)
+		}
+		episode.Tracking = episodeModel.TrackingDownloaded
+	} else {
+		_ = epTorrentRepo.DeleteByEpisodeID(episode.ID)
+		episode.Tracking = episodeModel.TrackingWanted
+	}
+
 	if err := epRepo.Update(episode); err == nil {
-		episodeEvents.EmitEpisodeTrackingUpdatedEvent(episode.ID, episode.Tracking, "")
+		episodeEvents.EmitEpisodeTrackingUpdatedEvent(episode.ID, episode.Tracking, restoredInfoUrl)
 	}
 
 	showName := ""
@@ -1596,8 +1628,19 @@ func removeDownloadFromBot(
 	logger *slog.Logger,
 	editMsgID ...int64,
 ) {
-	if qbit, err := qbittorrentService.NewQBittorrentService(logger); err == nil {
-		_ = qbit.DeleteTorrent(hash, true)
+	qbit, err := qbittorrentService.NewQBittorrentService(logger)
+	if err != nil {
+		logger.Error("failed to initialize qbittorrent service for bot download removal", slog.String("error", err.Error()))
+		_ = client.SendMessage(token, chatID, "⚠️ Torrent client not available; download was not removed.")
+		return
+	}
+	if err := qbit.DeleteTorrent(hash, true); err != nil {
+		logger.Error("failed to delete torrent from qbittorrent for bot download removal",
+			slog.String("hash", hash),
+			slog.String("error", err.Error()),
+		)
+		_ = client.SendMessage(token, chatID, "⚠️ Failed to remove torrent from qBittorrent.")
+		return
 	}
 
 	epTorrentRepo := episodeTorrentRepository.NewEpisodeTorrentRepository(db)
@@ -1606,24 +1649,44 @@ func removeDownloadFromBot(
 	epContentRepo := epContentRepository.NewEpisodeContentRepository(db)
 
 	if epTorr, err := epTorrentRepo.GetByHash(hash); err == nil && epTorr.EpisodeId != 0 {
-		_ = epTorrentRepo.DeleteByEpisodeID(epTorr.EpisodeId)
 		if ep, err := epRepo.GetByID(epTorr.EpisodeId); err == nil {
-			if cfg, err := config.LoadConfig(); err == nil {
-				if show, err := showRepo.GetById(ep.ShowID); err == nil {
-					if contents, err := epContentRepo.ListByEpisodeId(ep.ID); err == nil {
+			contents, _ := epContentRepo.ListByEpisodeId(ep.ID)
+			hasDownloadedFallback := ep.Tracking == episodeModel.TrackingSnatched && (epTorr.HasPrevious() || len(contents) > 0)
+
+			if hasDownloadedFallback {
+				var restoredInfoUrl string
+				if epTorr.HasPrevious() {
+					if _, err := epTorrentRepo.RestorePrevious(ep.ID); err != nil {
+						logger.Error("failed to restore previous episode torrent", slog.String("error", err.Error()))
+					} else {
+						restoredInfoUrl = epTorr.PreviousInfoUrl
+					}
+				} else {
+					_ = epTorrentRepo.DeleteByEpisodeID(ep.ID)
+				}
+				ep.Tracking = episodeModel.TrackingDownloaded
+				if err := epRepo.Update(ep); err == nil {
+					episodeEvents.EmitEpisodeTrackingUpdatedEvent(ep.ID, ep.Tracking, restoredInfoUrl)
+				}
+			} else {
+				_ = epTorrentRepo.DeleteByEpisodeID(epTorr.EpisodeId)
+				if cfg, err := config.LoadConfig(); err == nil {
+					if show, err := showRepo.GetById(ep.ShowID); err == nil {
 						for _, ec := range contents {
 							_ = utils.DeleteSymlink(cfg.ShowsFolder, show.Name, ep, ec)
 							_ = epContentRepo.DeleteById(ec.ID)
 						}
+						_ = utils.DeleteSymlink(cfg.ShowsFolder, show.Name, ep, epContentModel.EpisodeContent{})
+						_ = utils.CleanBrokenSymlinksInSeason(cfg.ShowsFolder, show.Name, ep.Season)
 					}
-					_ = utils.DeleteSymlink(cfg.ShowsFolder, show.Name, ep, epContentModel.EpisodeContent{})
-					_ = utils.CleanBrokenSymlinksInSeason(cfg.ShowsFolder, show.Name, ep.Season)
+				}
+				ep.Tracking = episodeModel.TrackingSkipped
+				if err := epRepo.Update(ep); err == nil {
+					episodeEvents.EmitEpisodeTrackingUpdatedEvent(ep.ID, ep.Tracking, "")
 				}
 			}
-			ep.Tracking = episodeModel.TrackingSkipped
-			if err := epRepo.Update(ep); err == nil {
-				episodeEvents.EmitEpisodeTrackingUpdatedEvent(ep.ID, ep.Tracking, "")
-			}
+		} else {
+			_ = epTorrentRepo.DeleteByEpisodeID(epTorr.EpisodeId)
 		}
 	}
 
