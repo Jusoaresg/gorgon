@@ -303,7 +303,15 @@ func handleBotCommand(
 		_ = client.SendMessageWithReplyKeyboard(
 			token,
 			chatID,
-			"🏓 <b>Pong!</b> Gorgon remote control is online.\n\n<i>Use the quick buttons below or type <code>/</code> to autocomplete commands.</i>",
+			"🏓 <b>Pong!</b> Gorgon remote control is online.\n\n"+
+				"<b>Commands:</b>\n"+
+				"• /summary — Today's scheduled releases\n"+
+				"• /downloads — Active transfers &amp; torrent controls\n"+
+				"• /shows — Library series &amp; control center\n"+
+				"• /wanted — Released missing/wanted episodes\n"+
+				"• /history [failed|upgrades|snatched|imported|blacklisted|deleted] [limit] — Recent activity\n"+
+				"• /add &lt;name&gt; — Search TVMaze &amp; add a new series\n\n"+
+				"<i>Use the quick buttons below or type <code>/</code> to autocomplete commands.</i>",
 			BuildPersistentReplyKeyboard(),
 		)
 
@@ -318,6 +326,10 @@ func handleBotCommand(
 	case "/wanted":
 		logger.Info("Received wanted command", slog.String("chatID", chatID))
 		sendWantedEpisodes(client, token, chatID, db)
+
+	case "/history":
+		logger.Info("Received history command", slog.String("chatID", chatID), slog.String("arg", arg))
+		sendHistoryEvents(client, token, chatID, db, logger, arg)
 
 	case "/add":
 		logger.Info("Received add command", slog.String("chatID", chatID), slog.String("arg", arg))
@@ -1014,6 +1026,15 @@ func handleBotCallback(
 	case data == "cmd:shows":
 		_ = client.AnswerCallbackQuery(token, cb.ID, "Loading library shows...")
 		sendShowsListPaginated(client, token, chatID, db, "", 0)
+
+	case strings.HasPrefix(data, "cmd:history:"):
+		_ = client.AnswerCallbackQuery(token, cb.ID, "Loading activity history...")
+		var msgID int64
+		if cb.Message != nil {
+			msgID = cb.Message.MessageID
+		}
+		histArg := strings.TrimPrefix(data, "cmd:history:")
+		sendHistoryEvents(client, token, chatID, db, logger, histArg, msgID)
 
 	case strings.HasPrefix(data, "sh_pg:"):
 		rest := strings.TrimPrefix(data, "sh_pg:")
