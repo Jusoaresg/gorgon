@@ -11,6 +11,7 @@ import (
 	"github.com/jusoaresg/gorgon/internal/episode/events"
 	episodeModel "github.com/jusoaresg/gorgon/internal/episode/model"
 	epContentModel "github.com/jusoaresg/gorgon/internal/episode_content/model"
+	historyService "github.com/jusoaresg/gorgon/internal/history/service"
 	"github.com/jusoaresg/gorgon/pkg/schemas"
 	"github.com/jusoaresg/gorgon/utils"
 
@@ -166,6 +167,22 @@ func (h *Handler) DeleteDownloadedEpisode(c echo.Context) error {
 	}
 
 	episode.EmitEpisodeTrackingUpdatedEvent(ep.ID, episodeModel.TrackingSkipped, "")
+
+	histSvc := historyService.NewHistoryService(h.DB, h.Logger)
+	if _, err := histSvc.RecordDeleted(
+		ep.ShowID,
+		ep.ID,
+		show.Name,
+		ep.Season,
+		ep.Number,
+		episodeTorrent.Title,
+		episodeTorrent.Hash,
+		episodeTorrent.Indexer,
+		"user",
+		"deleted by user",
+	); err != nil {
+		h.Logger.Warn("Failed to record deleted history event", slog.Int64("episode_id", ep.ID), slog.String("error", err.Error()))
+	}
 
 	h.Logger.Info("Successfully deleted downloaded episode", slog.Int64("episode_id", ep.ID))
 	schemas.SendSuccess(c, "Delete Downloaded Episode", map[string]any{

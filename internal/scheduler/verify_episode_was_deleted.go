@@ -13,7 +13,9 @@ import (
 	episodeRepositoy "github.com/jusoaresg/gorgon/internal/episode/repository"
 	epContentModel "github.com/jusoaresg/gorgon/internal/episode_content/model"
 	epContentRepository "github.com/jusoaresg/gorgon/internal/episode_content/repository"
+	episodeTorrentModel "github.com/jusoaresg/gorgon/internal/episode_torrent/model"
 	episodeTorrentRepository "github.com/jusoaresg/gorgon/internal/episode_torrent/repository"
+	historyService "github.com/jusoaresg/gorgon/internal/history/service"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
 	"github.com/jusoaresg/gorgon/pkg/schemas"
 	"github.com/jusoaresg/gorgon/utils"
@@ -154,7 +156,9 @@ func verifyEpisodeWasDeletedWithDeps(
 			continue
 		}
 
-		if epTorrent, torrErr := episodeTorrentRepo.GetByEpisodeID(episode.ID); torrErr == nil {
+		var epTorrent episodeTorrentModel.EpisodeTorrent
+		if fetchedTorr, torrErr := episodeTorrentRepo.GetByEpisodeID(episode.ID); torrErr == nil {
+			epTorrent = fetchedTorr
 			var hashesToDelete []string
 			for _, hash := range epTorrent.AllHashes() {
 				if others, countErr := episodeTorrentRepo.CountOtherEpisodesByHash(hash, episode.ID); countErr == nil && others > 0 {
@@ -203,6 +207,22 @@ func verifyEpisodeWasDeletedWithDeps(
 			_ = episodeContentRepo.DeleteById(episode_content.ID)
 		}
 		_ = episodeTorrentRepo.DeleteByEpisodeID(episode.ID)
+
+		histSvc := historyService.NewHistoryService(db, logger)
+		if _, err := histSvc.RecordDeleted(
+			episode.ShowID,
+			episode.ID,
+			show.Name,
+			episode.Season,
+			episode.Number,
+			epTorrent.Title,
+			epTorrent.Hash,
+			epTorrent.Indexer,
+			"disk_missing",
+			"episode files removed from disk",
+		); err != nil {
+			logger.Warn("failed to record deleted history event", slog.Int64("episode_id", episode.ID), slog.String("error", err.Error()))
+		}
 
 		logger.Info(
 			"Episode file not found, setting tracking to skipped",
