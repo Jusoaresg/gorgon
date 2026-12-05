@@ -27,6 +27,7 @@ import (
 	episodeTorrentRepository "github.com/jusoaresg/gorgon/internal/episode_torrent/repository"
 	filterSettingsModel "github.com/jusoaresg/gorgon/internal/filter_settings/model"
 	filterSettingsRepository "github.com/jusoaresg/gorgon/internal/filter_settings/repository"
+	historyService "github.com/jusoaresg/gorgon/internal/history/service"
 	seasonRepository "github.com/jusoaresg/gorgon/internal/season/repository"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
 	showManager "github.com/jusoaresg/gorgon/internal/show/service"
@@ -1586,6 +1587,22 @@ func blacklistEpisodeFromBot(
 	showName := ""
 	if show, err := showRepo.GetById(episode.ShowID); err == nil {
 		showName = show.Name
+	}
+
+	histSvc := historyService.NewHistoryService(db, logger)
+	if _, err := histSvc.RecordBlacklisted(
+		episode.ShowID,
+		episode.ID,
+		showName,
+		episode.Season,
+		episode.Number,
+		epTorr.Title,
+		epTorr.Hash,
+		epTorr.Indexer,
+		"telegram remote blacklist",
+		true,
+	); err != nil {
+		logger.Warn("failed to record telegram blacklist history event", slog.Int64("episode_id", episode.ID), slog.String("error", err.Error()))
 	}
 
 	msg := schema.FormatReleaseBlacklisted(schema.ReleaseBlacklistedTemplateInput{

@@ -24,6 +24,7 @@ import (
 	epContentRepository "github.com/jusoaresg/gorgon/internal/episode_content/repository"
 	episodeTorrentModel "github.com/jusoaresg/gorgon/internal/episode_torrent/model"
 	episodeTorrentRepository "github.com/jusoaresg/gorgon/internal/episode_torrent/repository"
+	historyService "github.com/jusoaresg/gorgon/internal/history/service"
 	"github.com/jusoaresg/gorgon/internal/paths"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
 	"github.com/jusoaresg/gorgon/pkg/concurrency"
@@ -281,17 +282,37 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 			episode.EmitEpisodeTrackingUpdatedEvent(ep.ID, ep.Tracking, restoredInfoUrl)
 
 			showRepo := showRepository.NewShowRepository(safeDB.Db)
-			go func(epCopy model.Episode, relTitle, relURL, indexerName, blReason string) {
+			showName := ""
+			if s, err := showRepo.GetById(ep.ShowID); err == nil {
+				showName = s.Name
+			}
+
+			histSvc := historyService.NewHistoryService(safeDB.Db, logger)
+			_ = concurrency.WithWriteLock(safeDB.Write, func() error {
+				if _, err := histSvc.RecordBlacklisted(
+					ep.ShowID,
+					ep.ID,
+					showName,
+					ep.Season,
+					ep.Number,
+					releaseTitle,
+					episodeTorrent.Hash,
+					episodeTorrent.Indexer,
+					reason,
+					false,
+				); err != nil {
+					logger.Warn("failed to record blacklist history event", slog.Int64("episode_id", ep.ID), slog.String("error", err.Error()))
+				}
+				return nil
+			})
+
+			go func(epCopy model.Episode, sName, relTitle, relURL, indexerName, blReason string) {
 				tgService, err := telegramService.NewTelegramService(logger)
 				if err != nil {
 					return
 				}
-				showName := ""
-				if s, err := showRepo.GetById(epCopy.ShowID); err == nil {
-					showName = s.Name
-				}
 				if err := tgService.SendReleaseBlacklisted(telegramSchema.ReleaseBlacklistedTemplateInput{
-					ShowName:     showName,
+					ShowName:     sName,
 					Season:       epCopy.Season,
 					Episode:      epCopy.Number,
 					EpisodeTitle: epCopy.Name,
@@ -302,7 +323,7 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 				}); err != nil {
 					logger.Error("failed to send telegram blacklist notification", slog.String("error", err.Error()))
 				}
-			}(*ep, releaseTitle, episodeTorrent.InfoUrl, episodeTorrent.Indexer, reason)
+			}(*ep, showName, releaseTitle, episodeTorrent.InfoUrl, episodeTorrent.Indexer, reason)
 
 			if !episodeTorrent.IsManual {
 				searchSvc := episodeService.NewEpisodeSearchService(
@@ -356,18 +377,55 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 	if strings.EqualFold(torrent.Hash, episodeTorrent.Hash) {
 		logger.Info(fmt.Sprintf("Episode S%02d E%02d %s found - Torrent: %s", ep.Season, ep.Number, ep.Name, torrent.Name))
 
+		showRepo := showRepository.NewShowRepository(safeDB.Db)
+		histSvc := historyService.NewHistoryService(safeDB.Db, logger)
+		releaseTitle := episodeTorrent.Title
+		if releaseTitle == "" {
+			releaseTitle = torrent.Name
+		}
+
+		recordImportFailure := func(showName string, importErr error) {
+			if importErr == nil {
+				return
+			}
+			if showName == "" {
+				if s, sErr := showRepo.GetById(ep.ShowID); sErr == nil {
+					showName = s.Name
+				}
+			}
+			_ = concurrency.WithWriteLock(safeDB.Write, func() error {
+				if _, hErr := histSvc.RecordImportFailed(
+					ep.ShowID,
+					ep.ID,
+					showName,
+					ep.Season,
+					ep.Number,
+					releaseTitle,
+					episodeTorrent.Hash,
+					episodeTorrent.Indexer,
+					importErr.Error(),
+				); hErr != nil {
+					logger.Warn("failed to record import_failed history event", slog.Int64("episode_id", ep.ID), slog.String("error", hErr.Error()))
+				}
+				return nil
+			})
+		}
+
 		rawContents, err := qbittorrentService.GetContent(torrent.Hash)
 		if err != nil {
+			recordImportFailure("", err)
 			return err
 		}
 		contents := utils.FilterMediaContents(rawContents)
 		if len(contents) == 0 {
-			return fmt.Errorf("torrent %s for episode %d contains no importable media files", torrent.Hash, ep.ID)
+			noMediaErr := fmt.Errorf("torrent %s for episode %d contains no importable media files", torrent.Hash, ep.ID)
+			recordImportFailure("", noMediaErr)
+			return noMediaErr
 		}
 
-		showRepo := showRepository.NewShowRepository(safeDB.Db)
 		show, err := showRepo.GetById(ep.ShowID)
 		if err != nil {
+			recordImportFailure("", err)
 			return err
 		}
 
@@ -399,11 +457,13 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 			destPath, err := utils.UniqueSymlinkPathForEpisode(cfg.ShowsFolder, show.Name, *ep, contents[i], createdLinkSet)
 			if err != nil {
 				cleanupCreatedLinks()
+				recordImportFailure(show.Name, err)
 				return err
 			}
 			episodeDownloadFile, err := paths.GetEpisodeDownloadFile(contents[i].Name)
 			if err != nil {
 				cleanupCreatedLinks()
+				recordImportFailure(show.Name, err)
 				return err
 			}
 
@@ -415,6 +475,7 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 					slog.String("error", err.Error()),
 				)
 				cleanupCreatedLinks()
+				recordImportFailure(show.Name, err)
 				return err
 			}
 			createdLinks = append(createdLinks, destPath)
@@ -451,6 +512,7 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 			return tx.Commit()
 		}); err != nil {
 			cleanupCreatedLinks()
+			recordImportFailure(show.Name, err)
 			return err
 		}
 
@@ -491,6 +553,47 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 		}
 
 		episode.EmitEpisodeTrackingUpdatedEvent(ep.ID, model.TrackingDownloaded, episodeTorrent.InfoUrl)
+
+		linkMode := cfg.LinkMode
+		if linkMode == "" {
+			linkMode = "symlink"
+		}
+		_ = concurrency.WithWriteLock(safeDB.Write, func() error {
+			var hErr error
+			if wasUpgrade {
+				_, hErr = histSvc.RecordUpgraded(
+					ep.ShowID,
+					ep.ID,
+					show.Name,
+					ep.Season,
+					ep.Number,
+					episodeTorrent.PreviousTitle,
+					releaseTitle,
+					episodeTorrent.Hash,
+					episodeTorrent.Indexer,
+					linkMode,
+					episodeTorrent.PreviousScore,
+					episodeTorrent.Score,
+				)
+			} else {
+				_, hErr = histSvc.RecordImported(
+					ep.ShowID,
+					ep.ID,
+					show.Name,
+					ep.Season,
+					ep.Number,
+					releaseTitle,
+					episodeTorrent.Hash,
+					episodeTorrent.Indexer,
+					linkMode,
+					episodeTorrent.Score,
+				)
+			}
+			if hErr != nil {
+				logger.Warn("failed to record import/upgrade history event", slog.Int64("episode_id", ep.ID), slog.String("error", hErr.Error()))
+			}
+			return nil
+		})
 
 		go func() {
 			tgService, err := telegramService.NewTelegramService(logger)

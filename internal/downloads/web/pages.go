@@ -16,6 +16,7 @@ import (
 	episodeService "github.com/jusoaresg/gorgon/internal/episode/service"
 	epContentModel "github.com/jusoaresg/gorgon/internal/episode_content/model"
 	epContentRepository "github.com/jusoaresg/gorgon/internal/episode_content/repository"
+	historyService "github.com/jusoaresg/gorgon/internal/history/service"
 	"github.com/jusoaresg/gorgon/internal/scheduler/jobs"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
 	telegramSchema "github.com/jusoaresg/gorgon/external/telegram/schema"
@@ -357,17 +358,34 @@ func (h *Handler) BlacklistDownload(c echo.Context) error {
 			}
 
 			showRepo := showRepository.NewShowRepository(h.DB)
-			go func(epCopy episodeModel.Episode, epTorrTitle, epTorrURL, epTorrIndexer string) {
+			showName := ""
+			if s, err := showRepo.GetById(episode.ShowID); err == nil {
+				showName = s.Name
+			}
+
+			histSvc := historyService.NewHistoryService(h.DB, logger)
+			if _, err := histSvc.RecordBlacklisted(
+				episode.ShowID,
+				episode.ID,
+				showName,
+				episode.Season,
+				episode.Number,
+				episodeTorrent.Title,
+				episodeTorrent.Hash,
+				episodeTorrent.Indexer,
+				"manual blacklist",
+				true,
+			); err != nil {
+				logger.Warn("failed to record manual blacklist history event", slog.Int64("episode_id", episode.ID), slog.String("error", err.Error()))
+			}
+
+			go func(epCopy episodeModel.Episode, sName, epTorrTitle, epTorrURL, epTorrIndexer string) {
 				tgSvc, err := telegramService.NewTelegramService(logger)
 				if err != nil {
 					return
 				}
-				showName := ""
-				if s, err := showRepo.GetById(epCopy.ShowID); err == nil {
-					showName = s.Name
-				}
 				_ = tgSvc.SendReleaseBlacklisted(telegramSchema.ReleaseBlacklistedTemplateInput{
-					ShowName:     showName,
+					ShowName:     sName,
 					Season:       epCopy.Season,
 					Episode:      epCopy.Number,
 					EpisodeTitle: epCopy.Name,
@@ -376,7 +394,7 @@ func (h *Handler) BlacklistDownload(c echo.Context) error {
 					Indexer:      epTorrIndexer,
 					Reason:       "manual blacklist",
 				})
-			}(episode, episodeTorrent.Title, episodeTorrent.InfoUrl, episodeTorrent.Indexer)
+			}(episode, showName, episodeTorrent.Title, episodeTorrent.InfoUrl, episodeTorrent.Indexer)
 
 			if !episodeTorrent.IsManual {
 				searchSvc := episodeService.NewEpisodeSearchService(

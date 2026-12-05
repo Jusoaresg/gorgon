@@ -13,6 +13,7 @@ import (
 	"github.com/jusoaresg/gorgon/internal/episode/repository"
 	episodeTorrentModel "github.com/jusoaresg/gorgon/internal/episode_torrent/model"
 	episodeTorrentRepository "github.com/jusoaresg/gorgon/internal/episode_torrent/repository"
+	historyService "github.com/jusoaresg/gorgon/internal/history/service"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
 	"github.com/jusoaresg/gorgon/pkg/concurrency"
 )
@@ -102,15 +103,35 @@ func SnatchEpisodeWithOptions(episode *model.Episode, response prowlarrSchema.Se
 
 	episodeEvents.EmitEpisodeTrackingUpdatedEvent(episode.ID, model.TrackingSnatched, episodeTorrent.InfoUrl)
 
+	showRepo := showRepository.NewShowRepository(safeDB.Db)
+	showName := ""
+	if show, err := showRepo.GetById(episode.ShowID); err == nil {
+		showName = show.Name
+	}
+
+	histSvc := historyService.NewHistoryService(safeDB.Db, logger)
+	_ = concurrency.WithWriteLock(safeDB.Write, func() error {
+		if _, err := histSvc.RecordSnatched(
+			episode.ShowID,
+			episode.ID,
+			showName,
+			episode.Season,
+			episode.Number,
+			response.Title,
+			episodeTorrent.Hash,
+			response.Indexer,
+			score,
+			isManual,
+		); err != nil {
+			logger.Warn("failed to record snatched history event", slog.Int64("episode_id", episode.ID), slog.String("error", err.Error()))
+		}
+		return nil
+	})
+
 	go func() {
 		tgService, err := telegramService.NewTelegramService(logger)
 		if err != nil {
 			return
-		}
-		showRepo := showRepository.NewShowRepository(safeDB.Db)
-		showName := ""
-		if show, err := showRepo.GetById(episode.ShowID); err == nil {
-			showName = show.Name
 		}
 		input := telegramSchema.EpisodeSnatchedTemplateInput{
 			EpisodeID:    episode.ID,
