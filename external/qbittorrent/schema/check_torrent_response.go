@@ -19,4 +19,6 @@ type CheckTorrentResponse struct {
 	AmountLeft  int64   `json:"amount_left"`
 	Category    string  `json:"category"`
 	AddedOn     int64   `json:"added_on"`
+	Ratio       float64 `json:"ratio"`
+	SeedingTime int64   `json:"seeding_time"`
 }
