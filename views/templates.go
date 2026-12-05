@@ -198,9 +198,12 @@ func NewTemplate() *Template {
 			}
 			return pct
 		},
-		"torrentStateLabel": torrentStateLabel,
+		"torrentStateLabel":       torrentStateLabel,
 		"orphanTorrentStateLabel": orphanTorrentStateLabel,
-		"shortHash": shortHash,
+		"shortHash":               shortHash,
+		"historyEventLabel":       historyEventLabel,
+		"historyEventClass":       historyEventClass,
+		"formatTimestamp":         formatTimestamp,
 		"torrentStateClass": func(state string) string {
 			switch state {
 			case "downloading", "forcedDL", "forcedDownloading":
@@ -452,5 +455,50 @@ func shortHash(hash string) string {
 		return h
 	}
 	return h[:8]
+}
+
+func historyEventLabel(eventType string) string {
+	switch eventType {
+	case "snatched":
+		return "Snatched"
+	case "imported":
+		return "Imported"
+	case "upgraded":
+		return "Upgraded"
+	case "blacklisted":
+		return "Blacklisted"
+	case "import_failed":
+		return "Import Failed"
+	case "deleted":
+		return "Deleted"
+	default:
+		return eventType
+	}
+}
+
+func historyEventClass(eventType string) string {
+	switch eventType {
+	case "snatched":
+		return "snatched"
+	case "imported":
+		return "imported"
+	case "upgraded":
+		return "upgraded"
+	case "blacklisted":
+		return "blacklisted"
+	case "import_failed":
+		return "import-failed"
+	case "deleted":
+		return "deleted"
+	default:
+		return "default"
+	}
+}
+
+func formatTimestamp(unixTime int64) string {
+	if unixTime <= 0 {
+		return ""
+	}
+	return time.Unix(unixTime, 0).In(config.GetAppLocation()).Format("2006-01-02 15:04:05")
 }
 

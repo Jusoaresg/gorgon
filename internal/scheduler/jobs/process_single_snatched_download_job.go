@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -24,9 +25,14 @@ import (
 	epContentRepository "github.com/jusoaresg/gorgon/internal/episode_content/repository"
 	episodeTorrentModel "github.com/jusoaresg/gorgon/internal/episode_torrent/model"
 	episodeTorrentRepository "github.com/jusoaresg/gorgon/internal/episode_torrent/repository"
+	"github.com/jusoaresg/gorgon/internal/filter"
+	filterService "github.com/jusoaresg/gorgon/internal/filter/service"
+	historyService "github.com/jusoaresg/gorgon/internal/history/service"
 	"github.com/jusoaresg/gorgon/internal/paths"
+	showModel "github.com/jusoaresg/gorgon/internal/show/model"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
 	"github.com/jusoaresg/gorgon/pkg/concurrency"
+	"github.com/jusoaresg/gorgon/pkg/schemas"
 	"github.com/jusoaresg/gorgon/utils"
 )
 
@@ -249,6 +255,15 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 			}
 
 			var restoredInfoUrl string
+			type siblingUpdate struct {
+				epID     int64
+				tracking string
+				infoURL  string
+			}
+			var siblingUpdates []siblingUpdate
+
+			siblings, _ := episodeTorrentRepo.ListByHash(episodeTorrent.Hash)
+
 			_ = concurrency.WithWriteLock(safeDB.Write, func() error {
 				blRepo := blacklistRepository.NewBlacklistRepository(safeDB.Db)
 				epIDCopy := ep.ID
@@ -275,23 +290,78 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 					ep.Tracking = model.TrackingWanted
 				}
 				_ = episodeRepo.Update(*ep)
+
+				for _, sib := range siblings {
+					if sib.EpisodeId == ep.ID {
+						continue
+					}
+					sibEp, sibErr := episodeRepo.GetByID(sib.EpisodeId)
+					if sibErr != nil {
+						_ = episodeTorrentRepo.DeleteByEpisodeID(sib.EpisodeId)
+						continue
+					}
+					sibContents, _ := episodeContentRepo.ListByEpisodeId(sibEp.ID)
+					sibFallback := sib.HasPrevious() || len(sibContents) > 0
+					var sibInfoURL string
+					if sibFallback {
+						if sib.HasPrevious() {
+							_, _ = episodeTorrentRepo.RestorePrevious(sibEp.ID)
+							sibInfoURL = sib.PreviousInfoUrl
+						} else {
+							_ = episodeTorrentRepo.DeleteByEpisodeID(sibEp.ID)
+						}
+						sibEp.Tracking = model.TrackingDownloaded
+					} else {
+						_ = episodeTorrentRepo.DeleteByEpisodeID(sibEp.ID)
+						sibEp.Tracking = model.TrackingWanted
+					}
+					_ = episodeRepo.Update(sibEp)
+					siblingUpdates = append(siblingUpdates, siblingUpdate{
+						epID:     sibEp.ID,
+						tracking: sibEp.Tracking,
+						infoURL:  sibInfoURL,
+					})
+				}
 				return nil
 			})
 
 			episode.EmitEpisodeTrackingUpdatedEvent(ep.ID, ep.Tracking, restoredInfoUrl)
+			for _, su := range siblingUpdates {
+				episode.EmitEpisodeTrackingUpdatedEvent(su.epID, su.tracking, su.infoURL)
+			}
 
 			showRepo := showRepository.NewShowRepository(safeDB.Db)
-			go func(epCopy model.Episode, relTitle, relURL, indexerName, blReason string) {
+			showName := ""
+			if s, err := showRepo.GetById(ep.ShowID); err == nil {
+				showName = s.Name
+			}
+
+			histSvc := historyService.NewHistoryService(safeDB.Db, logger)
+			_ = concurrency.WithWriteLock(safeDB.Write, func() error {
+				if _, err := histSvc.RecordBlacklisted(
+					ep.ShowID,
+					ep.ID,
+					showName,
+					ep.Season,
+					ep.Number,
+					releaseTitle,
+					episodeTorrent.Hash,
+					episodeTorrent.Indexer,
+					reason,
+					false,
+				); err != nil {
+					logger.Warn("failed to record blacklist history event", slog.Int64("episode_id", ep.ID), slog.String("error", err.Error()))
+				}
+				return nil
+			})
+
+			go func(epCopy model.Episode, sName, relTitle, relURL, indexerName, blReason string) {
 				tgService, err := telegramService.NewTelegramService(logger)
 				if err != nil {
 					return
 				}
-				showName := ""
-				if s, err := showRepo.GetById(epCopy.ShowID); err == nil {
-					showName = s.Name
-				}
 				if err := tgService.SendReleaseBlacklisted(telegramSchema.ReleaseBlacklistedTemplateInput{
-					ShowName:     showName,
+					ShowName:     sName,
 					Season:       epCopy.Season,
 					Episode:      epCopy.Number,
 					EpisodeTitle: epCopy.Name,
@@ -302,7 +372,7 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 				}); err != nil {
 					logger.Error("failed to send telegram blacklist notification", slog.String("error", err.Error()))
 				}
-			}(*ep, releaseTitle, episodeTorrent.InfoUrl, episodeTorrent.Indexer, reason)
+			}(*ep, showName, releaseTitle, episodeTorrent.InfoUrl, episodeTorrent.Indexer, reason)
 
 			if !episodeTorrent.IsManual {
 				searchSvc := episodeService.NewEpisodeSearchService(
@@ -356,131 +426,460 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 	if strings.EqualFold(torrent.Hash, episodeTorrent.Hash) {
 		logger.Info(fmt.Sprintf("Episode S%02d E%02d %s found - Torrent: %s", ep.Season, ep.Number, ep.Name, torrent.Name))
 
+		showRepo := showRepository.NewShowRepository(safeDB.Db)
+		histSvc := historyService.NewHistoryService(safeDB.Db, logger)
+		releaseTitle := episodeTorrent.Title
+		if releaseTitle == "" {
+			releaseTitle = torrent.Name
+		}
+
+		recordImportFailure := func(showName string, importErr error) {
+			if importErr == nil {
+				return
+			}
+			if showName == "" {
+				if s, sErr := showRepo.GetById(ep.ShowID); sErr == nil {
+					showName = s.Name
+				}
+			}
+			_ = concurrency.WithWriteLock(safeDB.Write, func() error {
+				if _, hErr := histSvc.RecordImportFailed(
+					ep.ShowID,
+					ep.ID,
+					showName,
+					ep.Season,
+					ep.Number,
+					releaseTitle,
+					episodeTorrent.Hash,
+					episodeTorrent.Indexer,
+					importErr.Error(),
+				); hErr != nil {
+					logger.Warn("failed to record import_failed history event", slog.Int64("episode_id", ep.ID), slog.String("error", hErr.Error()))
+				}
+				return nil
+			})
+		}
+
 		rawContents, err := qbittorrentService.GetContent(torrent.Hash)
 		if err != nil {
+			recordImportFailure("", err)
 			return err
 		}
-		contents := utils.FilterMediaContents(rawContents)
-		if len(contents) == 0 {
-			return fmt.Errorf("torrent %s for episode %d contains no importable media files", torrent.Hash, ep.ID)
+
+		show, err := showRepo.GetById(ep.ShowID)
+		if err != nil {
+			recordImportFailure("", err)
+			return err
 		}
 
-		showRepo := showRepository.NewShowRepository(safeDB.Db)
-		show, err := showRepo.GetById(ep.ShowID)
+		siblings, _ := episodeTorrentRepo.ListByHash(episodeTorrent.Hash)
+		isBatch := episodeTorrent.IsBatch || len(siblings) > 1
+
+		if isBatch {
+			return importBatchTorrent(
+				ep,
+				episodeTorrent,
+				siblings,
+				show,
+				rawContents,
+				cfg,
+				qbittorrentService,
+				episodeRepo,
+				&episodeContentRepo,
+				episodeTorrentRepo,
+			)
+		}
+
+		contents := utils.FilterMediaContents(rawContents)
+		if len(contents) == 0 {
+			noMediaErr := fmt.Errorf("torrent %s for episode %d contains no importable media files", torrent.Hash, ep.ID)
+			recordImportFailure(show.Name, noMediaErr)
+			return noMediaErr
+		}
+
+		return importSingleEpisodeFiles(
+			ep,
+			episodeTorrent,
+			releaseTitle,
+			show,
+			contents,
+			cfg,
+			qbittorrentService,
+			episodeRepo,
+			&episodeContentRepo,
+			episodeTorrentRepo,
+		)
+	}
+	logger.Info(fmt.Sprintf("Episode S%02d E%02d %s not found between the progress torrents.", ep.Season, ep.Number, ep.Name))
+	return nil
+}
+
+// MatchBatchFilesToEpisodes matches all non-extra video and subtitle files in a batch torrent
+// to their corresponding episodes using filter.MatchEpisode and filename-stem subtitle pairing.
+func MatchBatchFilesToEpisodes(
+	rawContents []epContentModel.EpisodeContent,
+	episodes []model.Episode,
+	showType string,
+) map[int64][]epContentModel.EpisodeContent {
+	videos, subtitles := utils.FilterAllMediaContents(rawContents)
+
+	bestVideoByEp := make(map[int64]epContentModel.EpisodeContent)
+	for _, v := range videos {
+		if filter.IsExtraMediaFile(v.Name) {
+			continue
+		}
+		for _, ep := range episodes {
+			if matchBatchFileToEpisode(v.Name, ep.Season, ep.Number, showType) {
+				if existing, ok := bestVideoByEp[ep.ID]; !ok || v.Size > existing.Size {
+					bestVideoByEp[ep.ID] = v
+				}
+				break
+			}
+		}
+	}
+
+	matched := make(map[int64][]epContentModel.EpisodeContent, len(bestVideoByEp))
+	for epID, v := range bestVideoByEp {
+		matched[epID] = []epContentModel.EpisodeContent{v}
+	}
+
+	// Pair subtitles with their matched video by directory+stem first, then fall back to episode matcher.
+	for _, sub := range subtitles {
+		if filter.IsExtraMediaFile(sub.Name) {
+			continue
+		}
+		subNorm := strings.ReplaceAll(sub.Name, "\\", "/")
+		subDir := filepath.Dir(subNorm)
+		subBase := filepath.Base(subNorm)
+		subStem := strings.ToLower(strings.TrimSuffix(subBase, filepath.Ext(subBase)))
+
+		paired := false
+		for epID, vid := range bestVideoByEp {
+			vidNorm := strings.ReplaceAll(vid.Name, "\\", "/")
+			vidDir := filepath.Dir(vidNorm)
+			vidBase := filepath.Base(vidNorm)
+			vidStem := strings.ToLower(strings.TrimSuffix(vidBase, filepath.Ext(vidBase)))
+
+			if subDir == vidDir && (subStem == vidStem || strings.HasPrefix(subStem, vidStem+".") || strings.HasPrefix(subStem, vidStem+"_") || strings.HasPrefix(subStem, vidStem+" ")) {
+				matched[epID] = append(matched[epID], sub)
+				paired = true
+				break
+			}
+		}
+		if paired {
+			continue
+		}
+
+		for _, ep := range episodes {
+			if _, hasVideo := bestVideoByEp[ep.ID]; !hasVideo {
+				continue
+			}
+			if matchBatchFileToEpisode(sub.Name, ep.Season, ep.Number, showType) {
+				matched[ep.ID] = append(matched[ep.ID], sub)
+				break
+			}
+		}
+	}
+
+	return matched
+}
+
+func matchBatchFileToEpisode(filePath string, season, episode int, showType string) bool {
+	if filter.MatchEpisode(filePath, season, episode, showType) {
+		return true
+	}
+
+	// If the filename lacks a season indicator (e.g. "Season 2/01.mkv"), combine parent directory hint with basename.
+	normalized := strings.ReplaceAll(filePath, "\\", "/")
+	dir := filepath.Dir(normalized)
+	if dir != "." && dir != "/" && dir != "" {
+		parent := filepath.Base(dir)
+		base := filepath.Base(normalized)
+		if parent != "" && parent != "." && parent != "/" {
+			combined := parent + " " + base
+			if filter.MatchEpisode(combined, season, episode, showType) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func importBatchTorrent(
+	triggerEp *model.Episode,
+	triggerTorrent episodeTorrentModel.EpisodeTorrent,
+	siblings []episodeTorrentModel.EpisodeTorrent,
+	show showModel.Show,
+	rawContents []epContentModel.EpisodeContent,
+	cfg *schemas.ConfigFile,
+	qbittorrentService *service.QBittorrentService,
+	episodeRepo *episodeRepository.EpisodeRepository,
+	episodeContentRepo *epContentRepository.EpisodeContentRepository,
+	episodeTorrentRepo *episodeTorrentRepository.EpisodeTorrentRepository,
+) error {
+	logger := config.GetLogger()
+	safeDB := config.GetSafeDB()
+
+	showType := "standard"
+	if settings, err := filterService.ResolveSettings(safeDB.Db, show.ID); err == nil && settings.ShowType != "" {
+		showType = settings.ShowType
+	}
+
+	torrentByEpID := make(map[int64]episodeTorrentModel.EpisodeTorrent, len(siblings)+1)
+	torrentByEpID[triggerEp.ID] = triggerTorrent
+	for _, s := range siblings {
+		torrentByEpID[s.EpisodeId] = s
+	}
+
+	var targetEpisodes []model.Episode
+	seenEp := make(map[int64]bool)
+	targetEpisodes = append(targetEpisodes, *triggerEp)
+	seenEp[triggerEp.ID] = true
+
+	for _, s := range siblings {
+		if seenEp[s.EpisodeId] {
+			continue
+		}
+		ep, err := episodeRepo.GetByID(s.EpisodeId)
+		if err != nil {
+			continue
+		}
+		if ep.Tracking != model.TrackingSnatched {
+			continue
+		}
+		seenEp[ep.ID] = true
+		targetEpisodes = append(targetEpisodes, ep)
+	}
+
+	matchedByEpID := MatchBatchFilesToEpisodes(rawContents, targetEpisodes, showType)
+	if len(matchedByEpID) == 0 {
+		return fmt.Errorf("batch torrent %s for show %s matched no episodes", triggerTorrent.Hash, show.Name)
+	}
+
+	var firstErr error
+	for i := range targetEpisodes {
+		targetEp := targetEpisodes[i]
+		targetTorrent := torrentByEpID[targetEp.ID]
+
+		// triggerEp is already locked by the caller; lock sibling episodes non-blockingly to avoid deadlocks.
+		var unlock func()
+		if targetEp.ID != triggerEp.ID {
+			var acquired bool
+			unlock, acquired = concurrency.TryLockEpisode(targetEp.ID)
+			if !acquired {
+				continue
+			}
+		}
+
+		matchedFiles := matchedByEpID[targetEp.ID]
+		if len(matchedFiles) == 0 {
+			logger.Warn("No matching media file found in completed batch torrent for episode",
+				slog.Int64("episode_id", targetEp.ID),
+				slog.Int("season", targetEp.Season),
+				slog.Int("episode", targetEp.Number),
+				slog.String("hash", targetTorrent.Hash),
+			)
+			existingContents, _ := episodeContentRepo.ListByEpisodeId(targetEp.ID)
+			if targetTorrent.HasPrevious() || len(existingContents) > 0 {
+				_ = restorePreviousDownloaded(&targetEp, targetTorrent, episodeRepo, episodeTorrentRepo)
+			} else {
+				_ = resetToSkipped(&targetEp, episodeRepo)
+				_ = concurrency.WithWriteLock(safeDB.Write, func() error {
+					return episodeTorrentRepo.DeleteByEpisodeID(targetEp.ID)
+				})
+			}
+			if unlock != nil {
+				unlock()
+			}
+			continue
+		}
+
+		if err := importSingleEpisodeFiles(
+			&targetEp,
+			targetTorrent,
+			"",
+			show,
+			matchedFiles,
+			cfg,
+			qbittorrentService,
+			episodeRepo,
+			episodeContentRepo,
+			episodeTorrentRepo,
+		); err != nil {
+			logger.Error("Failed to import episode from batch torrent",
+				slog.Int64("episode_id", targetEp.ID),
+				slog.Int("season", targetEp.Season),
+				slog.Int("episode", targetEp.Number),
+				slog.String("hash", targetTorrent.Hash),
+				slog.String("error", err.Error()),
+			)
+			if firstErr == nil {
+				firstErr = err
+			}
+		}
+
+		if unlock != nil {
+			unlock()
+		}
+	}
+
+	return firstErr
+}
+
+func importSingleEpisodeFiles(
+	ep *model.Episode,
+	episodeTorrent episodeTorrentModel.EpisodeTorrent,
+	releaseTitle string,
+	show showModel.Show,
+	contents []epContentModel.EpisodeContent,
+	cfg *schemas.ConfigFile,
+	qbittorrentService *service.QBittorrentService,
+	episodeRepo *episodeRepository.EpisodeRepository,
+	episodeContentRepo *epContentRepository.EpisodeContentRepository,
+	episodeTorrentRepo *episodeTorrentRepository.EpisodeTorrentRepository,
+) error {
+	logger := config.GetLogger()
+	safeDB := config.GetSafeDB()
+
+	histSvc := historyService.NewHistoryService(safeDB.Db, logger)
+	if releaseTitle == "" {
+		releaseTitle = episodeTorrent.Title
+	}
+	recordImportFailure := func(importErr error) {
+		_ = concurrency.WithWriteLock(safeDB.Write, func() error {
+			if _, hErr := histSvc.RecordImportFailed(
+				ep.ShowID,
+				ep.ID,
+				show.Name,
+				ep.Season,
+				ep.Number,
+				releaseTitle,
+				episodeTorrent.Hash,
+				episodeTorrent.Indexer,
+				importErr.Error(),
+			); hErr != nil {
+				logger.Warn("failed to record import_failed history event", slog.Int64("episode_id", ep.ID), slog.String("error", hErr.Error()))
+			}
+			return nil
+		})
+	}
+
+	existingContents, _ := episodeContentRepo.ListByEpisodeId(ep.ID)
+	hasDistinctPrevious := episodeTorrent.HasPrevious() && !strings.EqualFold(episodeTorrent.PreviousHash, episodeTorrent.Hash)
+	wasUpgrade := len(existingContents) > 0 || hasDistinctPrevious
+
+	anySameFile := false
+	sameFileSet := make(map[string]bool)
+	for _, ec := range existingContents {
+		for _, newContent := range contents {
+			if newContent.Name == ec.Name {
+				sameFileSet[ec.Name] = true
+				anySameFile = true
+				break
+			}
+		}
+	}
+
+	var createdLinks []string
+	createdLinkSet := make(map[string]bool, len(contents))
+	cleanupCreatedLinks := func() {
+		for _, p := range createdLinks {
+			_ = os.Remove(p)
+		}
+	}
+
+	for i := range contents {
+		destPath, err := utils.UniqueSymlinkPathForEpisodeWithTemplate(cfg.ShowsFolder, show.Name, *ep, contents[i], createdLinkSet, cfg.EpisodeNamingTemplate)
+		if err != nil {
+			cleanupCreatedLinks()
+			recordImportFailure(err)
+			return err
+		}
+		episodeDownloadFile, err := paths.GetEpisodeDownloadFile(contents[i].Name)
+		if err != nil {
+			cleanupCreatedLinks()
+			recordImportFailure(err)
+			return err
+		}
+
+		if err := utils.CreateMediaLink(episodeDownloadFile, destPath, cfg.LinkMode); err != nil {
+			logger.Error("Failed to create media link",
+				slog.String("mode", cfg.LinkMode),
+				slog.String("from", episodeDownloadFile),
+				slog.String("to", destPath),
+				slog.String("error", err.Error()),
+			)
+			cleanupCreatedLinks()
+			recordImportFailure(err)
+			return err
+		}
+		createdLinks = append(createdLinks, destPath)
+		createdLinkSet[destPath] = true
+
+		contents[i].FilePath = destPath
+		contents[i].EpisodeId = ep.ID
+	}
+
+	ep.Tracking = model.TrackingDownloaded
+	if err := concurrency.WithWriteLock(safeDB.Write, func() error {
+		tx, err := safeDB.Db.Beginx()
 		if err != nil {
 			return err
 		}
+		defer tx.Rollback()
 
-		existingContents, _ := episodeContentRepo.ListByEpisodeId(ep.ID)
-		hasDistinctPrevious := episodeTorrent.HasPrevious() && !strings.EqualFold(episodeTorrent.PreviousHash, episodeTorrent.Hash)
-		wasUpgrade := len(existingContents) > 0 || hasDistinctPrevious
-
-		anySameFile := false
-		sameFileSet := make(map[string]bool)
-		for _, ec := range existingContents {
-			for _, newContent := range contents {
-				if newContent.Name == ec.Name {
-					sameFileSet[ec.Name] = true
-					anySameFile = true
-					break
-				}
-			}
-		}
-
-		var createdLinks []string
-		createdLinkSet := make(map[string]bool, len(contents))
-		cleanupCreatedLinks := func() {
-			for _, p := range createdLinks {
-				_ = os.Remove(p)
-			}
-		}
-
-		for i := range contents {
-			destPath, err := utils.UniqueSymlinkPathForEpisodeWithTemplate(cfg.ShowsFolder, show.Name, *ep, contents[i], createdLinkSet, cfg.EpisodeNamingTemplate)
-			if err != nil {
-				cleanupCreatedLinks()
-				return err
-			}
-			episodeDownloadFile, err := paths.GetEpisodeDownloadFile(contents[i].Name)
-			if err != nil {
-				cleanupCreatedLinks()
-				return err
-			}
-
-			if err := utils.CreateMediaLink(episodeDownloadFile, destPath, cfg.LinkMode); err != nil {
-				logger.Error("Failed to create media link",
-					slog.String("mode", cfg.LinkMode),
-					slog.String("from", episodeDownloadFile),
-					slog.String("to", destPath),
-					slog.String("error", err.Error()),
-				)
-				cleanupCreatedLinks()
-				return err
-			}
-			createdLinks = append(createdLinks, destPath)
-			createdLinkSet[destPath] = true
-
-			contents[i].FilePath = destPath
-			contents[i].EpisodeId = ep.ID
-		}
-
-		ep.Tracking = model.TrackingDownloaded
-		if err := concurrency.WithWriteLock(safeDB.Write, func() error {
-			tx, err := safeDB.Db.Beginx()
-			if err != nil {
-				return err
-			}
-			defer tx.Rollback()
-
-			if err := episodeRepo.UpdateTx(tx, *ep); err != nil {
-				return err
-			}
-			if episodeTorrent.HasPrevious() && !hasDistinctPrevious {
-				if err := episodeTorrentRepo.ClearPreviousTx(tx, ep.ID); err != nil {
-					return err
-				}
-			}
-			if err := episodeContentRepo.DeleteByEpisodeIDTx(tx, ep.ID); err != nil {
-				return err
-			}
-			for _, content := range contents {
-				if _, err := episodeContentRepo.CreateTx(tx, content); err != nil {
-					return err
-				}
-			}
-			return tx.Commit()
-		}); err != nil {
-			cleanupCreatedLinks()
+		if err := episodeRepo.UpdateTx(tx, *ep); err != nil {
 			return err
 		}
-
-		// Clean up obsolete links and download files only after the new links and DB transaction are committed
-		downloadFolder, _ := paths.GetTorrentDownloadFolder()
-		for _, ec := range existingContents {
-			if cfg != nil && show.Name != "" {
-				if oldPath, pathErr := utils.ResolveStoredLinkPath(cfg.ShowsFolder, show.Name, *ep, ec); pathErr == nil && !createdLinkSet[oldPath] {
-					_ = os.Remove(oldPath)
-				}
-				if computedPath, pathErr := utils.SymlinkPathForEpisodeWithTemplate(cfg.ShowsFolder, show.Name, *ep, ec, cfg.EpisodeNamingTemplate); pathErr == nil && !createdLinkSet[computedPath] {
-					_ = os.Remove(computedPath)
-				}
-			}
-			if !sameFileSet[ec.Name] && downloadFolder != "" && ec.Name != "" {
-				_, _ = utils.DeleteFile(downloadFolder, ec.Name)
+		if episodeTorrent.HasPrevious() && !hasDistinctPrevious {
+			if err := episodeTorrentRepo.ClearPreviousTx(tx, ep.ID); err != nil {
+				return err
 			}
 		}
+		if err := episodeContentRepo.DeleteByEpisodeIDTx(tx, ep.ID); err != nil {
+			return err
+		}
+		for _, content := range contents {
+			if _, err := episodeContentRepo.CreateTx(tx, content); err != nil {
+				return err
+			}
+		}
+		return tx.Commit()
+	}); err != nil {
+		cleanupCreatedLinks()
+		recordImportFailure(err)
+		return err
+	}
+
+	previousHashShared := false
+	if hasDistinctPrevious {
+		if others, countErr := episodeTorrentRepo.CountOtherEpisodesByHash(episodeTorrent.PreviousHash, ep.ID); countErr == nil && others > 0 {
+			previousHashShared = true
+		}
+	}
+
+	// Clean up obsolete links and download files only after the new links and DB transaction are committed
+	downloadFolder, _ := paths.GetTorrentDownloadFolder()
+	for _, ec := range existingContents {
 		if cfg != nil && show.Name != "" {
-			_ = utils.CleanBrokenSymlinksInSeason(cfg.ShowsFolder, show.Name, ep.Season)
+			if oldPath, pathErr := utils.ResolveStoredLinkPath(cfg.ShowsFolder, show.Name, *ep, ec); pathErr == nil && !createdLinkSet[oldPath] {
+				_ = os.Remove(oldPath)
+			}
+			if computedPath, pathErr := utils.SymlinkPathForEpisodeWithTemplate(cfg.ShowsFolder, show.Name, *ep, ec, cfg.EpisodeNamingTemplate); pathErr == nil && !createdLinkSet[computedPath] {
+				_ = os.Remove(computedPath)
+			}
 		}
+		if !previousHashShared && !sameFileSet[ec.Name] && downloadFolder != "" && ec.Name != "" {
+			_, _ = utils.DeleteFile(downloadFolder, ec.Name)
+		}
+	}
+	if cfg != nil && show.Name != "" {
+		_ = utils.CleanBrokenSymlinksInSeason(cfg.ShowsFolder, show.Name, ep.Season)
+	}
 
-		if hasDistinctPrevious {
-			if delErr := qbittorrentService.DeleteTorrent(episodeTorrent.PreviousHash, !anySameFile); delErr != nil {
-				logger.Error("failed to delete previous torrent from client after upgrade",
-					slog.Int64("episode_id", ep.ID),
-					slog.String("previous_hash", episodeTorrent.PreviousHash),
-					slog.String("error", delErr.Error()),
-				)
-			} else if clearErr := concurrency.WithWriteLock(safeDB.Write, func() error {
+	if hasDistinctPrevious {
+		if previousHashShared {
+			if clearErr := concurrency.WithWriteLock(safeDB.Write, func() error {
 				return episodeTorrentRepo.ClearPrevious(ep.ID)
 			}); clearErr != nil {
 				logger.Error("failed to clear previous torrent snapshot after upgrade",
@@ -488,31 +887,83 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 					slog.String("error", clearErr.Error()),
 				)
 			}
+		} else if delErr := qbittorrentService.DeleteTorrent(episodeTorrent.PreviousHash, !anySameFile); delErr != nil {
+			logger.Error("failed to delete previous torrent from client after upgrade",
+				slog.Int64("episode_id", ep.ID),
+				slog.String("previous_hash", episodeTorrent.PreviousHash),
+				slog.String("error", delErr.Error()),
+			)
+		} else if clearErr := concurrency.WithWriteLock(safeDB.Write, func() error {
+			return episodeTorrentRepo.ClearPrevious(ep.ID)
+		}); clearErr != nil {
+			logger.Error("failed to clear previous torrent snapshot after upgrade",
+				slog.Int64("episode_id", ep.ID),
+				slog.String("error", clearErr.Error()),
+			)
 		}
-
-		episode.EmitEpisodeTrackingUpdatedEvent(ep.ID, model.TrackingDownloaded, episodeTorrent.InfoUrl)
-
-		go func() {
-			tgService, err := telegramService.NewTelegramService(logger)
-			if err != nil {
-				return
-			}
-			if err := tgService.SendEpisodeDownloaded(telegramSchema.EpisodeDownloadedTemplateInput{
-				ShowName:     show.Name,
-				Season:       ep.Season,
-				Episode:      ep.Number,
-				EpisodeTitle: ep.Name,
-				IsUpgrade:    wasUpgrade,
-				Score:        episodeTorrent.Score,
-				ReleaseTitle: episodeTorrent.Title,
-			}); err != nil {
-				logger.Error("failed to send telegram episode downloaded notification", slog.String("error", err.Error()))
-			}
-		}()
-
-		return nil
 	}
-	logger.Info(fmt.Sprintf("Episode S%02d E%02d %s not found between the progress torrents.", ep.Season, ep.Number, ep.Name))
+
+	episode.EmitEpisodeTrackingUpdatedEvent(ep.ID, model.TrackingDownloaded, episodeTorrent.InfoUrl)
+
+	linkMode := cfg.LinkMode
+	if linkMode == "" {
+		linkMode = "symlink"
+	}
+	_ = concurrency.WithWriteLock(safeDB.Write, func() error {
+		var hErr error
+		if wasUpgrade {
+			_, hErr = histSvc.RecordUpgraded(
+				ep.ShowID,
+				ep.ID,
+				show.Name,
+				ep.Season,
+				ep.Number,
+				episodeTorrent.PreviousTitle,
+				releaseTitle,
+				episodeTorrent.Hash,
+				episodeTorrent.Indexer,
+				linkMode,
+				episodeTorrent.PreviousScore,
+				episodeTorrent.Score,
+			)
+		} else {
+			_, hErr = histSvc.RecordImported(
+				ep.ShowID,
+				ep.ID,
+				show.Name,
+				ep.Season,
+				ep.Number,
+				releaseTitle,
+				episodeTorrent.Hash,
+				episodeTorrent.Indexer,
+				linkMode,
+				episodeTorrent.Score,
+			)
+		}
+		if hErr != nil {
+			logger.Warn("failed to record import/upgrade history event", slog.Int64("episode_id", ep.ID), slog.String("error", hErr.Error()))
+		}
+		return nil
+	})
+
+	go func() {
+		tgService, err := telegramService.NewTelegramService(logger)
+		if err != nil {
+			return
+		}
+		if err := tgService.SendEpisodeDownloaded(telegramSchema.EpisodeDownloadedTemplateInput{
+			ShowName:     show.Name,
+			Season:       ep.Season,
+			Episode:      ep.Number,
+			EpisodeTitle: ep.Name,
+			IsUpgrade:    wasUpgrade,
+			Score:        episodeTorrent.Score,
+			ReleaseTitle: episodeTorrent.Title,
+		}); err != nil {
+			logger.Error("failed to send telegram episode downloaded notification", slog.String("error", err.Error()))
+		}
+	}()
+
 	return nil
 }
 
