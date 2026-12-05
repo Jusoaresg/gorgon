@@ -20,6 +20,8 @@ type Handler struct {
 	SeasonRepo        seasonRepository.SeasonRepositoryInterface
 	ShowAliasesRepo   showAliasRepository.ShowAliasesRepositoryInterface
 	DB                *sqlx.DB
+	AddTorrentFunc    func(magnetURL string) error
+	DeleteTorrentFunc func(hash string, deleteFiles bool) error
 }
 
 func NewHandler(deps *show.Dependencies) *Handler {

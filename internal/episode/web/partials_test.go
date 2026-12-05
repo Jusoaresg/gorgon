@@ -27,6 +27,8 @@ import (
 type spyDownloader struct {
 	downloadCalled        bool
 	downloadTorrentCalled bool
+	downloadBatchCalled   bool
+	batchEpisodes         []episodeModel.Episode
 	upgradeCalled         bool
 	upgradeInfo           []episodeService.UpgradeInfo
 	lastResponse          schema.SearchResponse
@@ -40,6 +42,13 @@ func (s *spyDownloader) DownloadEpisode(ep episodeModel.Episode, response schema
 
 func (s *spyDownloader) DownloadEpisodeTorrent(ep episodeModel.Episode, response schema.SearchResponse, score ...int) error {
 	s.downloadTorrentCalled = true
+	s.lastResponse = response
+	return nil
+}
+
+func (s *spyDownloader) DownloadBatchTorrent(episodes []episodeModel.Episode, response schema.SearchResponse, score int, isManual bool) error {
+	s.downloadBatchCalled = true
+	s.batchEpisodes = episodes
 	s.lastResponse = response
 	return nil
 }

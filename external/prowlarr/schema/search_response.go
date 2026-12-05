@@ -1,12 +1,11 @@
 package schema
 
 import (
-	"encoding/base32"
-	"encoding/hex"
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
+
+	"github.com/jusoaresg/gorgon/utils"
 )
 
 type SearchResponse struct {
@@ -56,32 +55,7 @@ func (s *SearchResponse) ResolvedInfoHash() string {
 }
 
 func extractInfoHashFromMagnet(rawURL string) string {
-	rawURL = strings.TrimSpace(rawURL)
-	if rawURL == "" {
-		return ""
-	}
-	parsed, err := url.Parse(rawURL)
-	if err != nil || !strings.EqualFold(parsed.Scheme, "magnet") {
-		return ""
-	}
-	const btihPrefix = "urn:btih:"
-	for _, xt := range parsed.Query()["xt"] {
-		if len(xt) <= len(btihPrefix) || !strings.EqualFold(xt[:len(btihPrefix)], btihPrefix) {
-			continue
-		}
-		raw := strings.TrimSpace(xt[len(btihPrefix):])
-		if len(raw) == 40 {
-			if _, err := hex.DecodeString(raw); err == nil {
-				return strings.ToLower(raw)
-			}
-		}
-		if len(raw) == 32 {
-			if decoded, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(raw)); err == nil && len(decoded) == 20 {
-				return hex.EncodeToString(decoded)
-			}
-		}
-	}
-	return ""
+	return utils.ExtractInfoHashFromMagnet(rawURL)
 }
 
 func (s *SearchResponse) FormatSize() string {

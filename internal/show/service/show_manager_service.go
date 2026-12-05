@@ -370,7 +370,7 @@ func (sm *ShowManagerService) syncShowAndEpisodeFiles(
 			continue
 		}
 		for _, content := range contents {
-			newPath, err := utils.ReconcileEpisodeLink(
+			newPath, err := utils.ReconcileEpisodeLinkWithTemplate(
 				cfg.ShowsFolder,
 				cfg.QBittorrentDownloadFolder,
 				oldShowName,
@@ -379,6 +379,7 @@ func (sm *ShowManagerService) syncShowAndEpisodeFiles(
 				diff.newEp,
 				content,
 				cfg.LinkMode,
+				cfg.EpisodeNamingTemplate,
 			)
 			if err != nil {
 				sm.logger.Warn("failed to reconcile episode link on update",

@@ -1,0 +1,254 @@
+{{ define "history" }}
+{{ $data := .Data }}
+<div class="history-page" id="history-page">
+    <div class="history-header">
+        <div>
+            <h1>History</h1>
+            <p class="text-secondary">episode activity, imports, upgrades, blacklists, and errors</p>
+        </div>
+        <div class="history-header-meta">
+            <span class="history-total-pill" id="history-total-pill">{{ $data.Total }} {{ if eq $data.Total 1 }}event{{ else }}events{{ end }}</span>
+        </div>
+    </div>
+
+    <form id="history-filter-form"
+          class="history-toolbar"
+          action="/history"
+          method="GET"
+          hx-get="/front/history/items"
+          hx-target="#history-list-container"
+          hx-swap="innerHTML"
+          hx-trigger="submit, change from:select">
+        <input type="hidden" name="event_type" id="history-event-type" value="{{ $data.EventType }}">
+
+        <div class="history-type-pills" role="tablist" aria-label="Filter by event type">
+            <button type="button"
+                    class="history-pill {{ if eq $data.EventType "" }}active{{ end }}"
+                    data-event-type=""
+                    onclick="selectHistoryType(this)">All</button>
+            <button type="button"
+                    class="history-pill pill-snatched {{ if eq $data.EventType "snatched" }}active{{ end }}"
+                    data-event-type="snatched"
+                    onclick="selectHistoryType(this)">Snatched</button>
+            <button type="button"
+                    class="history-pill pill-imported {{ if eq $data.EventType "imported" }}active{{ end }}"
+                    data-event-type="imported"
+                    onclick="selectHistoryType(this)">Imported</button>
+            <button type="button"
+                    class="history-pill pill-upgraded {{ if eq $data.EventType "upgraded" }}active{{ end }}"
+                    data-event-type="upgraded"
+                    onclick="selectHistoryType(this)">Upgraded</button>
+            <button type="button"
+                    class="history-pill pill-blacklisted {{ if eq $data.EventType "blacklisted" }}active{{ end }}"
+                    data-event-type="blacklisted"
+                    onclick="selectHistoryType(this)">Blacklisted</button>
+            <button type="button"
+                    class="history-pill pill-import-failed {{ if eq $data.EventType "import_failed" }}active{{ end }}"
+                    data-event-type="import_failed"
+                    onclick="selectHistoryType(this)">Failed</button>
+            <button type="button"
+                    class="history-pill pill-deleted {{ if eq $data.EventType "deleted" }}active{{ end }}"
+                    data-event-type="deleted"
+                    onclick="selectHistoryType(this)">Deleted</button>
+        </div>
+
+        <div class="history-filter-inputs">
+            <div class="history-select-wrap">
+                <select name="show_id" id="history-show-filter" aria-label="Filter by show">
+                    <option value="">All Shows</option>
+                    {{ range $show := $data.Shows }}
+                    <option value="{{ $show.ShowID }}" {{ if eq $data.ShowID $show.ShowID }}selected{{ end }}>{{ $show.ShowName }}</option>
+                    {{ end }}
+                </select>
+            </div>
+            <div class="history-search-wrap">
+                <svg class="history-search-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+                <input type="search"
+                       name="search"
+                       id="history-search"
+                       value="{{ $data.Search }}"
+                       placeholder="Search show, release, hash, indexer, or error..."
+                       hx-get="/front/history/items"
+                       hx-trigger="keyup changed delay:300ms, search"
+                       hx-target="#history-list-container"
+                       hx-swap="innerHTML"
+                       hx-include="#history-filter-form">
+            </div>
+        </div>
+    </form>
+
+    <div id="history-list-container">
+        {{ template "history-list" . }}
+    </div>
+</div>
+
+<script>
+    function selectHistoryType(btn) {
+        const form = document.getElementById('history-filter-form');
+        const input = document.getElementById('history-event-type');
+        if (!form || !input) return;
+
+        input.value = btn.dataset.eventType || '';
+        form.querySelectorAll('.history-pill').forEach(function (el) {
+            el.classList.remove('active');
+        });
+        btn.classList.add('active');
+
+        if (window.htmx) {
+            window.htmx.trigger(form, 'submit');
+        } else {
+            form.submit();
+        }
+    }
+</script>
+{{ end }}
+
+{{ define "history-list-htmx" }}
+{{ $data := .Data }}
+<span id="history-total-pill" hx-swap-oob="true" class="history-total-pill">{{ $data.Total }} {{ if eq $data.Total 1 }}event{{ else }}events{{ end }}</span>
+{{ template "history-list" . }}
+{{ end }}
+
+{{ define "history-list" }}
+{{ $data := .Data }}
+{{ if not $data.Events }}
+<div class="history-empty">
+    <div class="history-empty-icon-wrap">
+        <svg class="history-empty-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+    </div>
+    <h3>No activity events found</h3>
+    <p class="text-secondary">
+        {{ if or $data.EventType $data.ShowID $data.Search }}
+        Try clearing or adjusting your active filters.
+        {{ else }}
+        Episode snatches, imports, upgrades, blacklists, and errors will appear here automatically.
+        {{ end }}
+    </p>
+</div>
+{{ else }}
+<div class="history-list" id="history-list">
+    {{ template "history-items-chunk" . }}
+</div>
+{{ end }}
+{{ end }}
+
+{{ define "history-items-chunk" }}
+{{ $data := .Data }}
+{{ range $ev := $data.Events }}
+{{ $details := $ev.ParsedDetails }}
+<article class="history-card history-type-{{ historyEventClass $ev.EventType }}" data-event-id="{{ $ev.ID }}">
+    <div class="history-card-top">
+        <div class="history-card-title-row">
+            <span class="history-badge badge-{{ historyEventClass $ev.EventType }}">{{ historyEventLabel $ev.EventType }}</span>
+            {{ if gt $ev.Occurrences 1 }}
+            <span class="history-occurrences-badge" title="Occurred {{ $ev.Occurrences }} times (first at {{ formatTimestamp $ev.CreatedAt }})">×{{ $ev.Occurrences }}</span>
+            {{ end }}
+            {{ if $ev.ShowID }}
+            <a href="/show/{{ $ev.ShowID }}" class="history-show-link">{{ if $ev.ShowName }}{{ $ev.ShowName }}{{ else }}Show #{{ $ev.ShowID }}{{ end }}</a>
+            {{ else if $ev.ShowName }}
+            <span class="history-show-name">{{ $ev.ShowName }}</span>
+            {{ end }}
+            {{ if $ev.EpisodeCode }}
+            <span class="history-ep-code">{{ $ev.EpisodeCode }}</span>
+            {{ end }}
+        </div>
+        <time class="history-time" title="{{ formatTimestamp $ev.EffectiveTimestamp }}">{{ formatAge $ev.EffectiveTimestamp }}</time>
+    </div>
+
+    {{ if $ev.ReleaseTitle }}
+    <div class="history-release-title" title="{{ $ev.ReleaseTitle }}">{{ $ev.ReleaseTitle }}</div>
+    {{ end }}
+
+    {{ if and (eq $ev.EventType "upgraded") $details.OldReleaseTitle }}
+    <div class="history-upgrade-prev" title="{{ $details.OldReleaseTitle }}">
+        <span class="history-upgrade-label">Replaced:</span> {{ $details.OldReleaseTitle }}
+    </div>
+    {{ end }}
+
+    <div class="history-meta-row">
+        {{ if $ev.Indexer }}
+        <span class="history-meta-chip">
+            <svg class="history-meta-icon" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="10"></circle>
+                <path d="M2 12h20"></path>
+                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
+            </svg>
+            {{ $ev.Indexer }}
+        </span>
+        {{ end }}
+
+        {{ if $ev.TorrentHash }}
+        <button type="button"
+                class="history-meta-chip history-hash-btn"
+                data-hash="{{ $ev.TorrentHash }}"
+                title="Copy full hash: {{ $ev.TorrentHash }}"
+                onclick="copyTorrentHash(this.dataset.hash)">
+            <svg class="history-meta-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14"></path></svg>
+            {{ shortHash $ev.TorrentHash }}
+        </button>
+        {{ end }}
+
+        {{ if eq $ev.EventType "snatched" }}
+            {{ if $details.Score }}
+            <span class="history-meta-chip">Score: {{ $details.Score }}</span>
+            {{ end }}
+            {{ if $details.Manual }}
+            <span class="history-meta-chip chip-accent">Manual</span>
+            {{ end }}
+        {{ else if eq $ev.EventType "imported" }}
+            {{ if $details.LinkMode }}
+            <span class="history-meta-chip">{{ $details.LinkMode }}</span>
+            {{ end }}
+            {{ if $details.Score }}
+            <span class="history-meta-chip">Score: {{ $details.Score }}</span>
+            {{ end }}
+        {{ else if eq $ev.EventType "upgraded" }}
+            {{ if or $details.OldScore $details.NewScore }}
+            <span class="history-meta-chip chip-upgrade">Score: {{ $details.OldScore }} → {{ $details.NewScore }}</span>
+            {{ end }}
+            {{ if $details.LinkMode }}
+            <span class="history-meta-chip">{{ $details.LinkMode }}</span>
+            {{ end }}
+        {{ else if eq $ev.EventType "blacklisted" }}
+            {{ if $details.Reason }}
+            <span class="history-meta-chip chip-warning">{{ $details.Reason }}</span>
+            {{ end }}
+            {{ if $details.Manual }}
+            <span class="history-meta-chip">Manual</span>
+            {{ else }}
+            <span class="history-meta-chip">Auto</span>
+            {{ end }}
+        {{ else if eq $ev.EventType "deleted" }}
+            {{ if $details.Reason }}
+            <span class="history-meta-chip">{{ $details.Reason }}</span>
+            {{ end }}
+            {{ if eq $details.Source "disk_missing" }}
+            <span class="history-meta-chip chip-warning">Missing from disk</span>
+            {{ end }}
+        {{ end }}
+    </div>
+
+    {{ if $details.Error }}
+    <details class="history-error-box" open>
+        <summary class="history-error-summary">
+            <svg class="history-error-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"></path></svg>
+            <span>Error details</span>
+        </summary>
+        <pre class="history-error-message">{{ $details.Error }}</pre>
+    </details>
+    {{ end }}
+</article>
+{{ end }}
+
+{{ if $data.HasMore }}
+<div id="history-load-more-wrapper" class="history-load-more-wrapper">
+    <button type="button"
+            class="btn btn-outline history-load-more-btn"
+            hx-get="{{ $data.LoadMoreURL }}"
+            hx-target="#history-load-more-wrapper"
+            hx-swap="outerHTML">
+        Load More
+    </button>
+</div>
+{{ end }}
+{{ end }}

@@ -102,6 +102,12 @@ func (h *Handler) addShowToListHandler(c echo.Context, request *showSchema.AddSh
 
 	show := showDto.ToModel()
 
+	filterSettingsRepo := filterSettingsRepository.NewFilterSettingsRepository(h.DB)
+	globalSettings, err := filterSettingsRepo.Get()
+	if err != nil {
+		globalSettings = filterSettingsModel.DefaultFilterSettings()
+	}
+
 	tx, err := h.DB.Beginx()
 	if err != nil {
 		return nil, err
@@ -116,12 +122,6 @@ func (h *Handler) addShowToListHandler(c echo.Context, request *showSchema.AddSh
 		return nil, err
 	}
 	show.ID = showID
-
-	filterSettingsRepo := filterSettingsRepository.NewFilterSettingsRepository(h.DB)
-	globalSettings, err := filterSettingsRepo.Get()
-	if err != nil {
-		globalSettings = filterSettingsModel.DefaultFilterSettings()
-	}
 
 	showSettingsRepo := showSettingsRepository.NewShowSettingsRepository(h.DB)
 	showSettings := showSettingsModel.ShowSettings{
