@@ -65,6 +65,7 @@ type Service struct {
 	qbitFn        func(ctx context.Context, cfg schemas.ConfigFile) ServiceCheck
 	telegramFn    func(ctx context.Context, cfg schemas.ConfigFile) ServiceCheck
 	orphanCountFn func(ctx context.Context, cfg schemas.ConfigFile) (int, error)
+	diskCheckFn   func(label, targetPath, baseDir string) DiskUsage
 }
 
 func NewService(db *sqlx.DB, logger *slog.Logger) *Service {
@@ -80,7 +81,14 @@ func NewService(db *sqlx.DB, logger *slog.Logger) *Service {
 	s.qbitFn = s.checkQBittorrent
 	s.telegramFn = s.checkTelegram
 	s.orphanCountFn = s.countOrphanTorrents
+	s.diskCheckFn = CheckDiskUsage
 	return s
+}
+
+func (s *Service) SetDiskChecker(fn func(label, targetPath, baseDir string) DiskUsage) {
+	if fn != nil {
+		s.diskCheckFn = fn
+	}
 }
 
 func (s *Service) SetConfigProvider(fn func() schemas.ConfigFile) {
@@ -126,8 +134,8 @@ func (s *Service) Check(ctx context.Context) SystemHealth {
 	services := []ServiceCheck{prowlarrCheck, qbitCheck, telegramCheck}
 
 	disks := []DiskUsage{
-		CheckDiskUsage("Downloads", cfg.QBittorrentDownloadFolder, s.baseDir),
-		CheckDiskUsage("Shows", cfg.ShowsFolder, s.baseDir),
+		s.diskCheckFn("Downloads", cfg.QBittorrentDownloadFolder, s.baseDir),
+		s.diskCheckFn("Shows", cfg.ShowsFolder, s.baseDir),
 	}
 
 	workers := s.tracker.Snapshot()
@@ -284,7 +292,7 @@ func (s *Service) queryDBHealthMetrics(now int64) (snatchedStuck int, activeBlac
 		SELECT COUNT(DISTINCT e.id)
 		FROM episodes e
 		LEFT JOIN episode_torrents et ON et.episode_id = e.id
-		WHERE e.tracking = 'SNATCHED'
+		WHERE LOWER(e.tracking) = 'snatched'
 		  AND (
 		    (et.stalled_since IS NOT NULL AND et.stalled_since > 0)
 		    OR (
