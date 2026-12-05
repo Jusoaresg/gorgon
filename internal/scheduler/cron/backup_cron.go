@@ -8,6 +8,7 @@ import (
 
 	"github.com/jusoaresg/gorgon/config"
 	"github.com/jusoaresg/gorgon/internal/backup"
+	"github.com/jusoaresg/gorgon/internal/health"
 )
 
 func StartAutoBackupCron(ctx context.Context, backupSvc *backup.Service) {
@@ -50,12 +51,14 @@ func StartAutoBackupCron(ctx context.Context, backupSvc *backup.Service) {
 		info, _, err := backupSvc.CreateBackup("auto")
 		if err != nil {
 			logger.Error("Scheduled SQLite backup failed", slog.String("error", err.Error()))
+			health.RecordWorkerRun(health.WorkerAutoBackup, "error", err.Error())
 			return
 		}
 		pruned, err := backupSvc.PruneBackups(retention)
 		if err != nil {
 			logger.Warn("Failed to prune old backups", slog.String("error", err.Error()))
 		}
+		health.RecordWorkerRun(health.WorkerAutoBackup, "ok", info.Filename)
 		logger.Info("Scheduled SQLite backup completed",
 			slog.String("filename", info.Filename),
 			slog.Int("pruned", pruned),

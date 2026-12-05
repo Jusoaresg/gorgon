@@ -10,6 +10,7 @@ import (
 	"github.com/jusoaresg/gorgon/external/qbittorrent/schema"
 	qbittorrentService "github.com/jusoaresg/gorgon/external/qbittorrent/service"
 	downloadsService "github.com/jusoaresg/gorgon/internal/downloads/service"
+	"github.com/jusoaresg/gorgon/internal/health"
 	"github.com/jusoaresg/gorgon/pkg/schemas"
 )
 
@@ -110,6 +111,9 @@ func StartOrphanCleanupCron(ctx context.Context, db *sqlx.DB, interval time.Dura
 
 			if _, err := CleanOrphanedTorrentsOnce(db, cfg, qbit, time.Now(), logger); err != nil {
 				logger.Error("failed to clean orphaned torrents", slog.String("error", err.Error()))
+				health.RecordWorkerRun(health.WorkerOrphanCleanup, "error", err.Error())
+			} else {
+				health.RecordWorkerRun(health.WorkerOrphanCleanup, "ok", "")
 			}
 		}
 	}

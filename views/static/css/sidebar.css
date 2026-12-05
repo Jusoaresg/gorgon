@@ -188,6 +188,25 @@
 	box-shadow: 0 0 5px rgba(16, 185, 129, 0.4);
 }
 
+.system-status-dot.degraded {
+	background-color: #f59e0b;
+	box-shadow: 0 0 6px rgba(245, 158, 11, 0.5);
+}
+
+.system-status-dot.unhealthy {
+	background-color: #ef4444;
+	box-shadow: 0 0 6px rgba(239, 68, 68, 0.55);
+}
+
+.status-indicator-link {
+	text-decoration: none;
+	transition: color 0.18s ease;
+}
+
+.status-indicator-link:hover {
+	color: var(--text-primary);
+}
+
 .mobile-topbar {
 	display: none;
 }

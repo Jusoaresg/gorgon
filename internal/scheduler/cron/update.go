@@ -7,6 +7,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 	"github.com/jusoaresg/gorgon/config"
+	"github.com/jusoaresg/gorgon/internal/health"
 )
 
 const DefaultShowsUpdateInterval = 6 * time.Hour
@@ -31,6 +32,7 @@ func StartShowsUpdate(ctx context.Context, db *sqlx.DB, interval time.Duration, 
 	if lastUpdate.IsZero() || time.Since(lastUpdate) >= interval {
 		logger.Info("running initial show update on startup")
 		callback()
+		health.RecordWorkerRun(health.WorkerTVMazeSync, "ok", "")
 		logger.Info("shows update completed")
 		initialDelay = interval
 	} else {
@@ -53,6 +55,7 @@ func StartShowsUpdate(ctx context.Context, db *sqlx.DB, interval time.Duration, 
 		case <-timer.C:
 			logger.Info("starting to updating shows")
 			callback()
+			health.RecordWorkerRun(health.WorkerTVMazeSync, "ok", "")
 			logger.Info("shows update completed")
 			timer.Reset(interval)
 		}

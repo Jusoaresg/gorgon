@@ -179,6 +179,8 @@ func NewTemplate() *Template {
 				size = float64(v)
 			case int64:
 				size = float64(v)
+			case uint64:
+				size = float64(v)
 			case float64:
 				size = v
 			default:

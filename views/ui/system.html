@@ -1,0 +1,162 @@
+{{ define "system" }}
+<div class="system-container">
+    <div class="system-header">
+        <div>
+            <h1>System Health</h1>
+            <p class="text-secondary">Service connectivity, disk capacity, worker status, and operational alerts</p>
+        </div>
+        <button
+            type="button"
+            class="btn btn-secondary"
+            hx-get="/front/health/dashboard"
+            hx-target="#system-health-content"
+            hx-swap="outerHTML"
+        >
+            Refresh
+        </button>
+    </div>
+
+    {{ render "system-health-content" . }}
+</div>
+{{ end }}
+
+{{ define "system-health-content" }}
+{{ $h := .Data }}
+<div id="system-health-content" class="system-health-content" hx-get="/front/health/dashboard" hx-trigger="every 30s" hx-swap="outerHTML">
+    <!-- Overall Status Banner -->
+    <div class="health-overall-banner status-{{ $h.OverallStatus }}">
+        <div class="health-overall-left">
+            <span class="health-dot dot-{{ $h.OverallStatus }}"></span>
+            <div>
+                <strong class="health-overall-title">
+                    {{ if eq $h.OverallStatus "healthy" }}All Systems Operational
+                    {{ else if eq $h.OverallStatus "degraded" }}System Degraded
+                    {{ else }}System Unhealthy{{ end }}
+                </strong>
+                <span class="health-overall-sub">Last checked: {{ formatDateTime $h.CheckedAt }}</span>
+            </div>
+        </div>
+        <div class="health-quick-stats">
+            <div class="health-stat-pill">
+                <span class="stat-label">Stuck Snatched</span>
+                <span class="stat-val {{ if gt $h.SnatchedStuck 0 }}val-warn{{ end }}">{{ $h.SnatchedStuck }}</span>
+            </div>
+            <div class="health-stat-pill">
+                <span class="stat-label">Orphan Torrents</span>
+                <span class="stat-val {{ if ge $h.OrphanCount 10 }}val-warn{{ end }}">{{ $h.OrphanCount }}</span>
+            </div>
+            <div class="health-stat-pill">
+                <span class="stat-label">Active Blacklist</span>
+                <span class="stat-val">{{ $h.ActiveBlacklist }}</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Active Alerts -->
+    {{ if $h.Alerts }}
+    <section class="health-section">
+        <h2 class="health-section-title">Active Alerts ({{ len $h.Alerts }})</h2>
+        <div class="health-alerts-list">
+            {{ range $h.Alerts }}
+            <div class="health-alert-card severity-{{ .Severity }}">
+                <div class="health-alert-title">{{ .Title }}</div>
+                <div class="health-alert-detail">{{ .Detail }}</div>
+            </div>
+            {{ end }}
+        </div>
+    </section>
+    {{ end }}
+
+    <!-- External Services -->
+    <section class="health-section">
+        <h2 class="health-section-title">Service Connectivity</h2>
+        <div class="health-cards-grid">
+            {{ range $h.Services }}
+            <div class="health-card">
+                <div class="health-card-header">
+                    <span class="health-card-name">{{ .Name }}</span>
+                    <span class="health-badge badge-{{ .Status }}">{{ .Status }}</span>
+                </div>
+                <div class="health-card-message">{{ .Message }}</div>
+                {{ if gt .LatencyMs 0 }}
+                <div class="health-card-meta">Latency: {{ .LatencyMs }}ms</div>
+                {{ end }}
+            </div>
+            {{ end }}
+        </div>
+    </section>
+
+    <!-- Disk Space -->
+    <section class="health-section">
+        <h2 class="health-section-title">Storage Volumes</h2>
+        <div class="health-cards-grid">
+            {{ range $h.Disks }}
+            <div class="health-card">
+                <div class="health-card-header">
+                    <span class="health-card-name">{{ .Label }}</span>
+                    <span class="health-badge badge-{{ .Status }}">{{ .Status }}</span>
+                </div>
+                <div class="health-disk-path"><code>{{ .Path }}</code></div>
+                {{ if .Error }}
+                <div class="health-card-message text-danger">{{ .Error }}</div>
+                {{ else }}
+                <div class="health-disk-bar-track">
+                    <div class="health-disk-bar-fill fill-{{ .Status }}" style="width: {{ printf "%.1f" .UsedPercent }}%;"></div>
+                </div>
+                <div class="health-disk-stats">
+                    <span>{{ formatBytes .UsedBytes }} used / {{ formatBytes .TotalBytes }}</span>
+                    <span><strong>{{ formatBytes .FreeBytes }}</strong> free ({{ printf "%.1f" .UsedPercent }}%)</span>
+                </div>
+                {{ end }}
+            </div>
+            {{ end }}
+        </div>
+    </section>
+
+    <!-- Background Workers & Crons -->
+    <section class="health-section">
+        <h2 class="health-section-title">Background Workers & Crons</h2>
+        <div class="health-table-wrap">
+            <table class="health-table">
+                <thead>
+                    <tr>
+                        <th>Worker</th>
+                        <th>Status</th>
+                        <th>Last Run</th>
+                        <th>Details</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{ range $h.Workers }}
+                    <tr>
+                        <td><strong>{{ .Label }}</strong></td>
+                        <td><span class="health-badge badge-{{ .Status }}">{{ .Status }}</span></td>
+                        <td>
+                            {{ if gt .LastRunAt 0 }}
+                            <span>{{ formatAge .LastRunAt }}</span>
+                            <small class="text-secondary" style="margin-left: 0.4rem;">({{ formatDateTime .LastRunAt }})</small>
+                            {{ else }}
+                            <span class="text-secondary">Not run yet</span>
+                            {{ end }}
+                        </td>
+                        <td class="text-secondary">{{ if .Detail }}{{ .Detail }}{{ else }}—{{ end }}</td>
+                    </tr>
+                    {{ end }}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+{{ end }}
+
+{{ define "sidebar-health-indicator" }}
+{{ $status := .Data.OverallStatus }}
+<a href="/system" id="sidebar-health-indicator" class="status-indicator-row status-indicator-link" hx-get="/front/health/indicator" hx-trigger="every 60s" hx-swap="outerHTML">
+    <div class="system-status-dot {{ if eq $status "healthy" }}online{{ else if eq $status "degraded" }}degraded{{ else }}unhealthy{{ end }}"></div>
+    <span class="system-status-text">
+        {{ if eq $status "healthy" }}System Online
+        {{ else if eq $status "degraded" }}System Degraded
+        {{ else }}System Unhealthy{{ end }}
+    </span>
+</a>
+{{ end }}

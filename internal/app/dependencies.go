@@ -12,6 +12,7 @@ import (
 	"github.com/jusoaresg/gorgon/internal/episode"
 	"github.com/jusoaresg/gorgon/internal/filter_profile"
 	"github.com/jusoaresg/gorgon/internal/filter_settings"
+	"github.com/jusoaresg/gorgon/internal/health"
 	"github.com/jusoaresg/gorgon/internal/indexer"
 	"github.com/jusoaresg/gorgon/internal/season"
 	"github.com/jusoaresg/gorgon/internal/show"
@@ -32,6 +33,7 @@ type Dependencies struct {
 	FilterSettings *filter_settings.Dependencies
 	Blacklist      *blacklist.Dependencies
 	Backup         *backup.Dependencies
+	Health         *health.Dependencies
 	Logger         *slog.Logger
 	DB             *sqlx.DB
 }
@@ -53,6 +55,7 @@ func NewDependencies() *Dependencies {
 		FilterSettings: filter_settings.NewDependencies(db, logger),
 		Blacklist:      blacklist.NewDependencies(db, logger),
 		Backup:         backup.NewDependencies(db, logger),
+		Health:         health.NewDependencies(db, logger),
 		Logger:         logger,
 		DB:             db,
 	}

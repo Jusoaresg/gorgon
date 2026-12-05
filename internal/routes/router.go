@@ -13,6 +13,7 @@ import (
 	blacklistRouter "github.com/jusoaresg/gorgon/internal/blacklist/web"
 	downloadsRouter "github.com/jusoaresg/gorgon/internal/downloads/web"
 	episodeRouter "github.com/jusoaresg/gorgon/internal/episode/web"
+	healthRouter "github.com/jusoaresg/gorgon/internal/health/web"
 	showRouter "github.com/jusoaresg/gorgon/internal/show/web"
 	gorgonMiddleware "github.com/jusoaresg/gorgon/pkg/middleware"
 	"github.com/jusoaresg/gorgon/views"
@@ -56,6 +57,11 @@ func InitializeRoutes(e *echo.Echo, deps *app.Dependencies) {
 		logger.Debug("Backup web routes initialized successfully")
 	}
 
+	if deps.Health != nil {
+		healthRouter.RegisterHealthRoutes(e, deps.Health)
+		logger.Debug("Health web routes initialized successfully")
+	}
+
 	v1 := e.Group(basePath)
 
 	SetupTvMazeRouter(v1)
@@ -84,6 +90,9 @@ func InitializeRoutes(e *echo.Echo, deps *app.Dependencies) {
 
 	SetupBackupRouter(v1, deps.Backup)
 	logger.Debug("Backup API routes initialized successfully")
+
+	SetupHealthRouter(v1, deps.Health)
+	logger.Debug("Health API routes initialized successfully")
 
 	SetupTelegramRouter(v1)
 	logger.Debug("Telegram route initialized successfully")

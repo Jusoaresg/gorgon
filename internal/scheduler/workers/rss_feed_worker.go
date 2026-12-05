@@ -13,6 +13,7 @@ import (
 	"github.com/jusoaresg/gorgon/internal/episode/model"
 	"github.com/jusoaresg/gorgon/internal/episode/repository"
 	episodeService "github.com/jusoaresg/gorgon/internal/episode/service"
+	"github.com/jusoaresg/gorgon/internal/health"
 )
 
 const (
@@ -119,6 +120,7 @@ func StartRssEpisodeFetcherWorker(ctx context.Context, workerCount int, prowlarr
 			episodes := fetchRssFeedWantedEpisodes()
 			if len(episodes) == 0 {
 				logger.Debug("No released tracked episodes eligible for RSS check")
+				health.RecordWorkerRun(health.WorkerRSSFeed, "ok", "No eligible episodes")
 				continue
 			}
 
@@ -139,8 +141,10 @@ func StartRssEpisodeFetcherWorker(ctx context.Context, workerCount int, prowlarr
 			}
 			if err != nil {
 				logger.Error("Failed to fetch RSS feed from Prowlarr", slog.String("error", err.Error()))
+				health.RecordWorkerRun(health.WorkerRSSFeed, "error", err.Error())
 				continue
 			}
+			health.RecordWorkerRun(health.WorkerRSSFeed, "ok", fmt.Sprintf("%d releases checked", len(currentResponses)))
 			if len(currentResponses) == 0 {
 				continue
 			}
