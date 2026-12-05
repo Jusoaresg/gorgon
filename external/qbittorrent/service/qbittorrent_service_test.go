@@ -865,3 +865,175 @@ func TestConcurrentLogin_ThreadSafe(t *testing.T) {
 	wg.Wait()
 	assert.True(t, svc.IsAuthenticated())
 }
+
+func newCachedTestService(serverURL, username, password string, logger *slog.Logger) *QBittorrentService {
+	trimmed := strings.TrimPrefix(serverURL, "http://")
+	parts := strings.SplitN(trimmed, ":", 2)
+	host := "http://" + parts[0]
+	port := ""
+	if len(parts) == 2 {
+		port = parts[1]
+	}
+	return &QBittorrentService{
+		APIService: services.NewAPIService(serverURL, logger),
+		Logger:     logger,
+		username:   username,
+		password:   password,
+		host:       host,
+		port:       port,
+		session:    getOrCreateSession(host, port, username, password),
+	}
+}
+
+func TestSessionReuse_AcrossServiceInstances(t *testing.T) {
+	ResetSessionCache()
+	t.Cleanup(ResetSessionCache)
+
+	var logins atomic.Int32
+	var infoCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/auth/login":
+			logins.Add(1)
+			http.SetCookie(w, &http.Cookie{Name: "QBT_SID_9191", Value: "shared-sid-1", Path: "/"})
+			w.WriteHeader(http.StatusNoContent)
+		case "/api/v2/torrents/info":
+			infoCalls.Add(1)
+			assert.Equal(t, "QBT_SID_9191=shared-sid-1", r.Header.Get("Cookie"))
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode([]schema.CheckTorrentResponse{
+				{Name: "ep1", Hash: "h1", Ratio: 1.5, SeedingTime: 7200},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	logger := newTestLogger()
+	svc1 := newCachedTestService(server.URL, "admin", "secret", logger)
+	svc2 := newCachedTestService(server.URL, "admin", "secret", logger)
+
+	var res1, res2 []schema.CheckTorrentResponse
+	require.NoError(t, svc1.CheckTorrents("all", &res1))
+	require.NoError(t, svc2.CheckTorrents("all", &res2))
+
+	assert.Equal(t, int32(1), logins.Load(), "second service instance should reuse cached session without logging in again")
+	assert.Equal(t, int32(2), infoCalls.Load())
+	require.Len(t, res2, 1)
+	assert.Equal(t, 1.5, res2[0].Ratio)
+	assert.Equal(t, int64(7200), res2[0].SeedingTime)
+}
+
+func TestSessionReuse_ConfigChangeStartsFreshSession(t *testing.T) {
+	ResetSessionCache()
+	t.Cleanup(ResetSessionCache)
+
+	var logins atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/auth/login":
+			n := logins.Add(1)
+			http.SetCookie(w, &http.Cookie{Name: "SID", Value: fmt.Sprintf("sid-%d", n), Path: "/"})
+			w.WriteHeader(http.StatusOK)
+		case "/api/v2/app/version":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("v5.0.0"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	logger := newTestLogger()
+	svcOld := newCachedTestService(server.URL, "admin", "pass1", logger)
+	svcNewPass := newCachedTestService(server.URL, "admin", "pass2", logger)
+	svcNewUser := newCachedTestService(server.URL, "other", "pass2", logger)
+
+	require.NoError(t, svcOld.CheckConnection())
+	require.NoError(t, svcNewPass.CheckConnection())
+	require.NoError(t, svcNewUser.CheckConnection())
+
+	assert.Equal(t, int32(3), logins.Load(), "changing credentials must not reuse previous session")
+}
+
+func TestSessionReuse_ReauthAcrossInstancesOn403(t *testing.T) {
+	ResetSessionCache()
+	t.Cleanup(ResetSessionCache)
+
+	var logins atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/auth/login":
+			n := logins.Add(1)
+			http.SetCookie(w, &http.Cookie{Name: "SID", Value: fmt.Sprintf("sid-%d", n), Path: "/"})
+			w.WriteHeader(http.StatusOK)
+		case "/api/v2/app/version":
+			if r.Header.Get("Cookie") == "SID=sid-1" {
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte("Forbidden"))
+				return
+			}
+			assert.Equal(t, "SID=sid-2", r.Header.Get("Cookie"))
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("v5.0.0"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	logger := newTestLogger()
+	svc1 := newCachedTestService(server.URL, "admin", "secret", logger)
+	require.NoError(t, svc1.EnsureAuthenticated())
+	require.Equal(t, int32(1), logins.Load())
+
+	// svc2 encounters 403 on expired sid-1, re-authenticates to sid-2.
+	svc2 := newCachedTestService(server.URL, "admin", "secret", logger)
+	require.NoError(t, svc2.CheckConnection())
+	require.Equal(t, int32(2), logins.Load())
+
+	// svc3 immediately uses refreshed sid-2 without logging in again.
+	svc3 := newCachedTestService(server.URL, "admin", "secret", logger)
+	require.NoError(t, svc3.CheckConnection())
+	assert.Equal(t, int32(2), logins.Load())
+}
+
+func TestSessionReuse_ConcurrentInstancesSingleLogin(t *testing.T) {
+	ResetSessionCache()
+	t.Cleanup(ResetSessionCache)
+
+	var logins atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/auth/login":
+			n := logins.Add(1)
+			http.SetCookie(w, &http.Cookie{Name: "SID", Value: fmt.Sprintf("sid-%d", n), Path: "/"})
+			w.WriteHeader(http.StatusOK)
+		case "/api/v2/app/version":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("v5.0.0"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	logger := newTestLogger()
+	var wg sync.WaitGroup
+	errs := make([]error, 8)
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			svc := newCachedTestService(server.URL, "admin", "secret", logger)
+			errs[idx] = svc.CheckConnection()
+		}(i)
+	}
+	wg.Wait()
+
+	for _, err := range errs {
+		require.NoError(t, err)
+	}
+	assert.Equal(t, int32(1), logins.Load(), "concurrent instances sharing a session must log in only once")
+}

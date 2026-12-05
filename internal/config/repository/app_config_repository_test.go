@@ -135,3 +135,41 @@ func TestAppConfigRepository_OrphanCleanupSettingsPersistence(t *testing.T) {
 	assert.True(t, retrievedClamped.AutoCleanOrphanedTorrents)
 	assert.Equal(t, 1, retrievedClamped.OrphanCleanupAgeHours)
 }
+
+func TestAppConfigRepository_NamingTemplateAndSeedCleanupPersistence(t *testing.T) {
+	db := testutils.GetTestDB()
+	defer db.Close()
+
+	repo := repository.NewAppConfigRepository(db, false)
+
+	cfg := &schemas.ConfigFile{
+		EpisodeNamingTemplate:    "{show} - S{season:02}E{episode:02} - {title}",
+		AutoRemoveSeededTorrents: true,
+		SeedRatioLimit:           1.5,
+		SeedTimeMinutes:          1440,
+		LinkMode:                 "hardlink",
+	}
+	require.NoError(t, repo.SaveConfig(cfg))
+
+	got, err := repo.GetConfig()
+	require.NoError(t, err)
+	assert.Equal(t, "{show} - S{season:02}E{episode:02} - {title}", got.EpisodeNamingTemplate)
+	assert.True(t, got.AutoRemoveSeededTorrents)
+	assert.Equal(t, 1.5, got.SeedRatioLimit)
+	assert.Equal(t, 1440, got.SeedTimeMinutes)
+	assert.Equal(t, "hardlink", got.LinkMode)
+
+	// Negative seed limits clamp to 0 and blank template falls back to default.
+	require.NoError(t, repo.SaveConfig(&schemas.ConfigFile{
+		EpisodeNamingTemplate:    "   ",
+		AutoRemoveSeededTorrents: true,
+		SeedRatioLimit:           -2.0,
+		SeedTimeMinutes:          -30,
+	}))
+
+	gotClamped, err := repo.GetConfig()
+	require.NoError(t, err)
+	assert.Equal(t, "{show} - S{season}E{episode} - {title}", gotClamped.EpisodeNamingTemplate)
+	assert.Equal(t, 0.0, gotClamped.SeedRatioLimit)
+	assert.Equal(t, 0, gotClamped.SeedTimeMinutes)
+}
