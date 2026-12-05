@@ -40,6 +40,52 @@ type addTorrentResponse struct {
 	SuccessCount    int      `json:"success_count"`
 }
 
+type qbittorrentSessionKey struct {
+	host     string
+	port     string
+	username string
+	password string
+}
+
+type qbittorrentSession struct {
+	mu         sync.Mutex
+	sid        string
+	cookieName string
+}
+
+var (
+	sessionCacheMu sync.Mutex
+	sessionCache   = make(map[qbittorrentSessionKey]*qbittorrentSession)
+)
+
+func getOrCreateSession(host, port, username, password string) *qbittorrentSession {
+	key := qbittorrentSessionKey{
+		host:     strings.TrimSpace(host),
+		port:     strings.TrimSpace(port),
+		username: username,
+		password: password,
+	}
+
+	sessionCacheMu.Lock()
+	defer sessionCacheMu.Unlock()
+
+	if s, ok := sessionCache[key]; ok {
+		return s
+	}
+
+	s := &qbittorrentSession{}
+	sessionCache[key] = s
+	return s
+}
+
+// ResetSessionCache clears all cached qBittorrent sessions.
+// Useful for test isolation or forcing re-authentication across instances.
+func ResetSessionCache() {
+	sessionCacheMu.Lock()
+	defer sessionCacheMu.Unlock()
+	sessionCache = make(map[qbittorrentSessionKey]*qbittorrentSession)
+}
+
 type QBittorrentService struct {
 	APIService *services.APIService
 	Logger     *slog.Logger
@@ -50,9 +96,8 @@ type QBittorrentService struct {
 	port           string
 	DownloadFolder string
 
-	mu         sync.Mutex
-	sid        string
-	cookieName string
+	sessionOnce sync.Once
+	session     *qbittorrentSession
 }
 
 func NewQBittorrentService(logger *slog.Logger) (*QBittorrentService, error) {
@@ -77,32 +122,44 @@ func NewQBittorrentService(logger *slog.Logger) (*QBittorrentService, error) {
 		DownloadFolder: downloadFolder,
 		host:           host,
 		port:           port,
+		session:        getOrCreateSession(host, port, configFile.QBittorrentUsername, configFile.QBittorrentPassword),
 	}, nil
+}
+
+func (q *QBittorrentService) getSession() *qbittorrentSession {
+	q.sessionOnce.Do(func() {
+		if q.session == nil {
+			q.session = &qbittorrentSession{}
+		}
+	})
+	return q.session
 }
 
 func (q *QBittorrentService) Name() string {
 	return "qBittorrent"
 }
 
-func (q *QBittorrentService) isAuthenticated() bool {
-	return q.sid != ""
+func (q *QBittorrentService) isAuthenticatedLocked(s *qbittorrentSession) bool {
+	return s.sid != ""
 }
 
 func (q *QBittorrentService) IsAuthenticated() bool {
-	q.mu.Lock()
-	defer q.mu.Unlock()
+	s := q.getSession()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-	return q.isAuthenticated()
+	return q.isAuthenticatedLocked(s)
 }
 
 func (q *QBittorrentService) Login(request *schema.QBittorrentLoginRequest) error {
-	q.mu.Lock()
-	defer q.mu.Unlock()
+	s := q.getSession()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-	return q.loginLocked(request)
+	return q.loginLocked(s, request)
 }
 
-func (q *QBittorrentService) loginLocked(request *schema.QBittorrentLoginRequest) error {
+func (q *QBittorrentService) loginLocked(s *qbittorrentSession, request *schema.QBittorrentLoginRequest) error {
 	form := url.Values{}
 	form.Add("username", request.Username)
 	form.Add("password", request.Password)
@@ -137,8 +194,8 @@ func (q *QBittorrentService) loginLocked(request *schema.QBittorrentLoginRequest
 		slog.Int("sid_length", len(sid)),
 	)
 
-	q.sid = sid
-	q.cookieName = cookieName
+	s.sid = sid
+	s.cookieName = cookieName
 	return nil
 }
 
@@ -175,10 +232,11 @@ func (q *QBittorrentService) loginForbiddenError(resp *http.Response) error {
 }
 
 func (q *QBittorrentService) EnsureAuthenticated() error {
-	q.mu.Lock()
-	defer q.mu.Unlock()
+	s := q.getSession()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-	if q.isAuthenticated() {
+	if q.isAuthenticatedLocked(s) {
 		return nil
 	}
 
@@ -187,7 +245,7 @@ func (q *QBittorrentService) EnsureAuthenticated() error {
 		Password: q.password,
 	}
 
-	if err := q.loginLocked(&req); err != nil {
+	if err := q.loginLocked(s, &req); err != nil {
 		return fmt.Errorf("error while logging on qbittorrent: %w", err)
 	}
 
@@ -195,35 +253,38 @@ func (q *QBittorrentService) EnsureAuthenticated() error {
 }
 
 func (q *QBittorrentService) Reauthenticate(oldSID string) error {
-	q.mu.Lock()
-	defer q.mu.Unlock()
+	s := q.getSession()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-	if q.sid != oldSID {
+	if s.sid != oldSID {
 		return nil
 	}
 
-	q.sid = ""
+	s.sid = ""
 
 	req := schema.QBittorrentLoginRequest{
 		Username: q.username,
 		Password: q.password,
 	}
-	return q.loginLocked(&req)
+	return q.loginLocked(s, &req)
 }
 
 func (q *QBittorrentService) cookieHeader() string {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if q.cookieName != "" {
-		return fmt.Sprintf("%s=%s", q.cookieName, q.sid)
+	s := q.getSession()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cookieName != "" {
+		return fmt.Sprintf("%s=%s", s.cookieName, s.sid)
 	}
-	return fmt.Sprintf("SID=%s", q.sid)
+	return fmt.Sprintf("SID=%s", s.sid)
 }
 
 func (q *QBittorrentService) currentSID() string {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	return q.sid
+	s := q.getSession()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sid
 }
 
 // responseBodySnippet reads up to 512 bytes of an error response body so the

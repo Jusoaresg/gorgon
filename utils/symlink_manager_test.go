@@ -384,3 +384,94 @@ func TestSymlinkPathForEpisode_TruncatesOver255BytesUTF8Safe(t *testing.T) {
 	assert.True(t, utf8.ValidString(filepath.Base(subPath)))
 	assert.True(t, strings.HasSuffix(filepath.Base(subPath), ".srt"))
 }
+
+func TestFormatEpisodeFileName_PresetsAndCustomTemplates(t *testing.T) {
+	show := "Frieren: Beyond Journey's End"
+	title := "Aura/The Guillotine?"
+
+	assert.Equal(t,
+		"Frieren_ Beyond Journey's End - S1E9 - Aura_The Guillotine_",
+		FormatEpisodeFileName("", show, 1, 9, title),
+	)
+	assert.Equal(t,
+		"Frieren_ Beyond Journey's End - S01E09 - Aura_The Guillotine_",
+		FormatEpisodeFileName("{show} - S{season:02}E{episode:02} - {title}", show, 1, 9, title),
+	)
+	assert.Equal(t,
+		"Frieren_ Beyond Journey's End - S01E09",
+		FormatEpisodeFileName("{show} - S{season:02}E{episode:02}", show, 1, 9, title),
+	)
+	assert.Equal(t,
+		"S001E009 - Frieren_ Beyond Journey's End",
+		FormatEpisodeFileName("S{season:03}E{episode:03} - {show}", show, 1, 9, title),
+	)
+}
+
+func TestSymlinkPathForEpisodeWithTemplate_UTF8255ByteSafety(t *testing.T) {
+	tempDir := t.TempDir()
+	ep := episodeModel.Episode{
+		Season: 1,
+		Number: 9,
+		Name:   strings.Repeat("日本語タイトル", 30),
+	}
+	content := epContentModel.EpisodeContent{Name: "episode.mkv"}
+
+	destPath, err := SymlinkPathForEpisodeWithTemplate(
+		tempDir,
+		"Anime Show",
+		ep,
+		content,
+		"{show} - S{season:02}E{episode:02} - {title}",
+	)
+	assert.NoError(t, err)
+
+	base := filepath.Base(destPath)
+	assert.LessOrEqual(t, len(base), maxFileNameBytes)
+	assert.True(t, utf8.ValidString(base))
+	assert.True(t, strings.HasPrefix(base, "Anime Show - S01E09 - "))
+	assert.True(t, strings.HasSuffix(base, ".mkv"))
+}
+
+func TestResolveStoredLinkPath_AndReconcileAcrossTemplateChange(t *testing.T) {
+	tempDir := t.TempDir()
+	downloadDir := filepath.Join(tempDir, "downloads")
+	showsDir := filepath.Join(tempDir, "shows")
+	assert.NoError(t, os.MkdirAll(downloadDir, 0755))
+
+	sourceFile := filepath.Join(downloadDir, "Show.S01E09.mkv")
+	assert.NoError(t, os.WriteFile(sourceFile, []byte("episode bytes"), 0644))
+
+	ep := episodeModel.Episode{Season: 1, Number: 9, Name: "Aura"}
+	content := epContentModel.EpisodeContent{Name: "Show.S01E09.mkv"}
+
+	// Create link using old default template (S1E9).
+	oldPath, err := SymlinkPathForEpisode(showsDir, "Frieren", ep, content)
+	assert.NoError(t, err)
+	assert.NoError(t, CreateSymlink(sourceFile, oldPath))
+	content.FilePath = oldPath
+
+	// ResolveStoredLinkPath must still resolve the stored legacy path.
+	resolved, err := ResolveStoredLinkPath(showsDir, "Frieren", ep, content)
+	assert.NoError(t, err)
+	assert.Equal(t, oldPath, resolved)
+
+	// Reconcile with the new zero-padded template renames the link cleanly.
+	newPath, err := ReconcileEpisodeLinkWithTemplate(
+		showsDir,
+		downloadDir,
+		"Frieren",
+		"Frieren",
+		ep,
+		ep,
+		content,
+		LinkModeSymlink,
+		"{show} - S{season:02}E{episode:02}",
+	)
+	assert.NoError(t, err)
+	assert.Equal(t, "Frieren - S01E09.mkv", filepath.Base(newPath))
+
+	_, err = os.Lstat(oldPath)
+	assert.True(t, os.IsNotExist(err), "old link should be replaced")
+	_, err = os.Lstat(newPath)
+	assert.NoError(t, err, "new template link should exist")
+}

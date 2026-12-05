@@ -145,5 +145,93 @@
             </form>
         </div>
     </section>
+
+    <section id="seed-cleanup" class="settings-section">
+        <div class="section-header">
+            <div class="section-icon">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                </svg>
+            </div>
+            <div>
+                <h3>Post-Import Seed Cleanup</h3>
+                <p>Automatically remove imported torrents from qBittorrent once seed ratio or seed time limits are reached</p>
+            </div>
+        </div>
+        <div class="section-body">
+            <form
+                id="seed-cleanup-settings-form"
+                hx-patch="/api/v1/app/config"
+                hx-swap="none"
+                hx-ext="json-enc-custom"
+                parse-types="true"
+                empty-as-null="true"
+                hx-on::after-request="showToast(event)"
+            >
+                <div class="form-group">
+                    <label class="checkbox">
+                        <input type="checkbox" id="auto_remove_seeded_torrents" name="auto_remove_seeded_torrents" value="true" {{ if .AutoRemoveSeededTorrents }}checked{{ end }}>
+                        <span class="checkbox-box"></span>
+                        <span class="checkbox-title">Auto-remove completed torrents after seeding limits</span>
+                        <small>Removes torrents in the gorgon category whose episodes are already imported (DOWNLOADED) once either limit below is met</small>
+                    </label>
+                </div>
+
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="seed_ratio_limit">Seed Ratio Limit</label>
+                        <input
+                            type="number"
+                            step="0.1"
+                            min="0"
+                            id="seed_ratio_limit"
+                            name="seed_ratio_limit"
+                            value="{{ .SeedRatioLimit }}"
+                            style="max-width: 160px;"
+                        >
+                        <small class="text-secondary" style="display: block; margin-top: 0.35rem; font-size: 0.825rem;">
+                            Minimum share ratio (e.g., <code>1.0</code>, <code>2.0</code>). Set to <code>0</code> to disable ratio limit.
+                        </small>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="seed_time_minutes">Seed Time Limit (minutes)</label>
+                        <input
+                            type="number"
+                            min="0"
+                            id="seed_time_minutes"
+                            name="seed_time_minutes"
+                            value="{{ .SeedTimeMinutes }}"
+                            style="max-width: 160px;"
+                        >
+                        <small class="text-secondary" style="display: block; margin-top: 0.35rem; font-size: 0.825rem;">
+                            Minimum seeding time in minutes (e.g., <code>1440</code> = 24h). Set to <code>0</code> to disable time limit.
+                        </small>
+                    </div>
+                </div>
+
+                <div style="margin-bottom: 1rem; padding: 0.65rem 0.85rem; border-radius: 6px; background: var(--bg-tertiary, rgba(255,255,255,0.04)); border: 1px solid var(--border-color, rgba(255,255,255,0.1));">
+                    {{ if eq .LinkMode "hardlink" }}
+                    <small class="text-secondary" style="display: block; font-size: 0.825rem;">
+                        <strong>File policy (Hardlink mode):</strong> Eligible torrents will be removed along with their download staging files (<code>deleteFiles=true</code>), while your hardlinks in <code>/shows</code> remain intact. Any legacy symlinked episode automatically falls back to keeping source files.
+                    </small>
+                    {{ else }}
+                    <small class="text-secondary" style="display: block; font-size: 0.825rem;">
+                        <strong>File policy (Symlink mode):</strong> Source files are <strong>never</strong> deleted (<code>deleteFiles=false</code>) so symlinks in <code>/shows</code> stay intact — only the torrent entry is removed from qBittorrent.
+                    </small>
+                    {{ end }}
+                </div>
+
+                <div class="form-actions">
+                    <button class="btn btn-primary" type="submit">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" width="16" height="16">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+                        </svg>
+                        Save Seed Cleanup Settings
+                    </button>
+                </div>
+            </form>
+        </div>
+    </section>
 </div>
 {{ end }}

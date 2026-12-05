@@ -370,9 +370,10 @@ func TestRenderGorgonSettings(t *testing.T) {
 	tmpl := NewTemplate()
 
 	data := schemas.ConfigFile{
-		ShowsFolder:                "/data/shows",
-		DefaultShowInfoFolder:      "shows",
-		QBittorrentDownloadFolder:  "downloads",
+		ShowsFolder:               "/data/shows",
+		DefaultShowInfoFolder:     "shows",
+		QBittorrentDownloadFolder: "downloads",
+		EpisodeNamingTemplate:     "{show} - S{season:02}E{episode:02} - {title}",
 	}
 
 	var buf bytes.Buffer
@@ -385,6 +386,10 @@ func TestRenderGorgonSettings(t *testing.T) {
 		"showsFolder",
 		"/data/shows",
 		"qBittorrentDownloadFolder",
+		"episodeNamingPreset",
+		"episodeNamingTemplate",
+		"episodeNamingPreview",
+		"{show} - S{season:02}E{episode:02} - {title}",
 		"Save Storage Paths",
 		"Localization & Timezone",
 		"timezone",
@@ -416,6 +421,10 @@ func TestRenderTorrentSettings(t *testing.T) {
 		QBittorrentPassword:       "secretpassword",
 		AutoCleanOrphanedTorrents: true,
 		OrphanCleanupAgeHours:     48,
+		AutoRemoveSeededTorrents:  true,
+		SeedRatioLimit:            1.5,
+		SeedTimeMinutes:           1440,
+		LinkMode:                  "symlink",
 	}
 
 	var buf bytes.Buffer
@@ -439,6 +448,14 @@ func TestRenderTorrentSettings(t *testing.T) {
 		"orphan_cleanup_age_hours",
 		"48",
 		"Save Cleanup Settings",
+		"Post-Import Seed Cleanup",
+		"auto_remove_seeded_torrents",
+		"seed_ratio_limit",
+		"1.5",
+		"seed_time_minutes",
+		"1440",
+		"deleteFiles=false",
+		"Save Seed Cleanup Settings",
 	} {
 		if !bytes.Contains(buf.Bytes(), []byte(want)) {
 			t.Errorf("rendered torrentSettings missing %q", want)

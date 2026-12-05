@@ -789,7 +789,7 @@ func importSingleEpisodeFiles(
 	}
 
 	for i := range contents {
-		destPath, err := utils.UniqueSymlinkPathForEpisode(cfg.ShowsFolder, show.Name, *ep, contents[i], createdLinkSet)
+		destPath, err := utils.UniqueSymlinkPathForEpisodeWithTemplate(cfg.ShowsFolder, show.Name, *ep, contents[i], createdLinkSet, cfg.EpisodeNamingTemplate)
 		if err != nil {
 			cleanupCreatedLinks()
 			recordImportFailure(err)
@@ -865,7 +865,7 @@ func importSingleEpisodeFiles(
 			if oldPath, pathErr := utils.ResolveStoredLinkPath(cfg.ShowsFolder, show.Name, *ep, ec); pathErr == nil && !createdLinkSet[oldPath] {
 				_ = os.Remove(oldPath)
 			}
-			if computedPath, pathErr := utils.SymlinkPathForEpisode(cfg.ShowsFolder, show.Name, *ep, ec); pathErr == nil && !createdLinkSet[computedPath] {
+			if computedPath, pathErr := utils.SymlinkPathForEpisodeWithTemplate(cfg.ShowsFolder, show.Name, *ep, ec, cfg.EpisodeNamingTemplate); pathErr == nil && !createdLinkSet[computedPath] {
 				_ = os.Remove(computedPath)
 			}
 		}
