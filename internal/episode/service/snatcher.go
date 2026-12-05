@@ -155,12 +155,12 @@ func SnatchBatchEpisodes(episodes []model.Episode, response prowlarrSchema.Searc
 	var infoURL string
 
 	err := concurrency.WithWriteLock(safeDB.Write, func() error {
-		tx, err := safeDB.Db.Beginx()
-		if err != nil {
-			return err
+		type preparedSnatch struct {
+			ep      model.Episode
+			torrent episodeTorrentModel.EpisodeTorrent
 		}
-		defer tx.Rollback()
 
+		prepared := make([]preparedSnatch, 0, len(episodes))
 		for _, ep := range episodes {
 			currentEp, err := episodeRepo.GetByID(ep.ID)
 			if err != nil {
@@ -185,14 +185,23 @@ func SnatchBatchEpisodes(episodes []model.Episode, response prowlarrSchema.Searc
 			}
 
 			currentEp.Tracking = model.TrackingSnatched
+			prepared = append(prepared, preparedSnatch{ep: currentEp, torrent: epTorrent})
+		}
 
-			if _, err := episodeTorrentRepo.UpsertTx(tx, epTorrent); err != nil {
+		tx, err := safeDB.Db.Beginx()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+
+		for _, item := range prepared {
+			if _, err := episodeTorrentRepo.UpsertTx(tx, item.torrent); err != nil {
 				return err
 			}
-			if err := episodeRepo.UpdateTx(tx, currentEp); err != nil {
+			if err := episodeRepo.UpdateTx(tx, item.ep); err != nil {
 				return err
 			}
-			updatedEpisodes = append(updatedEpisodes, currentEp)
+			updatedEpisodes = append(updatedEpisodes, item.ep)
 		}
 
 		return tx.Commit()
