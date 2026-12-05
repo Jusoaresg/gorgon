@@ -63,6 +63,25 @@ func TestConfigService_Update(t *testing.T) {
 	assert.False(t, cfg2.TelegramDailySummaryEnabled)
 }
 
+func TestConfigService_UpdateReturnsCopy(t *testing.T) {
+	db := testutils.GetTestDB()
+	defer db.Close()
+
+	repo := repository.NewAppConfigRepository(db, false)
+	svc, err := service.NewConfigService(repo, nil)
+	require.NoError(t, err)
+
+	host := "http://prowlarr.local"
+	updated, err := svc.Update(&schemas.UpdateConfigInput{
+		ProwlarrHost: &host,
+	})
+	require.NoError(t, err)
+
+	// Mutating the returned pointer must not affect internal cached config.
+	updated.ProwlarrHost = "http://mutated.invalid"
+	assert.Equal(t, "http://prowlarr.local", svc.Get().ProwlarrHost)
+}
+
 func TestConfigService_ConcurrentReadWrite(t *testing.T) {
 	db := testutils.GetTestDB()
 	defer db.Close()

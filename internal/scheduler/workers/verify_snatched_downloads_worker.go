@@ -14,13 +14,14 @@ import (
 
 func VerifySnatchedDownloadsWorker(ctx context.Context, workerCount int, qbittorrentService *qbittorrent.QBittorrentService) {
 	episodeChan := make(chan model.Episode, 100)
+	var inFlight sync.Map
 	var wg sync.WaitGroup
 
 	for range workerCount {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			processSnatchedDownloadsWorker(ctx, episodeChan, qbittorrentService)
+			processSnatchedDownloadsWorker(ctx, episodeChan, qbittorrentService, &inFlight)
 		}()
 	}
 
@@ -42,8 +43,12 @@ func VerifySnatchedDownloadsWorker(ctx context.Context, workerCount int, qbittor
 			}
 
 			for _, ep := range episodes {
+				if _, loaded := inFlight.LoadOrStore(ep.ID, struct{}{}); loaded {
+					continue
+				}
 				select {
 				case <-ctx.Done():
+					inFlight.Delete(ep.ID)
 					return
 				case episodeChan <- ep:
 				}

@@ -14,13 +14,15 @@ import (
 	filterService "github.com/jusoaresg/gorgon/internal/filter/service"
 	showModel "github.com/jusoaresg/gorgon/internal/show/model"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
+	"github.com/jusoaresg/gorgon/pkg/concurrency"
 )
 
 const (
-	SearchResultSnatched  = "snatched"
-	SearchResultNoResults = "noResults"
-	SearchResultNotAired  = "notAired"
-	SearchResultError     = "error"
+	SearchResultSnatched         = "snatched"
+	SearchResultNoResults        = "noResults"
+	SearchResultNotAired         = "notAired"
+	SearchResultError            = "error"
+	maxConcurrentEpisodeSearches = 4
 )
 
 type EpisodeSearchInterface interface {
@@ -117,6 +119,16 @@ func (s *EpisodeSearchService) ProcessSingleEpisode(episodeID int) error {
 // ProcessEpisodeReleases is the unified pipeline for evaluating candidate releases against a show's filter profile,
 // scoring them, checking upgrade cutoffs, and triggering either a fresh download or an upgrade.
 func (s *EpisodeSearchService) ProcessEpisodeReleases(episode model.Episode, show showModel.Show, responses []schema.SearchResponse, emitEvents bool) (bool, error) {
+	if episode.ID > 0 {
+		unlock := concurrency.LockEpisode(episode.ID)
+		defer unlock()
+		if s.EpisodeRepo != nil {
+			if latest, err := s.EpisodeRepo.GetByID(episode.ID); err == nil {
+				episode.Tracking = latest.Tracking
+			}
+		}
+	}
+
 	settings, err := filterService.ResolveSettings(s.db, show.ID)
 	if err != nil {
 		if emitEvents {
@@ -258,6 +270,7 @@ func (s *EpisodeSearchService) ProcessShowWantedEpisodes(showID int) {
 
 		var notAiredYet []model.Episode
 
+		sem := make(chan struct{}, maxConcurrentEpisodeSearches)
 		var wg sync.WaitGroup
 		for _, episode := range episodes {
 			ep := episode
@@ -267,7 +280,9 @@ func (s *EpisodeSearchService) ProcessShowWantedEpisodes(showID int) {
 				continue
 			}
 
+			sem <- struct{}{}
 			wg.Go(func() {
+				defer func() { <-sem }()
 				if err := s.ProcessSingleEpisode(int(ep.ID)); err != nil {
 					s.logger.Error(
 						"Error processing episode",
@@ -296,6 +311,7 @@ func (s *EpisodeSearchService) ProcessSeasonEpisodes(seasonID int) {
 			return
 		}
 
+		sem := make(chan struct{}, maxConcurrentEpisodeSearches)
 		var wg sync.WaitGroup
 		for _, episode := range allEpisodes {
 			ep := episode
@@ -304,7 +320,9 @@ func (s *EpisodeSearchService) ProcessSeasonEpisodes(seasonID int) {
 				continue
 			}
 
+			sem <- struct{}{}
 			wg.Go(func() {
+				defer func() { <-sem }()
 				if err := s.ProcessSingleEpisode(int(ep.ID)); err != nil {
 					s.logger.Error(
 						"Error processing episode",

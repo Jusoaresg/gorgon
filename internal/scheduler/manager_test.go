@@ -75,3 +75,26 @@ func TestManager_WithShowsUpdateInterval(t *testing.T) {
 
 	assert.Equal(t, 12*time.Hour, mgr.showsUpdateInterval)
 }
+
+func TestManager_PanicRecovery(t *testing.T) {
+	db := testutils.GetTestDB()
+	defer db.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+
+	mgr := NewManager(
+		db,
+		WithPollInterval(10*time.Millisecond),
+		WithUpdateAllShowsFunc(func() {}),
+		WithVerifyDeletedFunc(func() {
+			panic("simulated cron panic")
+		}),
+	)
+	mgr.Start(ctx)
+
+	time.Sleep(50 * time.Millisecond)
+	cancel()
+
+	stopped := mgr.StopWithTimeout(2 * time.Second)
+	assert.True(t, stopped, "manager should recover from panicking cron and shut down cleanly")
+}
