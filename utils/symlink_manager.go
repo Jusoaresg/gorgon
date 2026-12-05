@@ -119,6 +119,25 @@ func FilterMediaContents(contents []epContentModel.EpisodeContent) []epContentMo
 	return result
 }
 
+// FilterAllMediaContents returns all importable non-sample video files and subtitle files
+// from a multi-file (batch/season pack) torrent, excluding sample directories and sample tokens.
+func FilterAllMediaContents(contents []epContentModel.EpisodeContent) (videos []epContentModel.EpisodeContent, subtitles []epContentModel.EpisodeContent) {
+	for _, c := range contents {
+		if isInSampleDir(c.Name) {
+			continue
+		}
+		if isVideoFile(c.Name) {
+			if hasSampleToken(c.Name) {
+				continue
+			}
+			videos = append(videos, c)
+		} else if isSubtitleFile(c.Name) {
+			subtitles = append(subtitles, c)
+		}
+	}
+	return videos, subtitles
+}
+
 func extractSubtitleTag(name string) string {
 	base := filepath.Base(strings.ReplaceAll(name, "\\", "/"))
 	stem := strings.TrimSuffix(base, filepath.Ext(base))

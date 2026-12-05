@@ -229,11 +229,24 @@ func (h *Handler) RemoveDownload(c echo.Context) error {
 	}
 
 	toastMsg := "Download removed"
-	episodeTorrent, err := h.EpisodeTorrentRepo.GetByHash(hash)
-	if err == nil && episodeTorrent.EpisodeId != 0 {
-		episode, err := h.EpisodeRepo.GetByID(episodeTorrent.EpisodeId)
-		if err == nil {
-			epContentRepo := epContentRepository.NewEpisodeContentRepository(h.DB)
+	episodeTorrents, err := h.EpisodeTorrentRepo.ListByHash(hash)
+	if err == nil && len(episodeTorrents) > 0 {
+		epContentRepo := epContentRepository.NewEpisodeContentRepository(h.DB)
+		cfg, cfgErr := config.LoadConfig()
+		showRepo := showRepository.NewShowRepository(h.DB)
+
+		for _, episodeTorrent := range episodeTorrents {
+			if episodeTorrent.EpisodeId == 0 {
+				continue
+			}
+			episode, err := h.EpisodeRepo.GetByID(episodeTorrent.EpisodeId)
+			if err != nil {
+				if delErr := h.EpisodeTorrentRepo.DeleteByEpisodeID(episodeTorrent.EpisodeId); delErr != nil {
+					logger.Error("failed to delete episode torrent", slog.String("error", delErr.Error()))
+				}
+				continue
+			}
+
 			episodeContents, _ := epContentRepo.ListByEpisodeId(episode.ID)
 			hasDownloadedFallback := episode.Tracking == episodeModel.TrackingSnatched && (episodeTorrent.HasPrevious() || len(episodeContents) > 0)
 
@@ -261,11 +274,9 @@ func (h *Handler) RemoveDownload(c echo.Context) error {
 					logger.Error("failed to delete episode torrent", slog.String("error", err.Error()))
 				}
 
-				cfg, err := config.LoadConfig()
-				if err == nil {
-					showRepo := showRepository.NewShowRepository(h.DB)
-					show, err := showRepo.GetById(episode.ShowID)
-					if err == nil {
+				if cfgErr == nil {
+					show, showErr := showRepo.GetById(episode.ShowID)
+					if showErr == nil {
 						for _, ec := range episodeContents {
 							_ = utils.DeleteSymlink(cfg.ShowsFolder, show.Name, episode, ec)
 							_ = epContentRepo.DeleteById(ec.ID)
@@ -281,10 +292,6 @@ func (h *Handler) RemoveDownload(c echo.Context) error {
 				} else {
 					episodeEvents.EmitEpisodeTrackingUpdatedEvent(episode.ID, episode.Tracking, "")
 				}
-			}
-		} else {
-			if err := h.EpisodeTorrentRepo.DeleteByEpisodeID(episodeTorrent.EpisodeId); err != nil {
-				logger.Error("failed to delete episode torrent", slog.String("error", err.Error()))
 			}
 		}
 	}
@@ -318,23 +325,36 @@ func (h *Handler) BlacklistDownload(c echo.Context) error {
 	}
 
 	toastMsg := "Release blacklisted — searching for another"
-	episodeTorrent, err := h.EpisodeTorrentRepo.GetByHash(hash)
-	if err == nil && episodeTorrent.EpisodeId != 0 {
-		episode, epErr := h.EpisodeRepo.GetByID(episodeTorrent.EpisodeId)
-		if epErr == nil {
-			blRepo := blacklistRepository.NewBlacklistRepository(h.DB)
-			epIDCopy := episode.ID
-			_, _ = blRepo.Create(blacklistModel.ReleaseBlacklist{
-				ShowID:       episode.ShowID,
-				EpisodeID:    &epIDCopy,
-				InfoHash:     episodeTorrent.Hash,
-				ReleaseTitle: episodeTorrent.Title,
-				Indexer:      episodeTorrent.Indexer,
-				Reason:       "manual blacklist",
-				CreatedAt:    time.Now().Unix(),
-			})
+	episodeTorrents, err := h.EpisodeTorrentRepo.ListByHash(hash)
+	if err == nil && len(episodeTorrents) > 0 {
+		blRepo := blacklistRepository.NewBlacklistRepository(h.DB)
+		epContentRepo := epContentRepository.NewEpisodeContentRepository(h.DB)
+		showRepo := showRepository.NewShowRepository(h.DB)
+		isBatch := len(episodeTorrents) > 1 || episodeTorrents[0].IsBatch
 
-			epContentRepo := epContentRepository.NewEpisodeContentRepository(h.DB)
+		for idx, episodeTorrent := range episodeTorrents {
+			if episodeTorrent.EpisodeId == 0 {
+				continue
+			}
+			episode, epErr := h.EpisodeRepo.GetByID(episodeTorrent.EpisodeId)
+			if epErr != nil {
+				_ = h.EpisodeTorrentRepo.DeleteByEpisodeID(episodeTorrent.EpisodeId)
+				continue
+			}
+
+			if idx == 0 {
+				epIDCopy := episode.ID
+				_, _ = blRepo.Create(blacklistModel.ReleaseBlacklist{
+					ShowID:       episode.ShowID,
+					EpisodeID:    &epIDCopy,
+					InfoHash:     episodeTorrent.Hash,
+					ReleaseTitle: episodeTorrent.Title,
+					Indexer:      episodeTorrent.Indexer,
+					Reason:       "manual blacklist",
+					CreatedAt:    time.Now().Unix(),
+				})
+			}
+
 			episodeContents, _ := epContentRepo.ListByEpisodeId(episode.ID)
 			hasDownloadedFallback := episode.Tracking == episodeModel.TrackingSnatched && (episodeTorrent.HasPrevious() || len(episodeContents) > 0)
 
@@ -356,44 +376,45 @@ func (h *Handler) BlacklistDownload(c echo.Context) error {
 				episodeEvents.EmitEpisodeTrackingUpdatedEvent(episode.ID, episode.Tracking, restoredInfoUrl)
 			}
 
-			showRepo := showRepository.NewShowRepository(h.DB)
-			go func(epCopy episodeModel.Episode, epTorrTitle, epTorrURL, epTorrIndexer string) {
-				tgSvc, err := telegramService.NewTelegramService(logger)
-				if err != nil {
-					return
-				}
-				showName := ""
-				if s, err := showRepo.GetById(epCopy.ShowID); err == nil {
-					showName = s.Name
-				}
-				_ = tgSvc.SendReleaseBlacklisted(telegramSchema.ReleaseBlacklistedTemplateInput{
-					ShowName:     showName,
-					Season:       epCopy.Season,
-					Episode:      epCopy.Number,
-					EpisodeTitle: epCopy.Name,
-					ReleaseTitle: epTorrTitle,
-					ReleaseURL:   epTorrURL,
-					Indexer:      epTorrIndexer,
-					Reason:       "manual blacklist",
-				})
-			}(episode, episodeTorrent.Title, episodeTorrent.InfoUrl, episodeTorrent.Indexer)
+			if idx == 0 {
+				go func(epCopy episodeModel.Episode, epTorrTitle, epTorrURL, epTorrIndexer string) {
+					tgSvc, err := telegramService.NewTelegramService(logger)
+					if err != nil {
+						return
+					}
+					showName := ""
+					if s, err := showRepo.GetById(epCopy.ShowID); err == nil {
+						showName = s.Name
+					}
+					_ = tgSvc.SendReleaseBlacklisted(telegramSchema.ReleaseBlacklistedTemplateInput{
+						ShowName:     showName,
+						Season:       epCopy.Season,
+						Episode:      epCopy.Number,
+						EpisodeTitle: epCopy.Name,
+						ReleaseTitle: epTorrTitle,
+						ReleaseURL:   epTorrURL,
+						Indexer:      epTorrIndexer,
+						Reason:       "manual blacklist",
+					})
+				}(episode, episodeTorrent.Title, episodeTorrent.InfoUrl, episodeTorrent.Indexer)
 
-			if !episodeTorrent.IsManual {
-				searchSvc := episodeService.NewEpisodeSearchService(
-					h.DB,
-					logger,
-					&episodeService.EpisodeSearcher{},
-					episodeService.NewEpisodeDownloader(h.DB),
-					h.EpisodeRepo,
-					showRepo,
-				)
-				go func(epID int) {
-					_ = searchSvc.ProcessSingleEpisode(epID)
-				}(int(episode.ID))
-			} else if hasDownloadedFallback {
-				toastMsg = "Release blacklisted — kept previous episode"
-			} else {
-				toastMsg = "Release blacklisted"
+				if !episodeTorrent.IsManual && !isBatch {
+					searchSvc := episodeService.NewEpisodeSearchService(
+						h.DB,
+						logger,
+						&episodeService.EpisodeSearcher{},
+						episodeService.NewEpisodeDownloader(h.DB),
+						h.EpisodeRepo,
+						showRepo,
+					)
+					go func(epID int) {
+						_ = searchSvc.ProcessSingleEpisode(epID)
+					}(int(episode.ID))
+				} else if hasDownloadedFallback {
+					toastMsg = "Release blacklisted — kept previous episode"
+				} else {
+					toastMsg = "Release blacklisted"
+				}
 			}
 		}
 	}
