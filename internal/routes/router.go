@@ -9,6 +9,7 @@ import (
 	"github.com/jusoaresg/gorgon/config"
 	"github.com/jusoaresg/gorgon/docs"
 	"github.com/jusoaresg/gorgon/internal/app"
+	blacklistRouter "github.com/jusoaresg/gorgon/internal/blacklist/web"
 	downloadsRouter "github.com/jusoaresg/gorgon/internal/downloads/web"
 	episodeRouter "github.com/jusoaresg/gorgon/internal/episode/web"
 	showRouter "github.com/jusoaresg/gorgon/internal/show/web"
@@ -41,6 +42,11 @@ func InitializeRoutes(e *echo.Echo, deps *app.Dependencies) {
 	downloadsRouter.RegisterDownloadsRoutes(e, deps.Downloads)
 	logger.Debug("Downloads web routes initialized successfully")
 
+	if deps.Blacklist != nil {
+		blacklistRouter.RegisterBlacklistRoutes(e, deps.Blacklist)
+		logger.Debug("Blacklist web routes initialized successfully")
+	}
+
 	v1 := e.Group(basePath)
 
 	SetupTvMazeRouter(v1)
@@ -48,6 +54,9 @@ func InitializeRoutes(e *echo.Echo, deps *app.Dependencies) {
 
 	SetupDatabaseRouter(v1, deps.Show, deps.Episode, deps.Season, deps.Indexer, deps.ShowAliases, deps.FilterProfile, deps.ShowSettings, deps.FilterSettings)
 	logger.Debug("Database route initialized successfully")
+
+	SetupBlacklistRouter(v1, deps.Blacklist)
+	logger.Debug("Blacklist API route initialized successfully")
 
 	SetupProwlarrRouter(v1)
 	logger.Debug("Prowlarr route initialized successfully")
