@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -60,6 +61,7 @@ func TestHistoryRoute_RendersPageAndBadges(t *testing.T) {
 	assert.Contains(t, body, "file name too long")
 	assert.Contains(t, body, "×2")
 	assert.Contains(t, body, "Score: 100 → 220")
+	assert.Equal(t, 1, strings.Count(body, `id="history-total-pill"`), "total pill should only appear once in the page header")
 }
 
 func TestHistoryItemsHTMX_FilterAndPagination(t *testing.T) {
@@ -83,6 +85,7 @@ func TestHistoryItemsHTMX_FilterAndPagination(t *testing.T) {
 	assert.Contains(t, body, "Show Beta")
 	assert.Contains(t, body, "no importable media files")
 	assert.NotContains(t, body, "Show Alpha")
+	assert.Contains(t, body, `hx-swap-oob="true"`)
 
 	// Pagination with limit=1 and append=1
 	reqPage1 := httptest.NewRequest(http.MethodGet, "/front/history/items?limit=1&offset=0", nil)
