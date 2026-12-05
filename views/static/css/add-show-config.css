@@ -214,6 +214,54 @@
     border-top: 1px solid var(--border-color);
 }
 
+.scan-existing-option {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    margin-top: 1rem;
+    padding: 0.75rem 0.9rem;
+    background: var(--tertiary-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+}
+
+.scan-existing-option:hover {
+    border-color: var(--text-muted);
+}
+
+.scan-existing-option:has(input:checked) {
+    border-color: var(--accent-purple);
+    background: rgba(139, 92, 246, 0.1);
+}
+
+.scan-existing-option input[type="checkbox"] {
+    margin-top: 0.2rem;
+    accent-color: var(--accent-purple);
+    width: 16px;
+    height: 16px;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.scan-existing-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.scan-existing-box .t {
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.scan-existing-box .d {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+
 .action-footer {
     display: flex;
     justify-content: flex-end;

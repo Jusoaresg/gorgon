@@ -10,6 +10,7 @@ import (
 	"github.com/jusoaresg/gorgon/external/qbittorrent/schema"
 	"github.com/jusoaresg/gorgon/internal/downloads/service"
 	episodeModel "github.com/jusoaresg/gorgon/internal/episode/model"
+	epContentModel "github.com/jusoaresg/gorgon/internal/episode_content/model"
 	episodeTorrentModel "github.com/jusoaresg/gorgon/internal/episode_torrent/model"
 	filterProfileModel "github.com/jusoaresg/gorgon/internal/filter_profile/model"
 	filterSettingsModel "github.com/jusoaresg/gorgon/internal/filter_settings/model"
@@ -820,5 +821,123 @@ func TestRenderShowSeasonContainer_DownloadedKeepsInteractiveSearch(t *testing.T
 	}
 	if strings.Contains(out, `class="btn-icon-sm js-search-actions btn-interactive"`) {
 		t.Errorf("interactive search button must not have js-search-actions class")
+	}
+}
+
+func TestRenderDownloadsOrphanImportButtonVisibility(t *testing.T) {
+	tmpl := NewTemplate()
+
+	orphans := []schema.CheckTorrentResponse{
+		{
+			Name:     "Completed.Show.S01E01.1080p",
+			Hash:     "completedhash",
+			State:    "stalledUP",
+			Category: "gorgon",
+			Progress: 1.0,
+		},
+		{
+			Name:     "Downloading.Show.S01E02.1080p",
+			Hash:     "dlhash",
+			State:    "downloading",
+			Category: "gorgon",
+			Progress: 0.4,
+		},
+	}
+
+	var buf bytes.Buffer
+	if err := tmpl.templates.ExecuteTemplate(&buf, "download-items", PageData{Data: renderData{OrphanedTorrents: orphans}}); err != nil {
+		t.Fatalf("failed to render download-items: %v", err)
+	}
+	out := buf.String()
+
+	if !strings.Contains(out, `hx-get="/front/downloads/orphans/completedhash/modal/import"`) {
+		t.Errorf("expected Import / Link button for completed orphan, got:\n%s", out)
+	}
+	if strings.Contains(out, `hx-get="/front/downloads/orphans/dlhash/modal/import"`) {
+		t.Errorf("did not expect Import / Link button for still-downloading orphan, got:\n%s", out)
+	}
+}
+
+func TestRenderOrphanImportModal(t *testing.T) {
+	tmpl := NewTemplate()
+
+	data := struct {
+		Hash               string
+		TorrentName        string
+		Files              []epContentModel.EpisodeContent
+		Shows              []showModel.Show
+		SuggestedShowID    int64
+		Episodes           []episodeModel.Episode
+		SuggestedEpisodeID int64
+		ErrorMessage       string
+	}{
+		Hash:        "abc123def456",
+		TorrentName: "Fallout.S01E01.1080p.WEB-DL",
+		Files: []epContentModel.EpisodeContent{
+			{Name: "Fallout.S01E01.1080p.mkv", Size: 1073741824},
+		},
+		Shows: []showModel.Show{
+			{ID: 1, Name: "Breaking Bad"},
+			{ID: 2, Name: "Fallout"},
+		},
+		SuggestedShowID: 2,
+		Episodes: []episodeModel.Episode{
+			{ID: 10, Season: 1, Number: 1, Name: "The End", Tracking: episodeModel.TrackingWanted},
+			{ID: 11, Season: 1, Number: 2, Name: "The Target", Tracking: episodeModel.TrackingWanted},
+		},
+		SuggestedEpisodeID: 10,
+	}
+
+	var buf bytes.Buffer
+	if err := tmpl.templates.ExecuteTemplate(&buf, "orphan-import-modal", data); err != nil {
+		t.Fatalf("failed to render orphan-import-modal: %v", err)
+	}
+	out := buf.String()
+
+	for _, want := range []string{
+		"Manual Import",
+		"Fallout.S01E01.1080p.WEB-DL",
+		"Fallout.S01E01.1080p.mkv",
+		"1.0 GB",
+		`hx-post="/front/downloads/orphans/import"`,
+		`hx-get="/front/downloads/orphans/episodes"`,
+		`<option value="2" selected>Fallout</option>`,
+		`<option value="10" selected>S01E01 — The End</option>`,
+		"Import &amp; Link",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("rendered orphan-import-modal missing %q\n---\n%s", want, out)
+		}
+	}
+}
+
+func TestRenderShowPageScanLibraryButton(t *testing.T) {
+	tmpl := NewTemplate()
+
+	data := struct {
+		Show        showModel.Show
+		Seasons     []seasonModel.Season
+		Episodes    []episodeModel.Episode
+		ShowAliases []showAliasModel.ShowAlias
+		Torrents    map[int64]episodeTorrentModel.EpisodeTorrent
+		Settings    showSettingsModel.ShowSettings
+	}{
+		Show:     showModel.Show{ID: 7, Name: "Severance", Status: "Running"},
+		Settings: showSettingsModel.ShowSettings{ShowType: showSettingsModel.ShowTypeStandard},
+	}
+
+	var buf bytes.Buffer
+	if err := tmpl.templates.ExecuteTemplate(&buf, "show", PageData{Data: data}); err != nil {
+		t.Fatalf("failed to render show: %v", err)
+	}
+	out := buf.String()
+
+	for _, want := range []string{
+		`hx-post="/front/shows/7/scan"`,
+		"Scan Library",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("rendered show page missing %q", want)
+		}
 	}
 }
