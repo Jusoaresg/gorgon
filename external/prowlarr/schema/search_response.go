@@ -1,7 +1,11 @@
 package schema
 
 import (
+	"encoding/base32"
+	"encoding/hex"
 	"fmt"
+	"net/url"
+	"strings"
 	"time"
 )
 
@@ -18,11 +22,66 @@ type SearchResponse struct {
 	InfoUrl     string  `json:"infoUrl"`
 	InfoHash    string  `json:"infoHash"`
 	PublishDate string  `json:"publishDate"`
+	DownloadUrl string  `json:"downloadUrl"`
 	MagnetUrl   string  `json:"magnetUrl"`
 	Seeders     int     `json:"seeders"`
 	Leechers    int     `json:"leechers"`
 	Protocol    string  `json:"protocol"`
 	Grabs       int     `json:"grabs"`
+}
+
+// TorrentURL returns the best available URL for adding the release to a torrent client,
+// preferring DownloadUrl, then MagnetUrl, and falling back to Guid.
+func (s *SearchResponse) TorrentURL() string {
+	for _, candidate := range []string{s.DownloadUrl, s.MagnetUrl, s.Guid} {
+		if trimmed := strings.TrimSpace(candidate); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
+// ResolvedInfoHash returns the normalized lowercase torrent info hash, falling back
+// to extracting the btih hash from MagnetUrl (or a magnet Guid) when InfoHash is empty.
+func (s *SearchResponse) ResolvedInfoHash() string {
+	if h := strings.ToLower(strings.TrimSpace(s.InfoHash)); h != "" {
+		return h
+	}
+	for _, candidate := range []string{s.MagnetUrl, s.Guid} {
+		if h := extractInfoHashFromMagnet(candidate); h != "" {
+			return h
+		}
+	}
+	return ""
+}
+
+func extractInfoHashFromMagnet(rawURL string) string {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return ""
+	}
+	parsed, err := url.Parse(rawURL)
+	if err != nil || !strings.EqualFold(parsed.Scheme, "magnet") {
+		return ""
+	}
+	const btihPrefix = "urn:btih:"
+	for _, xt := range parsed.Query()["xt"] {
+		if len(xt) <= len(btihPrefix) || !strings.EqualFold(xt[:len(btihPrefix)], btihPrefix) {
+			continue
+		}
+		raw := strings.TrimSpace(xt[len(btihPrefix):])
+		if len(raw) == 40 {
+			if _, err := hex.DecodeString(raw); err == nil {
+				return strings.ToLower(raw)
+			}
+		}
+		if len(raw) == 32 {
+			if decoded, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.ToUpper(raw)); err == nil && len(decoded) == 20 {
+				return hex.EncodeToString(decoded)
+			}
+		}
+	}
+	return ""
 }
 
 func (s *SearchResponse) FormatSize() string {

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"log/slog"
 	"strings"
 
@@ -11,6 +12,19 @@ import (
 	"github.com/jusoaresg/gorgon/internal/episode/model"
 	episodeTorrentRepository "github.com/jusoaresg/gorgon/internal/episode_torrent/repository"
 )
+
+func prepareSearchResponseForDownload(response *schema.SearchResponse) (string, error) {
+	torrentURL := response.TorrentURL()
+	if torrentURL == "" {
+		return "", errors.New("search response has no torrent download URL")
+	}
+	infoHash := response.ResolvedInfoHash()
+	if infoHash == "" {
+		return "", errors.New("search response has no torrent info hash")
+	}
+	response.InfoHash = infoHash
+	return torrentURL, nil
+}
 
 type EpisodeDownloaderInterface interface {
 	DownloadEpisode(ep model.Episode, response schema.SearchResponse, score ...int) error
@@ -40,12 +54,17 @@ func (d *EpisodeDownloader) getDB() *sqlx.DB {
 func (d *EpisodeDownloader) DownloadEpisode(ep model.Episode, response schema.SearchResponse, score ...int) error {
 	logger := config.GetLogger()
 
+	torrentURL, err := prepareSearchResponseForDownload(&response)
+	if err != nil {
+		return err
+	}
+
 	torrentService, err := qbittorrentService.NewQBittorrentService(logger)
 	if err != nil {
 		return err
 	}
 
-	if err := torrentService.AddTorrent(response.Guid); err != nil {
+	if err := torrentService.AddTorrent(torrentURL); err != nil {
 		logger.Error("failed to add torrent", slog.String("error", err.Error()))
 		return err
 	}
@@ -65,12 +84,17 @@ func (d *EpisodeDownloader) DownloadEpisode(ep model.Episode, response schema.Se
 func (d *EpisodeDownloader) DownloadEpisodeTorrent(ep model.Episode, response schema.SearchResponse, score ...int) error {
 	logger := config.GetLogger()
 
+	torrentURL, err := prepareSearchResponseForDownload(&response)
+	if err != nil {
+		return err
+	}
+
 	torrentService, err := qbittorrentService.NewQBittorrentService(logger)
 	if err != nil {
 		return err
 	}
 
-	if err := torrentService.AddTorrent(response.Guid); err != nil {
+	if err := torrentService.AddTorrent(torrentURL); err != nil {
 		logger.Error("failed to add manual torrent", slog.String("error", err.Error()))
 		return err
 	}
@@ -95,6 +119,11 @@ func (d *EpisodeDownloader) DownloadEpisodeTorrent(ep model.Episode, response sc
 func (d *EpisodeDownloader) UpgradeEpisode(ep model.Episode, response schema.SearchResponse, newScore int, upgrade ...UpgradeInfo) error {
 	logger := config.GetLogger()
 
+	torrentURL, err := prepareSearchResponseForDownload(&response)
+	if err != nil {
+		return err
+	}
+
 	torrentService, err := qbittorrentService.NewQBittorrentService(logger)
 	if err != nil {
 		return err
@@ -113,7 +142,7 @@ func (d *EpisodeDownloader) UpgradeEpisode(ep model.Episode, response schema.Sea
 	}
 
 	// Add the candidate upgrade torrent into the client without deleting existing downloaded files
-	if err := torrentService.AddTorrent(response.Guid); err != nil {
+	if err := torrentService.AddTorrent(torrentURL); err != nil {
 		logger.Error("failed to add upgrade torrent to client", slog.String("error", err.Error()))
 		return err
 	}

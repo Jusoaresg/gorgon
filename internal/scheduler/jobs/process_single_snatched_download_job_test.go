@@ -188,3 +188,34 @@ func TestEvaluateStalledTorrent_ClientFailureDoesNotBlacklistRelease(t *testing.
 		}
 	}
 }
+
+func TestIsWithinAddGracePeriod(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+
+	assert.True(t, isWithinAddGracePeriod(now.Add(-30*time.Second).Unix(), now))
+	assert.True(t, isWithinAddGracePeriod(now.Add(-119*time.Second).Unix(), now))
+	assert.False(t, isWithinAddGracePeriod(now.Add(-2*time.Minute).Unix(), now))
+	assert.False(t, isWithinAddGracePeriod(now.Add(-5*time.Minute).Unix(), now))
+	assert.False(t, isWithinAddGracePeriod(0, now))
+}
+
+func TestIsTorrentReadyForImport(t *testing.T) {
+	for _, state := range []string{"moving", "checkingUP", "checkingDL", "checkingResumeData", "error", "missingFiles"} {
+		assert.False(t, isTorrentReadyForImport(schema.CheckTorrentResponse{
+			Progress: 1.0,
+			State:    state,
+		}), "state %q must not be imported yet", state)
+	}
+
+	assert.False(t, isTorrentReadyForImport(schema.CheckTorrentResponse{
+		Progress: 0.99,
+		State:    "uploading",
+	}), "incomplete progress must not be imported")
+
+	for _, state := range []string{"uploading", "stalledUP", "pausedUP", "stoppedUP", "forcedUP"} {
+		assert.True(t, isTorrentReadyForImport(schema.CheckTorrentResponse{
+			Progress: 1.0,
+			State:    state,
+		}), "completed state %q with progress 1.0 should be ready for import", state)
+	}
+}

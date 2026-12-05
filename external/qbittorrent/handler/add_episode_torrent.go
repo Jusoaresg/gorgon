@@ -69,6 +69,7 @@ func addEpisodeTorrentHandler(c echo.Context, db *sqlx.DB) error {
 	if err := torrentService.AddTorrent(request.MagneticUrl); err != nil {
 		logger.Error("Error while adding new torrent", slog.String("error", err.Error()))
 		schemas.SendError(c, 500, fmt.Sprintf("Error while adding torrent: %s", err.Error()))
+		return nil
 	}
 
 	ep.Tracking = model.TrackingSnatched

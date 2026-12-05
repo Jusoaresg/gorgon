@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -617,4 +618,201 @@ func TestGetContent_Success(t *testing.T) {
 	require.Len(t, content, 1)
 	assert.Equal(t, "S01E01.mkv", content[0].Name)
 	assert.Equal(t, float64(1000), content[0].Size)
+}
+
+func TestAddTorrent_PlainTextOkAndEmpty(t *testing.T) {
+	for _, body := range []string{"Ok.", "Ok.\n", ""} {
+		t.Run(fmt.Sprintf("body=%q", body), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/v2/auth/login":
+					http.SetCookie(w, &http.Cookie{Name: "SID", Value: "test-sid", Path: "/"})
+					w.WriteHeader(http.StatusOK)
+				case "/api/v2/torrents/add":
+					w.Header().Set("Content-Type", "text/plain")
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte(body))
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer server.Close()
+
+			svc := newTestService(server.URL, newTestLogger())
+			err := svc.AddTorrent("magnet:?xt=urn:btih:test123")
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestAddTorrent_PlainTextFails(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/auth/login":
+			http.SetCookie(w, &http.Cookie{Name: "SID", Value: "test-sid", Path: "/"})
+			w.WriteHeader(http.StatusOK)
+		case "/api/v2/torrents/add":
+			w.Header().Set("Content-Type", "text/plain")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("Fails."))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	svc := newTestService(server.URL, newTestLogger())
+	err := svc.AddTorrent("magnet:?xt=urn:btih:bad")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "Fails.")
+}
+
+func TestCheckTorrentsWithHash_NormalizesHashAndEmptyGuard(t *testing.T) {
+	var receivedHash string
+	var infoCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/auth/login":
+			http.SetCookie(w, &http.Cookie{Name: "SID", Value: "test-sid", Path: "/"})
+			w.WriteHeader(http.StatusOK)
+		case "/api/v2/torrents/info":
+			infoCalls.Add(1)
+			receivedHash = r.URL.Query().Get("hashes")
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode([]schema.CheckTorrentResponse{{Name: "ep1", Hash: receivedHash}})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	svc := newTestService(server.URL, newTestLogger())
+
+	// Empty / whitespace hash must not query the server.
+	var emptyResult []schema.CheckTorrentResponse
+	require.NoError(t, svc.CheckTorrentsWithHash("all", "   ", &emptyResult))
+	assert.Empty(t, emptyResult)
+	assert.Zero(t, infoCalls.Load())
+
+	// Mixed-case / padded hash must be lowercased and trimmed.
+	var result []schema.CheckTorrentResponse
+	require.NoError(t, svc.CheckTorrentsWithHash("all", "  ABC123DEF  ", &result))
+	assert.Equal(t, "abc123def", receivedHash)
+	require.Len(t, result, 1)
+}
+
+func TestPauseResumeAndGetContent_NormalizesHash(t *testing.T) {
+	var pauseHash, resumeHash, contentHash string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/auth/login":
+			http.SetCookie(w, &http.Cookie{Name: "SID", Value: "test-sid", Path: "/"})
+			w.WriteHeader(http.StatusOK)
+		case "/api/v2/torrents/pause":
+			_ = r.ParseForm()
+			pauseHash = r.FormValue("hashes")
+			w.WriteHeader(http.StatusOK)
+		case "/api/v2/torrents/resume":
+			_ = r.ParseForm()
+			resumeHash = r.FormValue("hashes")
+			w.WriteHeader(http.StatusOK)
+		case "/api/v2/torrents/files":
+			contentHash = r.URL.Query().Get("hash")
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode([]map[string]any{{"name": "ep.mkv", "size": 100}})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	svc := newTestService(server.URL, newTestLogger())
+
+	require.Error(t, svc.PauseTorrent("   "))
+	require.Error(t, svc.ResumeTorrent(""))
+	_, err := svc.GetContent(" ")
+	require.Error(t, err)
+
+	require.NoError(t, svc.PauseTorrent("  ABC123 "))
+	assert.Equal(t, "abc123", pauseHash)
+
+	require.NoError(t, svc.ResumeTorrent(" DEF456\t"))
+	assert.Equal(t, "def456", resumeHash)
+
+	files, err := svc.GetContent("  AaBbCc ")
+	require.NoError(t, err)
+	assert.Equal(t, "aabbcc", contentHash)
+	require.Len(t, files, 1)
+}
+
+func TestConcurrentSessionExpiry_ReauthenticatesOnce(t *testing.T) {
+	var logins atomic.Int32
+	var expiredHits atomic.Int32
+	bothHitExpired := make(chan struct{})
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/auth/login":
+			n := logins.Add(1)
+			http.SetCookie(w, &http.Cookie{Name: "SID", Value: fmt.Sprintf("sid-%d", n), Path: "/"})
+			w.WriteHeader(http.StatusOK)
+		case "/api/v2/app/version":
+			if strings.Contains(r.Header.Get("Cookie"), "SID=sid-1") {
+				if expiredHits.Add(1) == 2 {
+					close(bothHitExpired)
+				}
+				<-bothHitExpired
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte("Forbidden"))
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("v4.6.0"))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	svc := newTestService(server.URL, newTestLogger())
+	require.NoError(t, svc.EnsureAuthenticated())
+	require.Equal(t, int32(1), logins.Load())
+
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			errs[idx] = svc.CheckConnection()
+		}(i)
+	}
+	wg.Wait()
+
+	require.NoError(t, errs[0])
+	require.NoError(t, errs[1])
+	assert.Equal(t, int32(2), logins.Load(), "concurrent 403s on the same SID must trigger only one re-login")
+}
+
+func TestConcurrentLogin_ThreadSafe(t *testing.T) {
+	var counter atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := counter.Add(1)
+		http.SetCookie(w, &http.Cookie{Name: "SID", Value: fmt.Sprintf("sid-%d", n), Path: "/"})
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	svc := newTestService(server.URL, newTestLogger())
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = svc.Login(&schema.QBittorrentLoginRequest{Username: "admin", Password: "adminadmin"})
+			_ = svc.cookieHeader()
+		}()
+	}
+	wg.Wait()
+	assert.True(t, svc.IsAuthenticated())
 }
