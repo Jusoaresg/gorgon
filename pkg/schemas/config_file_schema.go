@@ -20,6 +20,10 @@ type ConfigFile struct {
 	AutoCleanOrphanedTorrents bool `json:"auto_clean_orphaned_torrents"`
 	OrphanCleanupAgeHours     int  `json:"orphan_cleanup_age_hours"`
 
+	AutoRemoveSeededTorrents bool    `json:"auto_remove_seeded_torrents"`
+	SeedRatioLimit           float64 `json:"seed_ratio_limit"`
+	SeedTimeMinutes          int     `json:"seed_time_minutes"`
+
 	DefaultShowInfoFolder string `json:"defaultShowInfoFolder"`
 	ShowsFolder           string `json:"showsFolder"`
 	LinkMode              string `json:"linkMode"`
@@ -69,6 +73,22 @@ func (n *FlexInt) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+type FlexFloat64 float64
+
+func (f *FlexFloat64) UnmarshalJSON(data []byte) error {
+	s := strings.TrimSpace(strings.Trim(string(data), "\""))
+	if s == "" || strings.EqualFold(s, "null") {
+		*f = 0
+		return nil
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return err
+	}
+	*f = FlexFloat64(v)
+	return nil
+}
+
 // NOTE: For patch route
 type UpdateConfigInput struct {
 	ProwlarrApiKey *string `json:"prowlarrApiKey"`
@@ -83,6 +103,10 @@ type UpdateConfigInput struct {
 
 	AutoCleanOrphanedTorrents *FlexBool `json:"auto_clean_orphaned_torrents"`
 	OrphanCleanupAgeHours     *FlexInt  `json:"orphan_cleanup_age_hours"`
+
+	AutoRemoveSeededTorrents *FlexBool    `json:"auto_remove_seeded_torrents"`
+	SeedRatioLimit           *FlexFloat64 `json:"seed_ratio_limit"`
+	SeedTimeMinutes          *FlexInt     `json:"seed_time_minutes"`
 
 	DefaultShowInfoFolder *string `json:"defaultShowInfoFolder"`
 	ShowsFolder           *string `json:"showsFolder"`
@@ -122,6 +146,12 @@ func setFlexInt(dst *int, src *FlexInt) {
 	}
 }
 
+func setFlexFloat64(dst *float64, src *FlexFloat64) {
+	if src != nil {
+		*dst = float64(*src)
+	}
+}
+
 func (c *ConfigFile) Apply(input *UpdateConfigInput) {
 	setString(&c.ProwlarrApiKey, input.ProwlarrApiKey)
 	setString(&c.ProwlarrHost, input.ProwlarrHost)
@@ -137,6 +167,16 @@ func (c *ConfigFile) Apply(input *UpdateConfigInput) {
 	setFlexInt(&c.OrphanCleanupAgeHours, input.OrphanCleanupAgeHours)
 	if c.AutoCleanOrphanedTorrents && c.OrphanCleanupAgeHours < 1 {
 		c.OrphanCleanupAgeHours = 1
+	}
+
+	setFlexBool(&c.AutoRemoveSeededTorrents, input.AutoRemoveSeededTorrents)
+	setFlexFloat64(&c.SeedRatioLimit, input.SeedRatioLimit)
+	if c.SeedRatioLimit < 0 {
+		c.SeedRatioLimit = 0
+	}
+	setFlexInt(&c.SeedTimeMinutes, input.SeedTimeMinutes)
+	if c.SeedTimeMinutes < 0 {
+		c.SeedTimeMinutes = 0
 	}
 
 	setString(&c.DefaultShowInfoFolder, input.DefaultShowInfoFolder)
