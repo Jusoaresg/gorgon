@@ -12,8 +12,11 @@ import (
 type BlacklistRepositoryInterface interface {
 	Create(entry model.ReleaseBlacklist) (int64, error)
 	ListActiveByShowID(showID int64, now int64) ([]model.ReleaseBlacklist, error)
+	ListAll(filter model.BlacklistFilter, now int64) ([]model.BlacklistEntryView, error)
 	DeleteByID(id int64) error
 	DeleteByHashOrTitle(showID int64, infoHash, releaseTitle string) error
+	DeleteExpired(now int64) (int64, error)
+	DeleteByShowID(showID int64) (int64, error)
 }
 
 type BlacklistRepository struct {
@@ -109,6 +112,83 @@ func (r *BlacklistRepository) DeleteByHashOrTitle(showID int64, infoHash, releas
 	}
 
 	return nil
+}
+
+func (r *BlacklistRepository) ListAll(filter model.BlacklistFilter, now int64) ([]model.BlacklistEntryView, error) {
+	if now == 0 {
+		now = time.Now().Unix()
+	}
+
+	var conditions []string
+	var args []any
+
+	if filter.ShowID > 0 {
+		conditions = append(conditions, "rb.show_id = ?")
+		args = append(args, filter.ShowID)
+	}
+
+	if !filter.IncludeExpired {
+		conditions = append(conditions, "(rb.expires_at IS NULL OR rb.expires_at = 0 OR rb.expires_at > ?)")
+		args = append(args, now)
+	}
+
+	if search := strings.TrimSpace(filter.Search); search != "" {
+		like := "%" + search + "%"
+		conditions = append(conditions, "(rb.release_title LIKE ? COLLATE NOCASE OR rb.info_hash LIKE ? COLLATE NOCASE OR rb.indexer LIKE ? COLLATE NOCASE OR rb.reason LIKE ? COLLATE NOCASE OR s.name LIKE ? COLLATE NOCASE)")
+		args = append(args, like, like, like, like, like)
+	}
+
+	query := `
+	SELECT
+		rb.id,
+		rb.show_id,
+		s.name AS show_name,
+		rb.episode_id,
+		e.season AS episode_season,
+		e.number AS episode_number,
+		e.name AS episode_name,
+		rb.info_hash,
+		rb.release_title,
+		rb.indexer,
+		rb.reason,
+		rb.created_at,
+		rb.expires_at
+	FROM release_blacklist rb
+	JOIN shows s ON rb.show_id = s.id
+	LEFT JOIN episodes e ON rb.episode_id = e.id
+	`
+	if len(conditions) > 0 {
+		query += " WHERE " + strings.Join(conditions, " AND ")
+	}
+	query += " ORDER BY rb.created_at DESC, rb.id DESC"
+
+	entries := []model.BlacklistEntryView{}
+	if err := r.db.Select(&entries, query, args...); err != nil {
+		return nil, err
+	}
+	return entries, nil
+}
+
+func (r *BlacklistRepository) DeleteExpired(now int64) (int64, error) {
+	if now == 0 {
+		now = time.Now().Unix()
+	}
+	res, err := r.db.Exec(
+		"DELETE FROM release_blacklist WHERE expires_at IS NOT NULL AND expires_at > 0 AND expires_at <= ?",
+		now,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+func (r *BlacklistRepository) DeleteByShowID(showID int64) (int64, error) {
+	res, err := r.db.Exec("DELETE FROM release_blacklist WHERE show_id = ?", showID)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 var _ BlacklistRepositoryInterface = (*BlacklistRepository)(nil)

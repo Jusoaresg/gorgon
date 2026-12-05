@@ -1,0 +1,59 @@
+{{ define "show-blacklist-section" }}
+{{ $showID := .Data.ShowID }}
+{{ $entries := .Data.Entries }}
+<div id="show-blacklist-section" class="show-blacklist-section">
+    {{ if $entries }}
+    <div class="show-blacklist-card">
+        <div class="show-blacklist-header">
+            <div class="show-blacklist-title-group">
+                <h3>Blacklisted Releases</h3>
+                <span class="show-blacklist-count">{{ len $entries }}</span>
+            </div>
+            <button
+                type="button"
+                class="btn-show-blacklist-clear"
+                hx-delete="/front/blacklist/show/{{ $showID }}"
+                hx-target="#show-blacklist-section"
+                hx-swap="outerHTML"
+                hx-confirm="Clear all blacklisted releases for this show?"
+            >
+                Clear All
+            </button>
+        </div>
+        <div class="show-blacklist-list">
+            {{ range $entries }}
+            <div class="show-blacklist-item">
+                <div class="show-blacklist-item-main">
+                    <div class="show-blacklist-item-top">
+                        {{ if and .EpisodeSeason .EpisodeNumber }}
+                        <span class="blacklist-ep-badge">S{{ printf "%02d" (derefInt .EpisodeSeason) }}E{{ printf "%02d" (derefInt .EpisodeNumber) }}</span>
+                        {{ else }}
+                        <span class="blacklist-ep-badge blacklist-ep-all">Show-wide</span>
+                        {{ end }}
+                        <span class="show-blacklist-release" title="{{ .ReleaseTitle }}">{{ if .ReleaseTitle }}{{ .ReleaseTitle }}{{ else }}—{{ end }}</span>
+                    </div>
+                    <div class="show-blacklist-item-meta">
+                        {{ if .Indexer }}<span>Indexer: <strong>{{ .Indexer }}</strong></span>{{ end }}
+                        {{ if .InfoHash }}<span>Hash: <code class="blacklist-hash" title="{{ .InfoHash }}">{{ shortHash .InfoHash }}</code></span>{{ end }}
+                        <span class="blacklist-reason-badge">{{ if .Reason }}{{ .Reason }}{{ else }}blocked{{ end }}</span>
+                        <span>{{ formatDateTime .CreatedAt }}</span>
+                        <span class="blacklist-ttl">{{ formatTTL .ExpiresAt }}</span>
+                    </div>
+                </div>
+                <button
+                    type="button"
+                    class="btn-blacklist-remove"
+                    title="Remove from blacklist"
+                    hx-delete="/front/blacklist/{{ .ID }}?scope=show&show_id={{ $showID }}"
+                    hx-target="#show-blacklist-section"
+                    hx-swap="outerHTML"
+                >
+                    Remove
+                </button>
+            </div>
+            {{ end }}
+        </div>
+    </div>
+    {{ end }}
+</div>
+{{ end }}

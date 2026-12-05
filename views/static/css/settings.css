@@ -766,3 +766,168 @@
     font-size: 0.85rem;
 }
 
+
+/* Blacklist Management */
+.blacklist-filters {
+    margin-bottom: 1.25rem;
+}
+
+.blacklist-filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    align-items: flex-end;
+}
+
+.blacklist-filter-search {
+    flex: 2 1 220px;
+    margin-bottom: 0;
+}
+
+.blacklist-filter-show {
+    flex: 1 1 160px;
+    margin-bottom: 0;
+}
+
+.blacklist-filter-toggle {
+    margin-bottom: 0;
+    padding-bottom: 0.5rem;
+}
+
+.blacklist-filter-actions {
+    margin-left: auto;
+}
+
+.blacklist-table-scroll {
+    overflow-x: auto;
+    border: 1px solid var(--border-color);
+    border-radius: 10px;
+    background: rgba(0, 0, 0, 0.18);
+}
+
+.blacklist-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+}
+
+.blacklist-table th,
+.blacklist-table td {
+    padding: 0.75rem 0.85rem;
+    text-align: left;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    vertical-align: middle;
+}
+
+.blacklist-table th {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    background: rgba(255, 255, 255, 0.02);
+}
+
+.blacklist-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.blacklist-row-expired {
+    opacity: 0.6;
+}
+
+.blacklist-show-link {
+    color: var(--text-primary);
+    font-weight: 600;
+    text-decoration: none;
+    display: block;
+    margin-bottom: 0.2rem;
+}
+
+.blacklist-show-link:hover {
+    color: var(--accent-purple-light);
+}
+
+.blacklist-ep-badge {
+    display: inline-block;
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 0.12rem 0.45rem;
+    border-radius: 4px;
+    background: rgba(139, 92, 246, 0.16);
+    color: #c4b5fd;
+}
+
+.blacklist-ep-badge.blacklist-ep-all {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-secondary);
+}
+
+.blacklist-release-title {
+    display: block;
+    max-width: 280px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-primary);
+}
+
+.blacklist-hash {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.75rem;
+    padding: 0.15rem 0.4rem;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-secondary);
+}
+
+.blacklist-reason-badge {
+    display: inline-block;
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.18rem 0.5rem;
+    border-radius: 999px;
+    background: rgba(239, 68, 68, 0.14);
+    color: #fca5a5;
+    border: 1px solid rgba(239, 68, 68, 0.25);
+    white-space: nowrap;
+}
+
+.blacklist-date-main {
+    font-size: 0.8rem;
+    color: var(--text-primary);
+    white-space: nowrap;
+}
+
+.blacklist-ttl {
+    font-size: 0.72rem;
+    color: var(--text-muted);
+}
+
+.blacklist-ttl.ttl-expired {
+    color: #f87171;
+}
+
+.btn-blacklist-remove {
+    padding: 0.35rem 0.7rem;
+    border-radius: 6px;
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    background: rgba(239, 68, 68, 0.12);
+    color: #fca5a5;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+
+.btn-blacklist-remove:hover {
+    background: rgba(239, 68, 68, 0.25);
+    color: #fff;
+}
+
+.blacklist-empty-state {
+    padding: 2rem 1rem;
+    text-align: center;
+    color: var(--text-muted);
+    border: 1px dashed var(--border-color);
+    border-radius: 10px;
+}

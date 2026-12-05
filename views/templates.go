@@ -62,6 +62,33 @@ func NewTemplate() *Template {
 			}
 			return *i
 		},
+		"derefInt": func(i *int) int {
+			if i == nil {
+				return 0
+			}
+			return *i
+		},
+		"derefString": func(s *string) string {
+			if s == nil {
+				return ""
+			}
+			return *s
+		},
+		"formatDateTime": func(unixTime int64) string {
+			if unixTime <= 0 {
+				return "—"
+			}
+			return time.Unix(unixTime, 0).In(config.GetAppLocation()).Format("2006-01-02 15:04")
+		},
+		"formatTTL": func(expiresAt *int64) string {
+			return formatTTLAt(expiresAt, time.Now())
+		},
+		"isExpired": func(expiresAt *int64) bool {
+			if expiresAt == nil || *expiresAt <= 0 {
+				return false
+			}
+			return *expiresAt <= time.Now().Unix()
+		},
 		"countDownloaded": func(episodes []episodeModel.Episode) int {
 			count := 0
 			for _, ep := range episodes {
@@ -142,12 +169,17 @@ func NewTemplate() *Template {
 		"appTimezoneName": func() string {
 			return config.GetAppTimezoneName()
 		},
+		"isAuthEnabled": func() bool {
+			return config.GetAppConfig().AuthEnabled
+		},
 		"formatBytes": func(value any) string {
 			var size float64
 			switch v := value.(type) {
 			case int:
 				size = float64(v)
 			case int64:
+				size = float64(v)
+			case uint64:
 				size = float64(v)
 			case float64:
 				size = v
@@ -455,6 +487,37 @@ func shortHash(hash string) string {
 		return h
 	}
 	return h[:8]
+}
+
+func formatTTLAt(expiresAt *int64, now time.Time) string {
+	if expiresAt == nil || *expiresAt <= 0 {
+		return "Permanent"
+	}
+	diff := time.Unix(*expiresAt, 0).Sub(now)
+	if diff <= 0 {
+		return "Expired"
+	}
+	if diff < time.Hour {
+		mins := int(diff.Minutes())
+		if mins < 1 {
+			return "< 1m"
+		}
+		return fmt.Sprintf("in %dm", mins)
+	}
+	if diff < 24*time.Hour {
+		hours := int(diff.Hours())
+		mins := int(diff.Minutes()) % 60
+		if mins > 0 {
+			return fmt.Sprintf("in %dh %dm", hours, mins)
+		}
+		return fmt.Sprintf("in %dh", hours)
+	}
+	days := int(diff.Hours() / 24)
+	hours := int(diff.Hours()) % 24
+	if hours > 0 {
+		return fmt.Sprintf("in %dd %dh", days, hours)
+	}
+	return fmt.Sprintf("in %dd", days)
 }
 
 func historyEventLabel(eventType string) string {

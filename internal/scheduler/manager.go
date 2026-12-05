@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/jusoaresg/gorgon/config"
+	"github.com/jusoaresg/gorgon/internal/backup"
 	"github.com/jusoaresg/gorgon/internal/scheduler/cron"
 	"github.com/jusoaresg/gorgon/internal/scheduler/workers"
 
@@ -118,6 +120,14 @@ func (m *Manager) Start(ctx context.Context) {
 		defer m.wg.Done()
 		defer m.recoverPanic("orphanCleanup")
 		cron.StartOrphanCleanupCron(ctx, m.db, 6*time.Hour)
+	}()
+
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		defer m.recoverPanic("autoBackup")
+		backupSvc := backup.NewService(m.db, filepath.Join(config.ConfigFolder, "backups"), m.logger)
+		cron.StartAutoBackupCron(ctx, backupSvc)
 	}()
 
 	m.wg.Add(1)

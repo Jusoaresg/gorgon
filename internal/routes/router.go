@@ -9,10 +9,14 @@ import (
 	"github.com/jusoaresg/gorgon/config"
 	"github.com/jusoaresg/gorgon/docs"
 	"github.com/jusoaresg/gorgon/internal/app"
+	backupRouter "github.com/jusoaresg/gorgon/internal/backup/web"
+	blacklistRouter "github.com/jusoaresg/gorgon/internal/blacklist/web"
 	downloadsRouter "github.com/jusoaresg/gorgon/internal/downloads/web"
 	episodeRouter "github.com/jusoaresg/gorgon/internal/episode/web"
+	healthRouter "github.com/jusoaresg/gorgon/internal/health/web"
 	historyRouter "github.com/jusoaresg/gorgon/internal/history/web"
 	showRouter "github.com/jusoaresg/gorgon/internal/show/web"
+	gorgonMiddleware "github.com/jusoaresg/gorgon/pkg/middleware"
 	"github.com/jusoaresg/gorgon/views"
 	"github.com/labstack/echo/v4"
 )
@@ -30,6 +34,8 @@ func InitializeRoutes(e *echo.Echo, deps *app.Dependencies) {
 	}
 	e.StaticFS("/static", staticFS)
 
+	e.Use(gorgonMiddleware.AuthMiddleware(config.GetAppConfig))
+
 	docs.SwaggerInfo.BasePath = basePath
 	logger.Info("Initializing routes", slog.String("basePath", basePath))
 
@@ -42,6 +48,21 @@ func InitializeRoutes(e *echo.Echo, deps *app.Dependencies) {
 	downloadsRouter.RegisterDownloadsRoutes(e, deps.Downloads)
 	logger.Debug("Downloads web routes initialized successfully")
 
+	if deps.Blacklist != nil {
+		blacklistRouter.RegisterBlacklistRoutes(e, deps.Blacklist)
+		logger.Debug("Blacklist web routes initialized successfully")
+	}
+
+	if deps.Backup != nil {
+		backupRouter.RegisterBackupRoutes(e, deps.Backup)
+		logger.Debug("Backup web routes initialized successfully")
+	}
+
+	if deps.Health != nil {
+		healthRouter.RegisterHealthRoutes(e, deps.Health)
+		logger.Debug("Health web routes initialized successfully")
+	}
+
 	historyRouter.RegisterHistoryRoutes(e, deps.History)
 	logger.Debug("History web routes initialized successfully")
 
@@ -52,6 +73,9 @@ func InitializeRoutes(e *echo.Echo, deps *app.Dependencies) {
 
 	SetupDatabaseRouter(v1, deps.Show, deps.Episode, deps.Season, deps.Indexer, deps.ShowAliases, deps.FilterProfile, deps.ShowSettings, deps.FilterSettings)
 	logger.Debug("Database route initialized successfully")
+
+	SetupBlacklistRouter(v1, deps.Blacklist)
+	logger.Debug("Blacklist API route initialized successfully")
 
 	SetupProwlarrRouter(v1)
 	logger.Debug("Prowlarr route initialized successfully")
@@ -64,6 +88,15 @@ func InitializeRoutes(e *echo.Echo, deps *app.Dependencies) {
 
 	SetupAppConfigRouter(v1, deps.AppConfig)
 	logger.Debug("App Config route initialized successfully")
+
+	SetupAuthRoutes(e, v1, deps.AppConfig)
+	logger.Debug("Auth routes initialized successfully")
+
+	SetupBackupRouter(v1, deps.Backup)
+	logger.Debug("Backup API routes initialized successfully")
+
+	SetupHealthRouter(v1, deps.Health)
+	logger.Debug("Health API routes initialized successfully")
 
 	SetupTelegramRouter(v1)
 	logger.Debug("Telegram route initialized successfully")

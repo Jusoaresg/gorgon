@@ -76,6 +76,12 @@
 
             <li class="menu-label">System</li>
             <li>
+                <a href="/system" class="{{ if eq .TemplateName "system" }}active{{ end }}">
+                    <svg class="sidebar-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    <span>Health</span>
+                </a>
+            </li>
+            <li>
                 <a href="/logs" class="{{ if eq .TemplateName "logs" }}active{{ end }}">
                     <svg class="sidebar-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M4 8V6a2 2 0 012-2h12a2 2 0 012 2v2M4 12h16"></path></svg>
                     <span>Logs</span>
@@ -91,10 +97,20 @@
     </div>
 
     <div class="sidebar-footer">
-        <div class="status-indicator-row">
+        <a href="/system" id="sidebar-health-indicator" class="status-indicator-row status-indicator-link" hx-get="/front/health/indicator" hx-trigger="load, every 60s" hx-swap="outerHTML">
             <div class="system-status-dot online"></div>
             <span class="system-status-text">System Online</span>
-        </div>
+        </a>
+        {{ if isAuthEnabled }}
+        <form method="POST" action="/logout" class="sidebar-logout-form">
+            <button type="submit" class="sidebar-logout-btn" title="Sign out">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" width="15" height="15">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path>
+                </svg>
+                <span>Logout</span>
+            </button>
+        </form>
+        {{ end }}
     </div>
 </nav>
 

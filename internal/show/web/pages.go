@@ -19,11 +19,17 @@ import (
 	"time"
 
 	"github.com/jusoaresg/gorgon/config"
+	"github.com/jusoaresg/gorgon/internal/backup"
+	blacklistModel "github.com/jusoaresg/gorgon/internal/blacklist/model"
+	blacklistRepository "github.com/jusoaresg/gorgon/internal/blacklist/repository"
 	filterProfileModel "github.com/jusoaresg/gorgon/internal/filter_profile/model"
 	filterProfileRepository "github.com/jusoaresg/gorgon/internal/filter_profile/repository"
 	filterSettingsModel "github.com/jusoaresg/gorgon/internal/filter_settings/model"
 	filterSettingsRepository "github.com/jusoaresg/gorgon/internal/filter_settings/repository"
+	showModel "github.com/jusoaresg/gorgon/internal/show/model"
+	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
 	"github.com/jusoaresg/gorgon/internal/show/service"
+	"github.com/jusoaresg/gorgon/pkg/schemas"
 	"github.com/jusoaresg/gorgon/views"
 	"github.com/labstack/echo/v4"
 )
@@ -253,14 +259,20 @@ const (
 	TorrentSettings
 	TelegramSettings
 	FilterSettings
+	BlacklistSettings
+	SecuritySettings
+	BackupSettings
 )
 
 var SettingTypes = map[string]SettingType{
-	"gorgon":   GorgonSettings,
-	"prowlarr": ProwlarrSettings,
-	"torrent":  TorrentSettings,
-	"telegram": TelegramSettings,
-	"filter":   FilterSettings,
+	"gorgon":    GorgonSettings,
+	"prowlarr":  ProwlarrSettings,
+	"torrent":   TorrentSettings,
+	"telegram":  TelegramSettings,
+	"filter":    FilterSettings,
+	"blacklist": BlacklistSettings,
+	"security":  SecuritySettings,
+	"backup":    BackupSettings,
 }
 
 type SettingsData struct {
@@ -272,6 +284,22 @@ type SettingsData struct {
 type FilterSettingsData struct {
 	FilterSettings filterSettingsModel.FilterSettings
 	Profiles       []filterProfileModel.FilterProfile
+}
+
+type BlacklistSettingsData struct {
+	Entries        []blacklistModel.BlacklistEntryView
+	Shows          []showModel.Show
+	ShowID         int64
+	Search         string
+	IncludeExpired bool
+}
+
+type BackupSettingsData struct {
+	Backups   []backup.BackupInfo
+	BackupDir string
+	Config    schemas.ConfigFile
+	Message   string
+	Error     string
 }
 
 func (h *Handler) SettingsRoute(c echo.Context) error {
@@ -304,6 +332,35 @@ func (h *Handler) SettingsTypeRoute(c echo.Context) error {
 		settings = FilterSettingsData{
 			FilterSettings: filterSettings,
 			Profiles:       profiles,
+		}
+	} else if settingType == BlacklistSettings {
+		blRepo := blacklistRepository.NewBlacklistRepository(h.DB)
+		entries, err := blRepo.ListAll(blacklistModel.BlacklistFilter{}, time.Now().Unix())
+		if err != nil {
+			return err
+		}
+		sRepo := showRepository.NewShowRepository(h.DB)
+		shows, err := sRepo.List()
+		if err != nil {
+			return err
+		}
+		settings = BlacklistSettingsData{
+			Entries: entries,
+			Shows:   shows,
+		}
+	} else if settingType == BackupSettings {
+		backupDir := filepath.Join(config.ConfigFolder, "backups")
+		backupSvc := backup.NewService(h.DB, backupDir, config.GetLogger())
+		backups, _ := backupSvc.ListBackups()
+		cfg, _ := config.LoadConfig()
+		var cfgVal schemas.ConfigFile
+		if cfg != nil {
+			cfgVal = *cfg
+		}
+		settings = BackupSettingsData{
+			Backups:   backups,
+			BackupDir: backupDir,
+			Config:    cfgVal,
 		}
 	} else {
 		cfg, err := config.LoadConfig()

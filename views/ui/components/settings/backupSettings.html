@@ -1,0 +1,198 @@
+{{ define "backupSettings" }}
+<div class="settings-content">
+    <!-- Manual Backup & Download Section -->
+    <section id="backup-manual" class="settings-section">
+        <div class="section-header">
+            <div class="section-icon">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4"></path>
+                </svg>
+            </div>
+            <div>
+                <h3>SQLite Backup & Restore</h3>
+                <p>Generate consistent WAL-safe backups using <code>VACUUM INTO</code> and restore with automatic integrity checks</p>
+            </div>
+        </div>
+        <div class="section-body">
+            <div style="display: flex; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1.5rem;">
+                <a href="/api/v1/backup/download" class="btn btn-primary" download>
+                    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" width="16" height="16">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                    </svg>
+                    Download Backup
+                </a>
+                <button
+                    type="button"
+                    class="btn btn-secondary"
+                    hx-post="/front/backup/create"
+                    hx-target="#backup-list-container"
+                    hx-swap="outerHTML"
+                >
+                    Save Backup to Server
+                </button>
+            </div>
+
+            {{ render "backup-list" (dict "Data" .) }}
+
+            <div style="margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--border-color);">
+                <h4 style="margin: 0 0 0.5rem 0; font-size: 0.95rem;">Restore from File</h4>
+                <p class="text-secondary" style="font-size: 0.825rem; margin-bottom: 0.85rem;">
+                    Uploaded backups are validated with <code>PRAGMA integrity_check</code> and a pre-restore safety backup is created automatically before replacing data.
+                </p>
+                <form
+                    hx-post="/front/backup/restore-upload"
+                    hx-encoding="multipart/form-data"
+                    hx-target="#backup-list-container"
+                    hx-swap="outerHTML"
+                    hx-confirm="Restore database from uploaded file? A safety backup of the current database will be created first."
+                    style="display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;"
+                >
+                    <input type="file" name="file" accept=".db,.sqlite,.sqlite3" required style="max-width: 320px;">
+                    <button type="submit" class="btn btn-secondary">Upload & Restore</button>
+                </form>
+            </div>
+        </div>
+    </section>
+
+    <!-- Scheduled Automatic Backups Section -->
+    <section id="backup-schedule" class="settings-section">
+        <div class="section-header">
+            <div class="section-icon">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <circle cx="12" cy="12" r="10" stroke-width="2"></circle>
+                    <polyline points="12 6 12 12 16 14" stroke-width="2" stroke-linecap="round"></polyline>
+                </svg>
+            </div>
+            <div>
+                <h3>Scheduled Backups</h3>
+                <p>Automatically create periodic SQLite backups in <code>{{ .BackupDir }}</code> with retention pruning</p>
+            </div>
+        </div>
+        <div class="section-body">
+            <form
+                id="gorgon-backup-schedule-form"
+                hx-patch="/api/v1/app/config"
+                hx-ext="json-enc-custom"
+                parse-types="true"
+                empty-as-null="true"
+                hx-swap="none"
+                hx-on::after-request="showToast(event)"
+            >
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input
+                            type="checkbox"
+                            id="autoBackupEnabled"
+                            name="autoBackupEnabled"
+                            value="true"
+                            {{ if .Config.AutoBackupEnabled }}checked{{ end }}
+                        >
+                        <span>Enable Automatic Scheduled Backups</span>
+                    </label>
+                </div>
+
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem;">
+                    <div class="form-group">
+                        <label for="autoBackupIntervalHours">Backup Interval (Hours)</label>
+                        <input
+                            type="number"
+                            id="autoBackupIntervalHours"
+                            name="autoBackupIntervalHours"
+                            min="1"
+                            max="720"
+                            value="{{ .Config.AutoBackupIntervalHours }}"
+                        >
+                    </div>
+                    <div class="form-group">
+                        <label for="autoBackupRetention">Retention (Max Auto Backups to Keep)</label>
+                        <input
+                            type="number"
+                            id="autoBackupRetention"
+                            name="autoBackupRetention"
+                            min="1"
+                            max="365"
+                            value="{{ .Config.AutoBackupRetention }}"
+                        >
+                    </div>
+                </div>
+
+                <div class="form-actions">
+                    <button class="btn btn-primary" type="submit">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" width="16" height="16">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+                        </svg>
+                        Save Backup Schedule
+                    </button>
+                </div>
+            </form>
+        </div>
+    </section>
+</div>
+{{ end }}
+
+{{ define "backup-list" }}
+<div id="backup-list-container">
+    {{ if .Data.Message }}
+    <div style="margin-bottom: 1rem; padding: 0.7rem 0.9rem; border-radius: 8px; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(16, 185, 129, 0.35); color: #6ee7b7; font-size: 0.85rem;">
+        {{ .Data.Message }}
+    </div>
+    {{ end }}
+    {{ if .Data.Error }}
+    <div style="margin-bottom: 1rem; padding: 0.7rem 0.9rem; border-radius: 8px; background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.35); color: #fca5a5; font-size: 0.85rem;">
+        {{ .Data.Error }}
+    </div>
+    {{ end }}
+
+    {{ if .Data.Backups }}
+    <div class="blacklist-table-scroll">
+        <table class="blacklist-table">
+            <thead>
+                <tr>
+                    <th>Filename</th>
+                    <th>Size</th>
+                    <th>Created</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {{ range .Data.Backups }}
+                <tr>
+                    <td><code class="blacklist-hash">{{ .Filename }}</code></td>
+                    <td>{{ formatBytes .SizeBytes }}</td>
+                    <td>{{ formatDateTime .CreatedAt }}</td>
+                    <td style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
+                        <a href="/api/v1/backup/{{ .Filename }}" class="btn btn-secondary" style="padding: 0.3rem 0.65rem; font-size: 0.78rem;" download>Download</a>
+                        <button
+                            type="button"
+                            class="btn btn-secondary"
+                            style="padding: 0.3rem 0.65rem; font-size: 0.78rem;"
+                            hx-post="/front/backup/restore/{{ .Filename }}"
+                            hx-target="#backup-list-container"
+                            hx-swap="outerHTML"
+                            hx-confirm="Restore database from {{ .Filename }}? A safety backup of the current database will be created first."
+                        >
+                            Restore
+                        </button>
+                        <button
+                            type="button"
+                            class="btn-blacklist-remove"
+                            hx-delete="/front/backup/{{ .Filename }}"
+                            hx-target="#backup-list-container"
+                            hx-swap="outerHTML"
+                            hx-confirm="Delete backup {{ .Filename }}?"
+                        >
+                            Delete
+                        </button>
+                    </td>
+                </tr>
+                {{ end }}
+            </tbody>
+        </table>
+    </div>
+    {{ else }}
+    <div class="blacklist-empty-state">
+        <p>No saved backups on server yet.</p>
+    </div>
+    {{ end }}
+</div>
+{{ end }}

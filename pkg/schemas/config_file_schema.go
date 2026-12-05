@@ -36,6 +36,17 @@ type ConfigFile struct {
 	TelegramNotifyEmptySummary  bool   `json:"telegramNotifyEmptySummary"`
 
 	Timezone string `json:"timezone"`
+
+	AuthEnabled       bool   `json:"authEnabled"`
+	AuthUsername      string `json:"authUsername"`
+	AuthPasswordHash  string `json:"-"`
+	AuthApiKey        string `json:"authApiKey"`
+	AuthSessionSecret string `json:"-"`
+	AuthPublicHealth  bool   `json:"authPublicHealth"`
+
+	AutoBackupEnabled       bool `json:"autoBackupEnabled"`
+	AutoBackupIntervalHours int  `json:"autoBackupIntervalHours"`
+	AutoBackupRetention     int  `json:"autoBackupRetention"`
 }
 
 type FlexBool bool
@@ -120,6 +131,16 @@ type UpdateConfigInput struct {
 	TelegramNotifyEmptySummary  *FlexBool `json:"telegramNotifyEmptySummary"`
 
 	Timezone *string `json:"timezone"`
+
+	AuthEnabled      *FlexBool `json:"authEnabled"`
+	AuthUsername     *string   `json:"authUsername"`
+	AuthPassword     *string   `json:"authPassword"`
+	AuthApiKey       *string   `json:"authApiKey"`
+	AuthPublicHealth *FlexBool `json:"authPublicHealth"`
+
+	AutoBackupEnabled       *FlexBool `json:"autoBackupEnabled"`
+	AutoBackupIntervalHours *FlexInt  `json:"autoBackupIntervalHours"`
+	AutoBackupRetention     *FlexInt  `json:"autoBackupRetention"`
 }
 
 func setString(dst *string, src *string) {
@@ -192,4 +213,19 @@ func (c *ConfigFile) Apply(input *UpdateConfigInput) {
 	setFlexBool(&c.TelegramNotifyEmptySummary, input.TelegramNotifyEmptySummary)
 
 	setString(&c.Timezone, input.Timezone)
+
+	setFlexBool(&c.AuthEnabled, input.AuthEnabled)
+	setString(&c.AuthUsername, input.AuthUsername)
+	setString(&c.AuthApiKey, input.AuthApiKey)
+	setFlexBool(&c.AuthPublicHealth, input.AuthPublicHealth)
+
+	setFlexBool(&c.AutoBackupEnabled, input.AutoBackupEnabled)
+	setFlexInt(&c.AutoBackupIntervalHours, input.AutoBackupIntervalHours)
+	if c.AutoBackupIntervalHours < 1 {
+		c.AutoBackupIntervalHours = 24
+	}
+	setFlexInt(&c.AutoBackupRetention, input.AutoBackupRetention)
+	if c.AutoBackupRetention < 1 {
+		c.AutoBackupRetention = 7
+	}
 }

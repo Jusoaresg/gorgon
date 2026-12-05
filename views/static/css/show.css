@@ -989,3 +989,108 @@
         padding: 0.35rem;
     }
 }
+
+/* Show Page Blacklist Section */
+.show-blacklist-section {
+    margin-top: 1.75rem;
+}
+
+.show-blacklist-card {
+    background: var(--secondary-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    padding: 1.25rem;
+}
+
+.show-blacklist-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 1rem;
+}
+
+.show-blacklist-title-group {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.show-blacklist-title-group h3 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.show-blacklist-count {
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding: 0.12rem 0.5rem;
+    border-radius: 999px;
+    background: rgba(239, 68, 68, 0.15);
+    color: #fca5a5;
+}
+
+.btn-show-blacklist-clear {
+    padding: 0.4rem 0.85rem;
+    border-radius: 8px;
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    background: rgba(239, 68, 68, 0.1);
+    color: #fca5a5;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+
+.btn-show-blacklist-clear:hover {
+    background: rgba(239, 68, 68, 0.25);
+    color: #fff;
+}
+
+.show-blacklist-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+.show-blacklist-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.75rem 0.9rem;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.025);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.show-blacklist-item-main {
+    min-width: 0;
+    flex: 1;
+}
+
+.show-blacklist-item-top {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.35rem;
+}
+
+.show-blacklist-release {
+    font-size: 0.88rem;
+    font-weight: 500;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.show-blacklist-item-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+}

@@ -10,6 +10,7 @@ import (
 	qbittorrent "github.com/jusoaresg/gorgon/external/qbittorrent/service"
 	"github.com/jusoaresg/gorgon/internal/episode/model"
 	"github.com/jusoaresg/gorgon/internal/episode/repository"
+	"github.com/jusoaresg/gorgon/internal/health"
 )
 
 func VerifySnatchedDownloadsWorker(ctx context.Context, workerCount int, qbittorrentService *qbittorrent.QBittorrentService) {
@@ -38,6 +39,7 @@ func VerifySnatchedDownloadsWorker(ctx context.Context, workerCount int, qbittor
 			return
 		case <-ticker.C:
 			episodes := fetchSnatchedEpisodes()
+			health.RecordWorkerRun(health.WorkerVerifySnatched, "ok", "")
 			if len(episodes) == 0 {
 				continue
 			}
