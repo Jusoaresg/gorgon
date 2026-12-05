@@ -14,6 +14,7 @@ func GetTestDB() *sqlx.DB {
 	if err != nil {
 		panic(err)
 	}
+	db.SetMaxOpenConns(1)
 
 	if err := goose.SetDialect("sqlite3"); err != nil {
 		panic(err)
