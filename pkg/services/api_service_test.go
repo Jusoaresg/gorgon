@@ -1,6 +1,7 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -512,4 +513,72 @@ func TestCheckAllConnections(t *testing.T) {
 		assert.Equal(t, "qBittorrent", errs[0].ServiceName)
 		assert.Equal(t, assert.AnError.Error(), errs[0].Error)
 	})
+}
+
+func TestRedactURL(t *testing.T) {
+	tests := []struct {
+		name     string
+		input    string
+		expected string
+	}{
+		{
+			name:     "masks Telegram bot token in URL path",
+			input:    "https://api.telegram.org/bot123456:ABC-DEF_xyz/sendMessage?chat_id=42",
+			expected: "https://api.telegram.org/botREDACTED/sendMessage?chat_id=42",
+		},
+		{
+			name:     "masks Prowlarr apikey query parameter",
+			input:    "http://localhost:9696/api/v1/search?apikey=supersecret123&query=show",
+			expected: "http://localhost:9696/api/v1/search?apikey=REDACTED&query=show",
+		},
+		{
+			name:     "masks api_key and token query parameters case-insensitively",
+			input:    "https://example.com/api?API_KEY=key1&Token=tok2&page=1",
+			expected: "https://example.com/api?API_KEY=REDACTED&Token=REDACTED&page=1",
+		},
+		{
+			name:     "leaves non-sensitive URLs unchanged",
+			input:    "http://api.tvmaze.com/shows/123?embed=episodes",
+			expected: "http://api.tvmaze.com/shows/123?embed=episodes",
+		},
+		{
+			name:     "masks credentials embedded in Go url.Error string",
+			input:    `Get "https://api.telegram.org/bot999:SECRET/getUpdates?apikey=mykey": context deadline exceeded`,
+			expected: `Get "https://api.telegram.org/botREDACTED/getUpdates?apikey=REDACTED": context deadline exceeded`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, redactURL(tt.input))
+		})
+	}
+}
+
+func TestAPIService_RedactsCredentialsInLogsAndErrors(t *testing.T) {
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte("unauthorized"))
+	}))
+	defer server.Close()
+
+	svc := NewAPIService(server.URL, logger)
+
+	var resp map[string]any
+	err := svc.Get("/bot123456:TOPSECRET/getUpdates?apikey=prowlarr-secret-key&offset=1", &resp)
+	require.Error(t, err)
+
+	assert.NotContains(t, err.Error(), "TOPSECRET")
+	assert.NotContains(t, err.Error(), "prowlarr-secret-key")
+	assert.Contains(t, err.Error(), "/botREDACTED/")
+	assert.Contains(t, err.Error(), "apikey=REDACTED")
+
+	logs := logBuf.String()
+	assert.NotContains(t, logs, "TOPSECRET")
+	assert.NotContains(t, logs, "prowlarr-secret-key")
+	assert.Contains(t, logs, "/botREDACTED/")
+	assert.Contains(t, logs, "apikey=REDACTED")
 }

@@ -26,6 +26,7 @@ import (
 	episodeTorrentRepository "github.com/jusoaresg/gorgon/internal/episode_torrent/repository"
 	"github.com/jusoaresg/gorgon/internal/paths"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
+	"github.com/jusoaresg/gorgon/pkg/concurrency"
 	"github.com/jusoaresg/gorgon/utils"
 )
 
@@ -118,6 +119,14 @@ func EvaluateStalledTorrent(
 }
 
 func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *service.QBittorrentService) error {
+	if ep.ID > 0 {
+		unlock, acquired := concurrency.TryLockEpisode(ep.ID)
+		if !acquired {
+			return nil
+		}
+		defer unlock()
+	}
+
 	logger := config.GetLogger()
 	safeDB := config.GetSafeDB()
 
@@ -209,34 +218,35 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 				releaseTitle = activeTorrent.Name
 			}
 
-			safeDB.Write.Lock()
-			blRepo := blacklistRepository.NewBlacklistRepository(safeDB.Db)
-			epIDCopy := ep.ID
-			_, _ = blRepo.Create(blacklistModel.ReleaseBlacklist{
-				ShowID:       ep.ShowID,
-				EpisodeID:    &epIDCopy,
-				InfoHash:     episodeTorrent.Hash,
-				ReleaseTitle: releaseTitle,
-				Indexer:      episodeTorrent.Indexer,
-				Reason:       reason,
-				CreatedAt:    now.Unix(),
-				ExpiresAt:    expiresAt,
-			})
 			var restoredInfoUrl string
-			if hasDownloadedFallback {
-				if episodeTorrent.HasPrevious() {
-					_, _ = episodeTorrentRepo.RestorePrevious(ep.ID)
-					restoredInfoUrl = episodeTorrent.PreviousInfoUrl
+			_ = concurrency.WithWriteLock(safeDB.Write, func() error {
+				blRepo := blacklistRepository.NewBlacklistRepository(safeDB.Db)
+				epIDCopy := ep.ID
+				_, _ = blRepo.Create(blacklistModel.ReleaseBlacklist{
+					ShowID:       ep.ShowID,
+					EpisodeID:    &epIDCopy,
+					InfoHash:     episodeTorrent.Hash,
+					ReleaseTitle: releaseTitle,
+					Indexer:      episodeTorrent.Indexer,
+					Reason:       reason,
+					CreatedAt:    now.Unix(),
+					ExpiresAt:    expiresAt,
+				})
+				if hasDownloadedFallback {
+					if episodeTorrent.HasPrevious() {
+						_, _ = episodeTorrentRepo.RestorePrevious(ep.ID)
+						restoredInfoUrl = episodeTorrent.PreviousInfoUrl
+					} else {
+						_ = episodeTorrentRepo.DeleteByEpisodeID(ep.ID)
+					}
+					ep.Tracking = model.TrackingDownloaded
 				} else {
 					_ = episodeTorrentRepo.DeleteByEpisodeID(ep.ID)
+					ep.Tracking = model.TrackingWanted
 				}
-				ep.Tracking = model.TrackingDownloaded
-			} else {
-				_ = episodeTorrentRepo.DeleteByEpisodeID(ep.ID)
-				ep.Tracking = model.TrackingWanted
-			}
-			_ = episodeRepo.Update(*ep)
-			safeDB.Write.Unlock()
+				_ = episodeRepo.Update(*ep)
+				return nil
+			})
 
 			episode.EmitEpisodeTrackingUpdatedEvent(ep.ID, ep.Tracking, restoredInfoUrl)
 
@@ -292,9 +302,9 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 		}
 
 		if nextStalledSince != episodeTorrent.StalledSince || nextAmountLeft != episodeTorrent.LastAmountLeft {
-			safeDB.Write.Lock()
-			_ = episodeTorrentRepo.UpdateStallState(ep.ID, nextStalledSince, nextAmountLeft)
-			safeDB.Write.Unlock()
+			_ = concurrency.WithWriteLock(safeDB.Write, func() error {
+				return episodeTorrentRepo.UpdateStallState(ep.ID, nextStalledSince, nextAmountLeft)
+			})
 		}
 
 		logger.Debug(fmt.Sprintf("Episode S%02d E%02d %s still downloading (state=%s).", ep.Season, ep.Number, ep.Name, activeTorrent.State))
@@ -304,9 +314,6 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 
 	if strings.EqualFold(torrent.Hash, episodeTorrent.Hash) {
 		logger.Info(fmt.Sprintf("Episode S%02d E%02d %s found - Torrent: %s", ep.Season, ep.Number, ep.Name, torrent.Name))
-
-		safeDB.Write.Lock()
-		defer safeDB.Write.Unlock()
 
 		rawContents, err := qbittorrentService.GetContent(torrent.Hash)
 		if err != nil {
@@ -339,26 +346,6 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 			}
 		}
 
-		ep.Tracking = model.TrackingDownloaded
-
-		tx, err := safeDB.Db.Beginx()
-		if err != nil {
-			return err
-		}
-		defer tx.Rollback()
-
-		if err := episodeRepo.UpdateTx(tx, *ep); err != nil {
-			return err
-		}
-		if episodeTorrent.HasPrevious() && !hasDistinctPrevious {
-			if err := episodeTorrentRepo.ClearPreviousTx(tx, ep.ID); err != nil {
-				return err
-			}
-		}
-		if err := episodeContentRepo.DeleteByEpisodeIDTx(tx, ep.ID); err != nil {
-			return err
-		}
-
 		var createdLinks []string
 		createdLinkSet := make(map[string]bool, len(contents))
 		cleanupCreatedLinks := func() {
@@ -367,13 +354,13 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 			}
 		}
 
-		for _, content := range contents {
-			destPath, err := utils.UniqueSymlinkPathForEpisode(cfg.ShowsFolder, show.Name, *ep, content, createdLinkSet)
+		for i := range contents {
+			destPath, err := utils.UniqueSymlinkPathForEpisode(cfg.ShowsFolder, show.Name, *ep, contents[i], createdLinkSet)
 			if err != nil {
 				cleanupCreatedLinks()
 				return err
 			}
-			episodeDownloadFile, err := paths.GetEpisodeDownloadFile(content.Name)
+			episodeDownloadFile, err := paths.GetEpisodeDownloadFile(contents[i].Name)
 			if err != nil {
 				cleanupCreatedLinks()
 				return err
@@ -392,15 +379,36 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 			createdLinks = append(createdLinks, destPath)
 			createdLinkSet[destPath] = true
 
-			content.FilePath = destPath
-			content.EpisodeId = ep.ID
-			if _, err := episodeContentRepo.CreateTx(tx, content); err != nil {
-				cleanupCreatedLinks()
-				return err
-			}
+			contents[i].FilePath = destPath
+			contents[i].EpisodeId = ep.ID
 		}
 
-		if err := tx.Commit(); err != nil {
+		ep.Tracking = model.TrackingDownloaded
+		if err := concurrency.WithWriteLock(safeDB.Write, func() error {
+			tx, err := safeDB.Db.Beginx()
+			if err != nil {
+				return err
+			}
+			defer tx.Rollback()
+
+			if err := episodeRepo.UpdateTx(tx, *ep); err != nil {
+				return err
+			}
+			if episodeTorrent.HasPrevious() && !hasDistinctPrevious {
+				if err := episodeTorrentRepo.ClearPreviousTx(tx, ep.ID); err != nil {
+					return err
+				}
+			}
+			if err := episodeContentRepo.DeleteByEpisodeIDTx(tx, ep.ID); err != nil {
+				return err
+			}
+			for _, content := range contents {
+				if _, err := episodeContentRepo.CreateTx(tx, content); err != nil {
+					return err
+				}
+			}
+			return tx.Commit()
+		}); err != nil {
 			cleanupCreatedLinks()
 			return err
 		}
@@ -431,7 +439,9 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 					slog.String("previous_hash", episodeTorrent.PreviousHash),
 					slog.String("error", delErr.Error()),
 				)
-			} else if clearErr := episodeTorrentRepo.ClearPrevious(ep.ID); clearErr != nil {
+			} else if clearErr := concurrency.WithWriteLock(safeDB.Write, func() error {
+				return episodeTorrentRepo.ClearPrevious(ep.ID)
+			}); clearErr != nil {
 				logger.Error("failed to clear previous torrent snapshot after upgrade",
 					slog.Int64("episode_id", ep.ID),
 					slog.String("error", clearErr.Error()),
@@ -474,23 +484,25 @@ func restorePreviousDownloaded(
 	logger := config.GetLogger()
 	safeDB := config.GetSafeDB()
 
-	safeDB.Write.Lock()
-	defer safeDB.Write.Unlock()
-
 	var restoredInfoUrl string
-	if episodeTorrent.HasPrevious() {
-		if _, err := episodeTorrentRepo.RestorePrevious(ep.ID); err != nil {
-			logger.Error("failed to restore previous episode torrent", slog.Int64("episode_id", ep.ID), slog.String("error", err.Error()))
+	if err := concurrency.WithWriteLock(safeDB.Write, func() error {
+		if episodeTorrent.HasPrevious() {
+			if _, err := episodeTorrentRepo.RestorePrevious(ep.ID); err != nil {
+				logger.Error("failed to restore previous episode torrent", slog.Int64("episode_id", ep.ID), slog.String("error", err.Error()))
+				return err
+			}
+			restoredInfoUrl = episodeTorrent.PreviousInfoUrl
+		} else {
+			_ = episodeTorrentRepo.DeleteByEpisodeID(ep.ID)
+		}
+
+		ep.Tracking = model.TrackingDownloaded
+		if err := episodeRepo.Update(*ep); err != nil {
+			logger.Error("failed to restore episode tracking to downloaded", slog.Int64("episode_id", ep.ID), slog.String("error", err.Error()))
 			return err
 		}
-		restoredInfoUrl = episodeTorrent.PreviousInfoUrl
-	} else {
-		_ = episodeTorrentRepo.DeleteByEpisodeID(ep.ID)
-	}
-
-	ep.Tracking = model.TrackingDownloaded
-	if err := episodeRepo.Update(*ep); err != nil {
-		logger.Error("failed to restore episode tracking to downloaded", slog.Int64("episode_id", ep.ID), slog.String("error", err.Error()))
+		return nil
+	}); err != nil {
 		return err
 	}
 
@@ -502,13 +514,14 @@ func resetToSkipped(ep *model.Episode, episodeRepo *episodeRepository.EpisodeRep
 	logger := config.GetLogger()
 	safeDB := config.GetSafeDB()
 
-	safeDB.Write.Lock()
-	defer safeDB.Write.Unlock()
-
-	ep.Tracking = model.TrackingSkipped
-
-	if err := episodeRepo.Update(*ep); err != nil {
-		logger.Error("failed to reset episode tracking to skipped", slog.Int64("episode_id", ep.ID), slog.String("error", err.Error()))
+	if err := concurrency.WithWriteLock(safeDB.Write, func() error {
+		ep.Tracking = model.TrackingSkipped
+		if err := episodeRepo.Update(*ep); err != nil {
+			logger.Error("failed to reset episode tracking to skipped", slog.Int64("episode_id", ep.ID), slog.String("error", err.Error()))
+			return err
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 

@@ -66,6 +66,15 @@ func NewManager(db *sqlx.DB, opts ...ManagerOption) *Manager {
 	return m
 }
 
+func (m *Manager) recoverPanic(name string) {
+	if r := recover(); r != nil {
+		m.logger.Error("Recovered from panic in scheduler goroutine",
+			slog.String("goroutine", name),
+			slog.Any("panic", r),
+		)
+	}
+}
+
 // Start initiates all background tasks, worker pools, and periodic crons under context control.
 func (m *Manager) Start(ctx context.Context) {
 	m.logger.Info("Starting scheduler manager")
@@ -74,6 +83,7 @@ func (m *Manager) Start(ctx context.Context) {
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
+		defer m.recoverPanic("initWorkers")
 		m.initWorkers(ctx)
 	}()
 
@@ -81,6 +91,7 @@ func (m *Manager) Start(ctx context.Context) {
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
+		defer m.recoverPanic("showsUpdate")
 		updateFn := m.updateAllShowsFn
 		if updateFn == nil {
 			updateFn = func() { UpdateAllShowsWithContext(ctx, m.db) }
@@ -91,12 +102,14 @@ func (m *Manager) Start(ctx context.Context) {
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
+		defer m.recoverPanic("verifyEpisodeWasDeleted")
 		cron.StartVerifyEpisodeWasDeleted(ctx, m.verifyDeletedFn)
 	}()
 
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
+		defer m.recoverPanic("dailySummary")
 		cron.StartDailySummaryCron(ctx, m.db)
 	}()
 }
@@ -116,6 +129,7 @@ func (m *Manager) initWorkers(ctx context.Context) {
 				m.wg.Add(1)
 				go func() {
 					defer m.wg.Done()
+					defer m.recoverPanic("rssWorker")
 					workers.StartRssEpisodeFetcherWorker(ctx, 5, prowlarr)
 				}()
 				m.logger.Info("Prowlarr connected and RSS Worker initiated")
@@ -135,6 +149,7 @@ func (m *Manager) initWorkers(ctx context.Context) {
 				m.wg.Add(1)
 				go func() {
 					defer m.wg.Done()
+					defer m.recoverPanic("verifySnatchedDownloads")
 					workers.VerifySnatchedDownloadsWorker(ctx, 5, qbittorrent)
 				}()
 				m.logger.Info("QBittorrent connected and Verify Worker initiated")
@@ -152,6 +167,7 @@ func (m *Manager) initWorkers(ctx context.Context) {
 			m.wg.Add(1)
 			go func() {
 				defer m.wg.Done()
+				defer m.recoverPanic("episodeSearch")
 				workers.StartEpisodeSearchWorker(ctx, 2, prowlarr, qbittorrent)
 			}()
 			m.logger.Info("All services connected. Scheduler completely operational")

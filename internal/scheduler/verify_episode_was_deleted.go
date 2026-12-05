@@ -1,6 +1,7 @@
 package scheduler
 
 import (
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 	epContentRepository "github.com/jusoaresg/gorgon/internal/episode_content/repository"
 	episodeTorrentRepository "github.com/jusoaresg/gorgon/internal/episode_torrent/repository"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
+	"github.com/jusoaresg/gorgon/pkg/schemas"
 	"github.com/jusoaresg/gorgon/utils"
 )
 
@@ -25,18 +27,62 @@ func VerifyEpisodeWasDeletedWithDB(db *sqlx.DB) {
 	if db == nil {
 		return
 	}
-	logger := config.GetLogger().WithGroup("scheduler").With("name", "VerifyEpisodeWasDeleted")
-
 	configFile, err := config.LoadConfig()
 	if err != nil {
 		return
 	}
+	verifyEpisodeWasDeletedWithDeps(db, configFile, func(logger *slog.Logger) (qbittorrentService.TorrentDeleter, error) {
+		return qbittorrentService.NewQBittorrentService(logger)
+	})
+}
+
+func verifyFolderAccessible(path string) error {
+	if path == "" {
+		return fmt.Errorf("folder path is empty")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("path is not a directory: %s", path)
+	}
+	if _, err := os.ReadDir(path); err != nil {
+		return err
+	}
+	return nil
+}
+
+func verifyEpisodeWasDeletedWithDeps(
+	db *sqlx.DB,
+	configFile *schemas.ConfigFile,
+	newQbitClient func(*slog.Logger) (qbittorrentService.TorrentDeleter, error),
+) {
+	if db == nil || configFile == nil {
+		return
+	}
+	logger := config.GetLogger().WithGroup("scheduler").With("name", "VerifyEpisodeWasDeleted")
 
 	episodeRepo := episodeRepositoy.NewEpisodeRepository(db)
 	episodeTorrentRepo := episodeTorrentRepository.NewEpisodeTorrentRepository(db)
 	showRepo := showRepository.NewShowRepository(db)
 	episodes, err := episodeRepo.ListByTracking(model.TrackingDownloaded)
-	if err != nil {
+	if err != nil || len(episodes) == 0 {
+		return
+	}
+
+	if err := verifyFolderAccessible(configFile.ShowsFolder); err != nil {
+		logger.Warn("Shows folder is not accessible; aborting deleted-episode check",
+			slog.String("shows_folder", configFile.ShowsFolder),
+			slog.String("error", err.Error()),
+		)
+		return
+	}
+	if err := verifyFolderAccessible(configFile.QBittorrentDownloadFolder); err != nil {
+		logger.Warn("Download folder is not accessible; aborting deleted-episode check",
+			slog.String("download_folder", configFile.QBittorrentDownloadFolder),
+			slog.String("error", err.Error()),
+		)
 		return
 	}
 
@@ -50,18 +96,14 @@ func VerifyEpisodeWasDeletedWithDB(db *sqlx.DB) {
 	getQbitClient := func() (qbittorrentService.TorrentDeleter, error) {
 		if !qbitClientInit {
 			qbitClientInit = true
-			qbitClient, qbitClientErr = qbittorrentService.NewQBittorrentService(logger)
+			qbitClient, qbitClientErr = newQbitClient(logger)
 		}
 		return qbitClient, qbitClientErr
 	}
 
 	for _, episode := range episodes {
 		contents, err := episodeContentRepo.ListByEpisodeId(episode.ID)
-		if err != nil {
-			continue
-		}
-
-		if contents == nil {
+		if err != nil || len(contents) == 0 {
 			continue
 		}
 
@@ -70,7 +112,12 @@ func VerifyEpisodeWasDeletedWithDB(db *sqlx.DB) {
 			_ = utils.MigrateShowFolder(configFile.ShowsFolder, show.Name, show.Name)
 		}
 
+		allMissing := true
 		for _, episode_content := range contents {
+			if episode_content.Name == "" {
+				continue
+			}
+
 			destExists := false
 			if show.Name != "" && configFile.ShowsFolder != "" {
 				reconciledPath, recErr := utils.ReconcileEpisodeLink(
@@ -98,46 +145,63 @@ func VerifyEpisodeWasDeletedWithDB(db *sqlx.DB) {
 			filePath, _ := filepath.Abs(fileFolder)
 			_, downloadStatErr := os.Stat(filePath)
 
-			if !destExists && os.IsNotExist(downloadStatErr) {
-				if epTorrent, torrErr := episodeTorrentRepo.GetByEpisodeID(episode.ID); torrErr == nil {
-					if hashes := epTorrent.AllHashes(); len(hashes) > 0 {
-						if qbit, qErr := getQbitClient(); qErr == nil && qbit != nil {
-							if delErr := qbit.DeleteTorrents(hashes, true); delErr != nil {
-								logger.Error(
-									"Failed to delete orphaned torrent from qBittorrent; will retry on next check",
-									slog.Int64("episode_id", episode.ID),
-									slog.Any("hashes", hashes),
-									slog.String("error", delErr.Error()),
-								)
-								continue
-							}
-						}
-					}
-				}
-
-				episode.SetNotInstalled()
-
-				err := episodeRepo.Update(episode)
-				if err != nil {
-					continue
-				}
-
-				if show.Name != "" {
-					_ = utils.DeleteSymlink(configFile.ShowsFolder, show.Name, episode, episode_content)
-					_ = utils.DeleteSymlink(configFile.ShowsFolder, show.Name, episode, epContentModel.EpisodeContent{})
-					_ = utils.CleanBrokenSymlinksInSeason(configFile.ShowsFolder, show.Name, episode.Season)
-				}
-
-				_ = episodeContentRepo.DeleteById(episode_content.ID)
-				_ = episodeTorrentRepo.DeleteByEpisodeID(episode.ID)
-
-				logger.Info(
-					"Episode file not found, setting tracking to skipped",
-					slog.Int64("showID", episode.ShowID),
-					slog.Int("episodeNumber", episode.Number),
-					slog.String("episodeName", episode.Name),
-				)
+			if destExists || !os.IsNotExist(downloadStatErr) {
+				allMissing = false
 			}
 		}
+
+		if !allMissing {
+			continue
+		}
+
+		if epTorrent, torrErr := episodeTorrentRepo.GetByEpisodeID(episode.ID); torrErr == nil {
+			if hashes := epTorrent.AllHashes(); len(hashes) > 0 {
+				qbit, qErr := getQbitClient()
+				if qErr != nil || qbit == nil {
+					logger.Warn(
+						"qBittorrent client unavailable; deferring episode deletion check",
+						slog.Int64("episode_id", episode.ID),
+						slog.Any("hashes", hashes),
+						slog.Any("error", qErr),
+					)
+					continue
+				}
+				if delErr := qbit.DeleteTorrents(hashes, true); delErr != nil {
+					logger.Error(
+						"Failed to delete orphaned torrent from qBittorrent; will retry on next check",
+						slog.Int64("episode_id", episode.ID),
+						slog.Any("hashes", hashes),
+						slog.String("error", delErr.Error()),
+					)
+					continue
+				}
+			}
+		}
+
+		episode.SetNotInstalled()
+
+		if err := episodeRepo.Update(episode); err != nil {
+			continue
+		}
+
+		if show.Name != "" {
+			for _, episode_content := range contents {
+				_ = utils.DeleteSymlink(configFile.ShowsFolder, show.Name, episode, episode_content)
+			}
+			_ = utils.DeleteSymlink(configFile.ShowsFolder, show.Name, episode, epContentModel.EpisodeContent{})
+			_ = utils.CleanBrokenSymlinksInSeason(configFile.ShowsFolder, show.Name, episode.Season)
+		}
+
+		for _, episode_content := range contents {
+			_ = episodeContentRepo.DeleteById(episode_content.ID)
+		}
+		_ = episodeTorrentRepo.DeleteByEpisodeID(episode.ID)
+
+		logger.Info(
+			"Episode file not found, setting tracking to skipped",
+			slog.Int64("showID", episode.ShowID),
+			slog.Int("episodeNumber", episode.Number),
+			slog.String("episodeName", episode.Name),
+		)
 	}
 }

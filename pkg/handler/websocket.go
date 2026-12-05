@@ -1,15 +1,17 @@
 package handler
 
 import (
-	"github.com/jusoaresg/gorgon/config"
 	"log/slog"
 	"net/http"
 	"sync"
+	"time"
 
 	"github.com/gorilla/websocket"
-	_ "github.com/gorilla/websocket"
+	"github.com/jusoaresg/gorgon/config"
 	"github.com/labstack/echo/v4"
 )
+
+const wsWriteTimeout = 5 * time.Second
 
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
@@ -21,6 +23,7 @@ var upgrader = websocket.Upgrader{
 
 var clients = make(map[*websocket.Conn]bool)
 var mutex = &sync.Mutex{}
+var sendMu = &sync.Mutex{}
 
 func WebSocketHandler(c echo.Context) error {
 	logger := config.GetLogger().WithGroup("websocket").With("name", "WebSocketHandler")
@@ -53,14 +56,36 @@ func WebSocketHandler(c echo.Context) error {
 
 func SendWebSocketMessage(message any) {
 	logger := config.GetLogger().WithGroup("websocket").With("name", "SendWebSocketMessage")
-	mutex.Lock()
-	defer mutex.Unlock()
 
+	sendMu.Lock()
+	defer sendMu.Unlock()
+
+	mutex.Lock()
+	snapshot := make([]*websocket.Conn, 0, len(clients))
 	for client := range clients {
+		snapshot = append(snapshot, client)
+	}
+	mutex.Unlock()
+
+	var failed []*websocket.Conn
+	for _, client := range snapshot {
+		_ = client.SetWriteDeadline(time.Now().Add(wsWriteTimeout))
 		if err := client.WriteJSON(message); err != nil {
-			logger.Error("error while sending websocket message", slog.Any("Message", message), slog.Any("Client", client))
+			logger.Error("error while sending websocket message",
+				slog.Any("Message", message),
+				slog.Any("Client", client),
+				slog.String("error", err.Error()),
+			)
 			client.Close()
+			failed = append(failed, client)
+		}
+	}
+
+	if len(failed) > 0 {
+		mutex.Lock()
+		for _, client := range failed {
 			delete(clients, client)
 		}
+		mutex.Unlock()
 	}
 }

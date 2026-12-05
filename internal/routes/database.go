@@ -135,7 +135,7 @@ func SetupDatabaseRouter(v1 *echo.Group, deps *show.Dependencies, episodeDeps *e
 
 		indexerGroup := listGroup.Group("indexer")
 		{
-			indexerGroup.GET(":id", indexerHandler.GetIndexer)
+			indexerGroup.GET("/:id", indexerHandler.GetIndexer)
 			logger.Info("GET route added to /api/v1/database/indexer/:id")
 			indexerGroup.GET("", indexerHandler.ListIndexers)
 			logger.Info("GET route added to /api/v1/database/indexer")

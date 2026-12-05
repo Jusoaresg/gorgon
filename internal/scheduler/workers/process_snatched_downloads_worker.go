@@ -3,6 +3,7 @@ package workers
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/jusoaresg/gorgon/config"
@@ -12,7 +13,11 @@ import (
 	"github.com/jusoaresg/gorgon/pkg/services"
 )
 
-func processSnatchedDownloadsWorker(ctx context.Context, episodesChan <-chan model.Episode, qbittorrentService *qbittorrent.QBittorrentService) {
+func processSnatchedDownloadsWorker(ctx context.Context, episodesChan <-chan model.Episode, qbittorrentService *qbittorrent.QBittorrentService, inFlightMaps ...*sync.Map) {
+	var inFlight *sync.Map
+	if len(inFlightMaps) > 0 {
+		inFlight = inFlightMaps[0]
+	}
 	logger := config.GetLogger().WithGroup("worker").With("name", "processSnatchedDownloadsWorker")
 
 	if qbittorrentService != nil {
@@ -40,15 +45,29 @@ func processSnatchedDownloadsWorker(ctx context.Context, episodesChan <-chan mod
 			if !ok {
 				return
 			}
-			err := jobs.ProcessSingleSnatchedDownload(&episode, qbittorrentService)
-			if err != nil {
-				episodeLogger.Error(
-					"Error processing snatched episode downloaded",
-					slog.Int("episodeID", int(episode.ID)),
-					slog.Int64("showID", episode.ShowID),
-					slog.String("episodeName", episode.Name),
-					slog.String("error", err.Error()))
-			}
+			func(ep model.Episode) {
+				if inFlight != nil {
+					defer inFlight.Delete(ep.ID)
+				}
+				defer func() {
+					if r := recover(); r != nil {
+						episodeLogger.Error(
+							"Recovered from panic processing snatched episode",
+							slog.Int64("episodeID", ep.ID),
+							slog.Any("panic", r),
+						)
+					}
+				}()
+				err := jobs.ProcessSingleSnatchedDownload(&ep, qbittorrentService)
+				if err != nil {
+					episodeLogger.Error(
+						"Error processing snatched episode downloaded",
+						slog.Int("episodeID", int(ep.ID)),
+						slog.Int64("showID", ep.ShowID),
+						slog.String("episodeName", ep.Name),
+						slog.String("error", err.Error()))
+				}
+			}(episode)
 		}
 	}
 }

@@ -32,18 +32,21 @@ func InitializeDb() (*sqlx.DB, error) {
 		file.Close()
 	}
 
-	db, err := sqlx.Open("sqlite", "file:"+dbPath+"?_pragma=foreign_keys=ON&_pragma=journal_mode=WAL&_busy_timeout=5000")
+	db, err := sqlx.Open("sqlite", "file:"+dbPath+"?_pragma=foreign_keys=ON&_pragma=journal_mode=WAL&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return nil, err
 	}
+	db.SetMaxOpenConns(1)
 
 	goose.SetBaseFS(migrations.MigrationFS)
 	if err := goose.SetDialect("sqlite3"); err != nil {
-		panic(err)
+		db.Close()
+		return nil, err
 	}
 
 	if err := goose.Up(db.DB, "."); err != nil {
-		panic(err)
+		db.Close()
+		return nil, err
 	}
 
 	return db, nil

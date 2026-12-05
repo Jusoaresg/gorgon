@@ -167,7 +167,11 @@ func StartTelegramBotListener(ctx context.Context, db *sqlx.DB, searchTriggers .
 
 			endpoint := fmt.Sprintf("bot%s/getUpdates?offset=%d&timeout=20", token, offset)
 			var resp schema.GetUpdatesResponse
-			if err := client.ApiService.Get(endpoint, &resp); err != nil {
+			if err := client.ApiService.GetContext(ctx, endpoint, &resp); err != nil {
+				if ctx.Err() != nil {
+					logger.Info("Telegram bot listener stopped")
+					return
+				}
 				logger.Debug("getUpdates poll cycle completed or timed out", slog.String("error", err.Error()))
 				select {
 				case <-ctx.Done():
