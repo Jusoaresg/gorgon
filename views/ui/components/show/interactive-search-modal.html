@@ -187,6 +187,91 @@
     .result-card.card-mismatch:hover {
         opacity: 0.9;
     }
+    .result-card.card-batch {
+        border-color: rgba(245, 158, 11, 0.45);
+        background: rgba(245, 158, 11, 0.04);
+    }
+    .result-card.card-batch:hover {
+        border-color: rgba(245, 158, 11, 0.7);
+        background: rgba(245, 158, 11, 0.08);
+    }
+
+    .badge-batch {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 8px;
+        background: rgba(245, 158, 11, 0.22);
+        color: #fbbf24;
+        border: 1px solid rgba(245, 158, 11, 0.55);
+        border-radius: 6px;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.4px;
+        text-transform: uppercase;
+    }
+
+    .batch-confirm-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 1200;
+        background: rgba(0, 0, 0, 0.65);
+        backdrop-filter: blur(3px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+    }
+    .batch-confirm-dialog {
+        width: 100%;
+        max-width: 480px;
+        background: var(--secondary-bg);
+        border: 1px solid rgba(245, 158, 11, 0.5);
+        border-radius: 12px;
+        padding: 20px 22px;
+        box-shadow: 0 24px 48px rgba(0, 0, 0, 0.65);
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+    }
+    .batch-confirm-header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        color: #fbbf24;
+        font-size: 15px;
+        font-weight: 700;
+    }
+    .batch-confirm-body {
+        font-size: 13.5px;
+        color: var(--text-secondary);
+        line-height: 1.5;
+    }
+    .batch-confirm-release {
+        margin-top: 8px;
+        padding: 8px 10px;
+        border-radius: 6px;
+        background: var(--primary-bg);
+        border: 1px solid var(--border-color);
+        color: var(--text-primary);
+        font-size: 12px;
+        word-break: break-word;
+    }
+    .batch-confirm-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 4px;
+    }
+    .btn-warning {
+        background: #d97706;
+        color: #fff;
+        border: 1px solid #f59e0b;
+    }
+    .btn-warning:hover {
+        background: #b45309;
+    }
 
     .result-info {
         flex: 1;
@@ -432,7 +517,87 @@
         if (modal) modal.remove();
     }
 
+    function closeBatchConfirmDialog() {
+        var existing = document.getElementById('batch-confirm-overlay');
+        if (existing) existing.remove();
+    }
+
+    function openBatchConfirmDialog(btn, episodeId, card) {
+        closeBatchConfirmDialog();
+
+        var releaseTitle = card.getAttribute('data-title') || 'Selected release';
+        var overlay = document.createElement('div');
+        overlay.id = 'batch-confirm-overlay';
+        overlay.className = 'batch-confirm-overlay';
+        overlay.onclick = function(e) {
+            if (e.target === overlay) closeBatchConfirmDialog();
+        };
+
+        var dialog = document.createElement('div');
+        dialog.className = 'batch-confirm-dialog';
+        dialog.onclick = function(e) { e.stopPropagation(); };
+
+        var header = document.createElement('div');
+        header.className = 'batch-confirm-header';
+        header.textContent = '📦 Batch / Season Pack Detected';
+
+        var body = document.createElement('div');
+        body.className = 'batch-confirm-body';
+        body.textContent = 'This release appears to be a Batch / Season Pack containing multiple episodes. Do you want to download it as a batch for the season, or only for this single episode?';
+
+        var releaseBox = document.createElement('div');
+        releaseBox.className = 'batch-confirm-release';
+        releaseBox.textContent = releaseTitle;
+        body.appendChild(releaseBox);
+
+        var actions = document.createElement('div');
+        actions.className = 'batch-confirm-actions';
+
+        var cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'btn btn-sm btn-outline';
+        cancelBtn.textContent = 'Cancel';
+        cancelBtn.onclick = closeBatchConfirmDialog;
+
+        var singleBtn = document.createElement('button');
+        singleBtn.type = 'button';
+        singleBtn.className = 'btn btn-sm btn-outline';
+        singleBtn.textContent = 'This Episode Only';
+        singleBtn.onclick = function() {
+            closeBatchConfirmDialog();
+            executeDownloadEpisode(btn, episodeId, false);
+        };
+
+        var batchBtn = document.createElement('button');
+        batchBtn.type = 'button';
+        batchBtn.className = 'btn btn-sm btn-warning';
+        batchBtn.textContent = 'Download as Batch';
+        batchBtn.onclick = function() {
+            closeBatchConfirmDialog();
+            executeDownloadEpisode(btn, episodeId, true);
+        };
+
+        actions.appendChild(cancelBtn);
+        actions.appendChild(singleBtn);
+        actions.appendChild(batchBtn);
+
+        dialog.appendChild(header);
+        dialog.appendChild(body);
+        dialog.appendChild(actions);
+        overlay.appendChild(dialog);
+        document.body.appendChild(overlay);
+    }
+
     function downloadEpisode(btn, episodeId) {
+        var card = btn.closest('.result-card');
+        if (card && card.getAttribute('data-is-batch') === 'true') {
+            openBatchConfirmDialog(btn, episodeId, card);
+            return;
+        }
+        executeDownloadEpisode(btn, episodeId, false);
+    }
+
+    function executeDownloadEpisode(btn, episodeId, asBatch) {
         btn.classList.add('loading');
         btn.disabled = true;
 
@@ -443,7 +608,11 @@
             title: card.getAttribute('data-title'),
             indexer: card.getAttribute('data-indexer'),
             infoUrl: card.getAttribute('data-info-url'),
-            publishDate: card.getAttribute('data-publish-date')
+            publishDate: card.getAttribute('data-publish-date'),
+            asBatch: !!asBatch,
+            batchSeason: parseInt(card.getAttribute('data-batch-season') || '0', 10) || 0,
+            batchStartEp: parseInt(card.getAttribute('data-batch-start-ep') || '0', 10) || 0,
+            batchEndEp: parseInt(card.getAttribute('data-batch-end-ep') || '0', 10) || 0
         };
 
         var xhr = new XMLHttpRequest();
@@ -553,15 +722,22 @@
     {{ if .Results }}
     <div class="alias-results-list">
     {{ range .Results }}
-    <div class="result-card {{ if .PassedFilter }}card-passed{{ else if not .EpisodeMatched }}card-mismatch{{ else }}card-rejected{{ end }}"
+    <div class="result-card {{ if .PassedFilter }}card-passed{{ else if not .EpisodeMatched }}card-mismatch{{ else }}card-rejected{{ end }}{{ if .IsBatch }} card-batch{{ end }}"
          data-guid="{{ .Guid }}"
          data-info-hash="{{ .InfoHash }}"
          data-title="{{ .Title }}"
          data-indexer="{{ .Indexer }}"
          data-info-url="{{ .InfoUrl }}"
-         data-publish-date="{{ .PublishDate }}">
+         data-publish-date="{{ .PublishDate }}"
+         data-is-batch="{{ .IsBatch }}"
+         data-batch-season="{{ .BatchSeason }}"
+         data-batch-start-ep="{{ .BatchStartEp }}"
+         data-batch-end-ep="{{ .BatchEndEp }}">
         <div class="result-info">
             <div class="result-tags-row">
+                {{ if .IsBatch }}
+                    <span class="badge-batch" title="Season Pack / Batch Torrent">📦 BATCH{{ if gt .BatchEndEp 0 }} (E{{ printf "%02d" .BatchStartEp }}-E{{ printf "%02d" .BatchEndEp }}){{ else if gt .BatchSeason 0 }} (S{{ printf "%02d" .BatchSeason }}){{ end }}</span>
+                {{ end }}
                 {{ if .Metadata.ReleaseGroup }}
                     <span class="badge-group">🏷️ {{ .Metadata.ReleaseGroup }}</span>
                 {{ end }}

@@ -53,6 +53,10 @@ type EvaluatedResult struct {
 	EpisodeMatched  bool
 	PassedFilter    bool
 	Blacklisted     bool
+	IsBatch         bool
+	BatchSeason     int
+	BatchStartEp    int
+	BatchEndEp      int
 	Score           int
 	RejectionReason string
 	Metadata        filter.ReleaseMetadata
@@ -175,10 +179,15 @@ func EvaluateResponse(response schema.SearchResponse, profile *filter.Profile, c
 	eval := filter.Evaluate(profile, ctx, name)
 	score := CalculateScore(response, profile, ctx)
 	meta := filter.ParseReleaseMetadata(name)
+	isBatch, batchSeason, batchStartEp, batchEndEp := filter.IsBatchRelease(name)
 
 	item := EvaluatedResult{
 		SearchResponse: response,
 		EpisodeMatched: epMatch,
+		IsBatch:        isBatch,
+		BatchSeason:    batchSeason,
+		BatchStartEp:   batchStartEp,
+		BatchEndEp:     batchEndEp,
 		Score:          score,
 		Metadata:       meta,
 	}
