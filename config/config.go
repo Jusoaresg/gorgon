@@ -29,6 +29,7 @@ var (
 	Port                  string = "8181"
 	safeDB                SafeDB
 	logger                *slog.Logger
+	loggerMu              sync.Mutex
 	appConfigService      service.ConfigServiceInterface
 	ProwlarrCooldownCache sync.Map
 )
@@ -60,7 +61,10 @@ func Init() error {
 		return err
 	}
 
+	loggerMu.Lock()
 	logger = NewLogger()
+	initLogger := logger
+	loggerMu.Unlock()
 
 	dbInstance, err := InitializeDb()
 	if err != nil {
@@ -73,7 +77,7 @@ func Init() error {
 
 	// Initialize SQLite Key-Value AppConfig Repository & Service
 	appConfigRepo := repository.NewAppConfigRepository(dbInstance, InDocker)
-	svc, err := service.NewConfigService(appConfigRepo, logger)
+	svc, err := service.NewConfigService(appConfigRepo, initLogger)
 	if err != nil {
 		return fmt.Errorf("failed to initialize config service: %w", err)
 	}
@@ -82,7 +86,7 @@ func Init() error {
 	// Migrate legacy config.json if present
 	legacyConfigPath := filepath.Join(ConfigFolder, "config.json")
 	if err := appConfigService.MigrateLegacyConfigFile(legacyConfigPath); err != nil {
-		logger.Warn("Failed to run legacy config migration", slog.String("error", err.Error()))
+		initLogger.Warn("Failed to run legacy config migration", slog.String("error", err.Error()))
 	}
 
 	return nil
@@ -108,6 +112,8 @@ func ReloadFolders() error {
 }
 
 func GetLogger() *slog.Logger {
+	loggerMu.Lock()
+	defer loggerMu.Unlock()
 	if logger == nil {
 		logger = NewLogger()
 	}

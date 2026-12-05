@@ -1,11 +1,14 @@
 package config
 
 import (
+	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/jusoaresg/gorgon/pkg/schemas"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type mockConfigService struct {
@@ -74,4 +77,54 @@ func TestGetAppLocation(t *testing.T) {
 		loc := GetAppLocation()
 		assert.Equal(t, time.Local, loc)
 	})
+}
+
+func TestGetLogger_ConcurrentAccess(t *testing.T) {
+	oldLogsPath := LogsPath
+	LogsPath = t.TempDir()
+	defer func() { LogsPath = oldLogsPath }()
+
+	loggerMu.Lock()
+	oldLogger := logger
+	logger = nil
+	loggerMu.Unlock()
+	defer func() {
+		loggerMu.Lock()
+		logger = oldLogger
+		loggerMu.Unlock()
+	}()
+
+	const goroutines = 16
+	results := make([]*slog.Logger, goroutines)
+	var wg sync.WaitGroup
+	wg.Add(goroutines)
+	for i := 0; i < goroutines; i++ {
+		go func(idx int) {
+			defer wg.Done()
+			results[idx] = GetLogger()
+		}(i)
+	}
+	wg.Wait()
+
+	require.NotNil(t, results[0])
+	for i := 1; i < goroutines; i++ {
+		assert.Same(t, results[0], results[i])
+	}
+}
+
+func TestInitializeDb_PragmaAndPool(t *testing.T) {
+	oldConfigFolder := ConfigFolder
+	ConfigFolder = t.TempDir()
+	defer func() { ConfigFolder = oldConfigFolder }()
+
+	db, err := InitializeDb()
+	require.NoError(t, err)
+	defer db.Close()
+
+	assert.Equal(t, 1, db.Stats().MaxOpenConnections)
+
+	var busyTimeout int
+	err = db.Get(&busyTimeout, "PRAGMA busy_timeout")
+	require.NoError(t, err)
+	assert.Equal(t, 5000, busyTimeout)
 }
