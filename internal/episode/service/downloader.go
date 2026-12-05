@@ -135,7 +135,7 @@ func (d *EpisodeDownloader) DownloadBatchTorrent(episodes []model.Episode, respo
 		return err
 	}
 
-	if err := torrentService.AddTorrent(torrentURL); err != nil {
+	if err := torrentService.AddBatchTorrent(torrentURL); err != nil {
 		logger.Error("failed to add batch torrent", slog.String("error", err.Error()))
 		return err
 	}

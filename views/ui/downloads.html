@@ -6,6 +6,36 @@
     hx-swap="morph:outerHTML">
     {{ template "download-inner" . }}
 </div>
+<script>
+(function() {
+    if (window.__gorgonBatchToggleInit) return;
+    window.__gorgonBatchToggleInit = true;
+    window.__gorgonOpenBatches = window.__gorgonOpenBatches || new Set();
+
+    document.addEventListener('toggle', function(e) {
+        var el = e.target;
+        if (!el || !el.classList || !el.classList.contains('batch-episodes-details')) return;
+        var hash = el.dataset.batchHash;
+        if (!hash) return;
+        if (el.open) {
+            window.__gorgonOpenBatches.add(hash);
+        } else {
+            window.__gorgonOpenBatches.delete(hash);
+        }
+    }, true);
+
+    function restoreOpenBatches() {
+        document.querySelectorAll('.batch-episodes-details[data-batch-hash]').forEach(function(el) {
+            if (window.__gorgonOpenBatches.has(el.dataset.batchHash)) {
+                el.open = true;
+            }
+        });
+    }
+
+    document.body.addEventListener('htmx:afterSwap', restoreOpenBatches);
+    document.body.addEventListener('htmx:afterSettle', restoreOpenBatches);
+})();
+</script>
 {{ end }}
 
 {{ define "download-items" }}
@@ -82,7 +112,11 @@
                         {{ if $item.Episode.IsBatch }}
                         <span class="download-batch-badge" title="Batch / Season Pack">📦 BATCH</span>
                         <span class="download-spec">{{ $item.Episode.EpisodeRange }}</span>
+                        {{ if gt $item.Episode.ImportedCount 0 }}
+                        <span class="download-episode-name">{{ $item.Episode.ImportedCount }}/{{ $item.Episode.EpisodeCount }} imported</span>
+                        {{ else }}
                         <span class="download-episode-name">{{ $item.Episode.EpisodeCount }} {{ if eq $item.Episode.EpisodeCount 1 }}episode{{ else }}episodes{{ end }}</span>
+                        {{ end }}
                         {{ else }}
                         <span class="download-spec">S{{ $item.Episode.Season }}E{{ printf "%02d" $item.Episode.Number }}</span>
                         {{ if $item.Episode.Name }}
@@ -187,6 +221,41 @@
                     </button>
                     {{ end }}
                 </div>
+
+                {{ if and $item.Episode $item.Episode.IsBatch $item.Episode.BatchEpisodes }}
+                <details class="batch-episodes-details" id="batch-eps-{{ $item.Torrent.Hash }}" data-batch-hash="{{ $item.Torrent.Hash }}">
+                    <summary class="batch-episodes-summary">
+                        <svg class="batch-episodes-chevron" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path>
+                        </svg>
+                        <span>Episodes</span>
+                        <span class="batch-episodes-counter">{{ $item.Episode.ImportedCount }}/{{ $item.Episode.EpisodeCount }} imported</span>
+                    </summary>
+                    <div class="batch-episodes-list">
+                        {{ range $ep := $item.Episode.BatchEpisodes }}
+                        {{ $pct := $ep.ProgressPercent }}
+                        <div class="batch-ep-row{{ if $ep.Imported }} is-imported{{ else if ge $pct 100 }} is-ready{{ else if gt $pct 0 }} is-downloading{{ end }}">
+                            <span class="batch-ep-code">S{{ printf "%02d" $ep.Season }}E{{ printf "%02d" $ep.Number }}</span>
+                            <span class="batch-ep-title" title="{{ $ep.Name }}">{{ if $ep.Name }}{{ $ep.Name }}{{ else }}Episode {{ $ep.Number }}{{ end }}</span>
+                            <div class="batch-ep-progress-wrap">
+                                <div class="batch-ep-progress-bar">
+                                    <div class="batch-ep-progress-fill" style="width: {{ $pct }}%"></div>
+                                </div>
+                                {{ if $ep.Imported }}
+                                <span class="batch-ep-status status-imported">✓ Imported</span>
+                                {{ else if ge $pct 100 }}
+                                <span class="batch-ep-status status-ready">Ready</span>
+                                {{ else if gt $pct 0 }}
+                                <span class="batch-ep-status status-downloading">{{ $pct }}%</span>
+                                {{ else }}
+                                <span class="batch-ep-status status-queued">Queued</span>
+                                {{ end }}
+                            </div>
+                        </div>
+                        {{ end }}
+                    </div>
+                </details>
+                {{ end }}
             </div>
         </div>
         {{ end }}

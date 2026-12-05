@@ -10,6 +10,10 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/jusoaresg/gorgon/external/qbittorrent/schema"
 	episodeModel "github.com/jusoaresg/gorgon/internal/episode/model"
+	epContentModel "github.com/jusoaresg/gorgon/internal/episode_content/model"
+	"github.com/jusoaresg/gorgon/internal/filter"
+	filterService "github.com/jusoaresg/gorgon/internal/filter/service"
+	"github.com/jusoaresg/gorgon/utils"
 )
 
 const gorgonCategory = "gorgon"
@@ -25,22 +29,48 @@ var finishedStates = map[string]bool{
 	"checkingUP":      true,
 }
 
+type BatchEpisodeStatus struct {
+	EpisodeID int64
+	Season    int
+	Number    int
+	Name      string
+	Tracking  string
+	Progress  float64
+	Imported  bool
+}
+
+func (b BatchEpisodeStatus) ProgressPercent() int {
+	if b.Imported || b.Progress >= 1.0 {
+		return 100
+	}
+	if b.Progress <= 0 {
+		return 0
+	}
+	pct := int(b.Progress * 100)
+	if pct > 100 {
+		return 100
+	}
+	return pct
+}
+
 type EpisodeInfo struct {
-	EpisodeID    int64  `db:"episode_id"`
-	ShowID       int64  `db:"show_id"`
-	Name         string `db:"name"`
-	Season       int    `db:"season"`
-	Number       int    `db:"number"`
-	Tracking     string `db:"tracking"`
-	ShowName     string `db:"show_name"`
-	ShowImage    string `db:"show_image"`
-	Hash         string `db:"hash"`
-	Title        string `db:"title"`
-	Indexer      string `db:"indexer"`
-	InfoUrl      string `db:"info_url"`
-	IsBatch      bool   `db:"is_batch"`
-	EpisodeCount int    `db:"-"`
-	EpisodeRange string `db:"-"`
+	EpisodeID     int64                `db:"episode_id"`
+	ShowID        int64                `db:"show_id"`
+	Name          string               `db:"name"`
+	Season        int                  `db:"season"`
+	Number        int                  `db:"number"`
+	Tracking      string               `db:"tracking"`
+	ShowName      string               `db:"show_name"`
+	ShowImage     string               `db:"show_image"`
+	Hash          string               `db:"hash"`
+	Title         string               `db:"title"`
+	Indexer       string               `db:"indexer"`
+	InfoUrl       string               `db:"info_url"`
+	IsBatch       bool                 `db:"is_batch"`
+	EpisodeCount  int                  `db:"-"`
+	ImportedCount int                  `db:"-"`
+	EpisodeRange  string               `db:"-"`
+	BatchEpisodes []BatchEpisodeStatus `db:"-"`
 }
 
 type DownloadItem struct {
@@ -183,11 +213,106 @@ func (s *DownloadsService) episodesByHashes(hashes []string) (map[string]Episode
 		}
 		if info.IsBatch {
 			info.EpisodeRange = formatBatchEpisodeRange(group)
+			batchEps := make([]BatchEpisodeStatus, 0, len(group))
+			importedCount := 0
+			for _, g := range group {
+				imported := g.Tracking == episodeModel.TrackingDownloaded
+				progress := 0.0
+				if imported {
+					importedCount++
+					progress = 1.0
+				}
+				batchEps = append(batchEps, BatchEpisodeStatus{
+					EpisodeID: g.EpisodeID,
+					Season:    g.Season,
+					Number:    g.Number,
+					Name:      g.Name,
+					Tracking:  g.Tracking,
+					Progress:  progress,
+					Imported:  imported,
+				})
+			}
+			info.ImportedCount = importedCount
+			info.BatchEpisodes = batchEps
 		}
 		episodesByHash[key] = info
 	}
 
 	return episodesByHash, nil
+}
+
+// EnrichBatchProgress populates per-episode download progress for active batch torrents
+// by querying qBittorrent file progress and matching files to tracked episodes.
+func (s *DownloadsService) EnrichBatchProgress(
+	items []DownloadItem,
+	getContent func(hash string) ([]epContentModel.EpisodeContent, error),
+) {
+	if getContent == nil {
+		return
+	}
+
+	showTypeCache := make(map[int64]string)
+	for i := range items {
+		epInfo := items[i].Episode
+		if epInfo == nil || !epInfo.IsBatch || len(epInfo.BatchEpisodes) == 0 || items[i].Torrent.Hash == "" {
+			continue
+		}
+
+		rawContents, err := getContent(items[i].Torrent.Hash)
+		if err != nil || len(rawContents) == 0 {
+			continue
+		}
+
+		showType, cached := showTypeCache[epInfo.ShowID]
+		if !cached {
+			showType = "standard"
+			if s.db != nil {
+				if settings, sErr := filterService.ResolveSettings(s.db, epInfo.ShowID); sErr == nil && settings.ShowType != "" {
+					showType = settings.ShowType
+				}
+			}
+			showTypeCache[epInfo.ShowID] = showType
+		}
+
+		videos, _ := utils.FilterAllMediaContents(rawContents)
+		bestByEp := matchBatchVideoProgress(videos, epInfo.BatchEpisodes, showType)
+		if len(bestByEp) == 0 && showType != "anime" {
+			bestByEp = matchBatchVideoProgress(videos, epInfo.BatchEpisodes, "anime")
+		}
+
+		for j := range epInfo.BatchEpisodes {
+			be := &epInfo.BatchEpisodes[j]
+			if be.Imported {
+				be.Progress = 1.0
+				continue
+			}
+			if v, ok := bestByEp[be.EpisodeID]; ok {
+				be.Progress = v.Progress
+			}
+		}
+	}
+}
+
+func matchBatchVideoProgress(
+	videos []epContentModel.EpisodeContent,
+	episodes []BatchEpisodeStatus,
+	showType string,
+) map[int64]epContentModel.EpisodeContent {
+	bestByEp := make(map[int64]epContentModel.EpisodeContent)
+	for _, v := range videos {
+		if filter.IsExtraMediaFile(v.Name) {
+			continue
+		}
+		for _, ep := range episodes {
+			if filter.MatchBatchFileToEpisode(v.Name, ep.Season, ep.Number, showType) {
+				if existing, ok := bestByEp[ep.EpisodeID]; !ok || v.Size > existing.Size {
+					bestByEp[ep.EpisodeID] = v
+				}
+				break
+			}
+		}
+	}
+	return bestByEp
 }
 
 func formatBatchEpisodeRange(group []EpisodeInfo) string {

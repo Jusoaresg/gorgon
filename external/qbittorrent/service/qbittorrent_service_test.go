@@ -1037,3 +1037,40 @@ func TestSessionReuse_ConcurrentInstancesSingleLogin(t *testing.T) {
 	}
 	assert.Equal(t, int32(1), logins.Load(), "concurrent instances sharing a session must log in only once")
 }
+
+func TestAddBatchTorrent_SetsSequentialDownloadAndGetContentProgress(t *testing.T) {
+	var gotSequential, gotFirstLast string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/auth/login":
+			http.SetCookie(w, &http.Cookie{Name: "SID", Value: "test-sid", Path: "/"})
+			w.WriteHeader(http.StatusOK)
+		case "/api/v2/torrents/add":
+			require.NoError(t, r.ParseMultipartForm(1<<20))
+			gotSequential = r.FormValue("sequentialDownload")
+			gotFirstLast = r.FormValue("firstLastPiecePrio")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("Ok."))
+		case "/api/v2/torrents/files":
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"name": "batch/ep01.mkv", "size": 500, "progress": 1.0},
+				{"name": "batch/ep02.mkv", "size": 500, "progress": 0.42},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	svc := newTestService(server.URL, newTestLogger())
+	require.NoError(t, svc.AddBatchTorrent("magnet:?xt=urn:btih:batch123"))
+	assert.Equal(t, "true", gotSequential)
+	assert.Equal(t, "true", gotFirstLast)
+
+	contents, err := svc.GetContent("batch123")
+	require.NoError(t, err)
+	require.Len(t, contents, 2)
+	assert.InDelta(t, 1.0, contents[0].Progress, 1e-6)
+	assert.InDelta(t, 0.42, contents[1].Progress, 1e-6)
+}

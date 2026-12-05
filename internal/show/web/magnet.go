@@ -319,7 +319,7 @@ func (h *Handler) AddMagnetHTMX(c echo.Context) error {
 		return nil
 	}
 
-	if err := h.addMagnetTorrent(magnetURL); err != nil {
+	if err := h.addBatchMagnetTorrent(magnetURL); err != nil {
 		logger.Error("failed to add direct batch magnet torrent to qBittorrent",
 			slog.Int64("show_id", showID),
 			slog.String("hash", infoHash),
@@ -356,6 +356,17 @@ func (h *Handler) addMagnetTorrent(magnetURL string) error {
 		return err
 	}
 	return torrentService.AddTorrent(magnetURL)
+}
+
+func (h *Handler) addBatchMagnetTorrent(magnetURL string) error {
+	if h.AddTorrentFunc != nil {
+		return h.AddTorrentFunc(magnetURL)
+	}
+	torrentService, err := qbittorrentService.NewQBittorrentService(config.GetLogger())
+	if err != nil {
+		return err
+	}
+	return torrentService.AddBatchTorrent(magnetURL)
 }
 
 func (h *Handler) deleteMagnetTorrent(hash string, deleteFiles bool) error {

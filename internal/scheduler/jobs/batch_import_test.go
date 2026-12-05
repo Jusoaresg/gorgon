@@ -1,8 +1,11 @@
 package jobs
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
+	"github.com/jusoaresg/gorgon/external/qbittorrent/schema"
 	"github.com/jusoaresg/gorgon/internal/episode/model"
 	epContentModel "github.com/jusoaresg/gorgon/internal/episode_content/model"
 	"github.com/stretchr/testify/assert"
@@ -137,4 +140,52 @@ func TestMatchBatchFilesToEpisodes_SeasonFolderWithEpisodeRangeDoesNotHijack(t *
 	assert.Equal(t, rawContents[0].Name, matched[501][0].Name)
 	assert.Equal(t, rawContents[1].Name, matched[502][0].Name)
 	assert.Equal(t, rawContents[2].Name, matched[503][0].Name)
+}
+
+func TestPartialBatchImportEligibilityAndDiskReadiness(t *testing.T) {
+	assert.True(t, isTorrentEligibleForPartialBatchImport(schema.CheckTorrentResponse{
+		Progress: 0.25,
+		State:    "downloading",
+	}))
+	assert.False(t, isTorrentEligibleForPartialBatchImport(schema.CheckTorrentResponse{
+		Progress: 0.0,
+		State:    "downloading",
+	}))
+	assert.False(t, isTorrentEligibleForPartialBatchImport(schema.CheckTorrentResponse{
+		Progress: 1.0,
+		State:    "uploading",
+	}))
+	assert.False(t, isTorrentEligibleForPartialBatchImport(schema.CheckTorrentResponse{
+		Progress: 0.5,
+		State:    "metaDL",
+	}))
+	assert.False(t, isTorrentEligibleForPartialBatchImport(schema.CheckTorrentResponse{
+		Progress: 0.5,
+		State:    "moving",
+	}))
+
+	dlDir := filepath.Join(t.TempDir(), "downloads")
+	readyFile := "batch/ep01.mkv"
+	readySub := "batch/ep01.en.srt"
+	missingFile := "batch/ep02.mkv"
+	require.NoError(t, os.MkdirAll(filepath.Join(dlDir, "batch"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dlDir, readyFile), []byte("video"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(dlDir, readySub), []byte("sub"), 0o644))
+
+	// Both video and subtitle at 100% and present on disk -> ready
+	assert.True(t, areBatchEpisodeFilesReadyOnDisk(dlDir, []epContentModel.EpisodeContent{
+		{Name: readyFile, Progress: 1.0},
+		{Name: readySub, Progress: 1.0},
+	}))
+
+	// Video at 100% but subtitle still downloading -> not ready
+	assert.False(t, areBatchEpisodeFilesReadyOnDisk(dlDir, []epContentModel.EpisodeContent{
+		{Name: readyFile, Progress: 1.0},
+		{Name: readySub, Progress: 0.8},
+	}))
+
+	// Progress 100% reported, but file not yet at final path (e.g. .!qB or temp incomplete dir) -> not ready
+	assert.False(t, areBatchEpisodeFilesReadyOnDisk(dlDir, []epContentModel.EpisodeContent{
+		{Name: missingFile, Progress: 1.0},
+	}))
 }

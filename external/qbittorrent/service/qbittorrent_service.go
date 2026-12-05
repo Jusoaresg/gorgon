@@ -377,6 +377,16 @@ func normalizeHash(hash string) string {
 }
 
 func (q *QBittorrentService) AddTorrent(torrentUrl string) error {
+	return q.addTorrentWithOptions(torrentUrl, false)
+}
+
+// AddBatchTorrent adds a batch/season-pack torrent with sequential download and first/last piece
+// priority enabled so individual episodes finish in order and can be imported incrementally.
+func (q *QBittorrentService) AddBatchTorrent(torrentUrl string) error {
+	return q.addTorrentWithOptions(torrentUrl, true)
+}
+
+func (q *QBittorrentService) addTorrentWithOptions(torrentUrl string, sequential bool) error {
 	var rawBody string
 
 	resp, err := q.doAuthenticatedRequest(func() (*http.Response, error) {
@@ -390,6 +400,10 @@ func (q *QBittorrentService) AddTorrent(torrentUrl string) error {
 		writer.WriteField("skip_checking", "false")
 		writer.WriteField("root_folder", "false")
 		writer.WriteField("paused", "false")
+		if sequential {
+			writer.WriteField("sequentialDownload", "true")
+			writer.WriteField("firstLastPiecePrio", "true")
+		}
 		writer.Close()
 
 		headers := map[string]string{
@@ -717,8 +731,9 @@ func (q *QBittorrentService) GetContent(hash string) ([]model.EpisodeContent, er
 	var content []model.EpisodeContent
 	for _, f := range files {
 		content = append(content, model.EpisodeContent{
-			Name: f.Name,
-			Size: float64(f.Size),
+			Name:     f.Name,
+			Size:     float64(f.Size),
+			Progress: f.Progress,
 		})
 	}
 

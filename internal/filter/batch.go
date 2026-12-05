@@ -1,6 +1,7 @@
 package filter
 
 import (
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -318,4 +319,40 @@ func IsExtraMediaFile(path string) bool {
 	}
 
 	return standaloneExtraFileRe.MatchString(stem)
+}
+
+// MatchBatchFileToEpisode checks whether a file path inside a batch torrent belongs to the
+// specified (season, episode). If the basename lacks a season indicator, it extracts ONLY
+// an explicit season hint from ancestor directories (e.g. "Season 2") without concatenating
+// raw folder names that may contain episode ranges like "01 ~ 12".
+func MatchBatchFileToEpisode(filePath string, season, episode int, showType string) bool {
+	if MatchEpisode(filePath, season, episode, showType) {
+		return true
+	}
+
+	normalized := strings.ReplaceAll(filePath, "\\", "/")
+	base := filepath.Base(normalized)
+	if hasBaseSeason, _ := ExtractExplicitSeason(base); hasBaseSeason {
+		return false
+	}
+
+	dir := filepath.Dir(normalized)
+	for dir != "." && dir != "/" && dir != "" {
+		parent := filepath.Base(dir)
+		if parent != "" && parent != "." && parent != "/" {
+			if hasParentSeason, parentSeason := ExtractExplicitSeason(parent); hasParentSeason {
+				if parentSeason != season {
+					return false
+				}
+				combined := fmt.Sprintf("Season %d %s", parentSeason, base)
+				return MatchEpisode(combined, season, episode, showType)
+			}
+		}
+		nextDir := filepath.Dir(dir)
+		if nextDir == dir {
+			break
+		}
+		dir = nextDir
+	}
+	return false
 }

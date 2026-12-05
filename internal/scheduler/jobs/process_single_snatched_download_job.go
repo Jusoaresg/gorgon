@@ -145,6 +145,38 @@ func isTorrentReadyForImport(torrent schema.CheckTorrentResponse) bool {
 	}
 }
 
+func isTorrentEligibleForPartialBatchImport(torrent schema.CheckTorrentResponse) bool {
+	if torrent.Progress <= 0 || torrent.Progress >= 1.0 {
+		return false
+	}
+	switch torrent.State {
+	case "moving", "checkingUP", "checkingDL", "checkingResumeData", "metaDL", "forcedMetaDL", "error", "missingFiles":
+		return false
+	default:
+		return true
+	}
+}
+
+func areBatchEpisodeFilesReadyOnDisk(downloadFolder string, files []epContentModel.EpisodeContent) bool {
+	if len(files) == 0 || downloadFolder == "" {
+		return false
+	}
+	for _, f := range files {
+		if f.Progress < 1.0 {
+			return false
+		}
+		downloadFile, err := filepath.Abs(filepath.Join(downloadFolder, f.Name))
+		if err != nil {
+			return false
+		}
+		info, err := os.Stat(downloadFile)
+		if err != nil || info.IsDir() {
+			return false
+		}
+	}
+	return true
+}
+
 func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *service.QBittorrentService) error {
 	if ep.ID > 0 {
 		unlock, acquired := concurrency.TryLockEpisode(ep.ID)
@@ -271,7 +303,21 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 				slog.Bool("has_downloaded_fallback", hasDownloadedFallback),
 			)
 
-			_ = qbittorrentService.DeleteTorrent(episodeTorrent.Hash, true)
+			siblings, _ := episodeTorrentRepo.ListByHash(episodeTorrent.Hash)
+			anyDownloadedSibling := hasDownloadedFallback
+			if !anyDownloadedSibling {
+				for _, sib := range siblings {
+					if sib.EpisodeId == ep.ID {
+						continue
+					}
+					if sibEp, sibErr := episodeRepo.GetByID(sib.EpisodeId); sibErr == nil && sibEp.Tracking == model.TrackingDownloaded {
+						anyDownloadedSibling = true
+						break
+					}
+				}
+			}
+
+			_ = qbittorrentService.DeleteTorrent(episodeTorrent.Hash, !anyDownloadedSibling)
 
 			releaseTitle := episodeTorrent.Title
 			if releaseTitle == "" {
@@ -285,8 +331,6 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 				infoURL  string
 			}
 			var siblingUpdates []siblingUpdate
-
-			siblings, _ := episodeTorrentRepo.ListByHash(episodeTorrent.Hash)
 
 			_ = concurrency.WithWriteLock(safeDB.Write, func() error {
 				blRepo := blacklistRepository.NewBlacklistRepository(safeDB.Db)
@@ -431,6 +475,45 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 			})
 		}
 
+		// Incremental batch import: while a batch torrent is still downloading, import any
+		// individual episodes whose files have already reached 100% and exist on disk.
+		if isTorrentEligibleForPartialBatchImport(activeTorrent) {
+			siblings, _ := episodeTorrentRepo.ListByHash(episodeTorrent.Hash)
+			if episodeTorrent.IsBatch || len(siblings) > 1 {
+				if !hashLocked && episodeTorrent.Hash != "" {
+					unlockHash, acquired := concurrency.TryLockTorrentHash(episodeTorrent.Hash)
+					if !acquired {
+						return nil
+					}
+					defer unlockHash()
+				}
+				if rawContents, contentErr := qbittorrentService.GetContent(activeTorrent.Hash); contentErr == nil && len(rawContents) > 0 {
+					showRepo := showRepository.NewShowRepository(safeDB.Db)
+					if show, showErr := showRepo.GetById(ep.ShowID); showErr == nil {
+						if importErr := importBatchTorrent(
+							ep,
+							episodeTorrent,
+							siblings,
+							show,
+							rawContents,
+							cfg,
+							qbittorrentService,
+							episodeRepo,
+							&episodeContentRepo,
+							episodeTorrentRepo,
+							true,
+						); importErr != nil {
+							logger.Warn("Partial batch import encountered an error",
+								slog.Int64("show_id", ep.ShowID),
+								slog.String("hash", episodeTorrent.Hash),
+								slog.String("error", importErr.Error()),
+							)
+						}
+					}
+				}
+			}
+		}
+
 		logger.Debug(fmt.Sprintf("Episode S%02d E%02d %s still downloading (state=%s).", ep.Season, ep.Number, ep.Name, activeTorrent.State))
 		return nil
 	}
@@ -518,6 +601,7 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 				episodeRepo,
 				&episodeContentRepo,
 				episodeTorrentRepo,
+				false,
 			)
 		}
 
@@ -634,39 +718,7 @@ func matchBatchVideos(
 }
 
 func matchBatchFileToEpisode(filePath string, season, episode int, showType string) bool {
-	if filter.MatchEpisode(filePath, season, episode, showType) {
-		return true
-	}
-
-	// If the filename lacks a season indicator (e.g. "Season 2/Ep 01.mkv"), extract ONLY
-	// the explicit season hint from ancestor directories rather than concatenating raw
-	// directory names (which often contain batch episode ranges like "01 ~ 12" that would
-	// hijack episode number matching).
-	normalized := strings.ReplaceAll(filePath, "\\", "/")
-	base := filepath.Base(normalized)
-	if hasBaseSeason, _ := filter.ExtractExplicitSeason(base); hasBaseSeason {
-		return false
-	}
-
-	dir := filepath.Dir(normalized)
-	for dir != "." && dir != "/" && dir != "" {
-		parent := filepath.Base(dir)
-		if parent != "" && parent != "." && parent != "/" {
-			if hasParentSeason, parentSeason := filter.ExtractExplicitSeason(parent); hasParentSeason {
-				if parentSeason != season {
-					return false
-				}
-				combined := fmt.Sprintf("Season %d %s", parentSeason, base)
-				return filter.MatchEpisode(combined, season, episode, showType)
-			}
-		}
-		nextDir := filepath.Dir(dir)
-		if nextDir == dir {
-			break
-		}
-		dir = nextDir
-	}
-	return false
+	return filter.MatchBatchFileToEpisode(filePath, season, episode, showType)
 }
 
 func importBatchTorrent(
@@ -680,6 +732,7 @@ func importBatchTorrent(
 	episodeRepo *episodeRepository.EpisodeRepository,
 	episodeContentRepo *epContentRepository.EpisodeContentRepository,
 	episodeTorrentRepo *episodeTorrentRepository.EpisodeTorrentRepository,
+	partial bool,
 ) error {
 	logger := config.GetLogger()
 	safeDB := config.GetSafeDB()
@@ -717,6 +770,9 @@ func importBatchTorrent(
 
 	matchedByEpID := MatchBatchFilesToEpisodes(rawContents, targetEpisodes, showType)
 	if len(matchedByEpID) == 0 {
+		if partial {
+			return nil
+		}
 		return fmt.Errorf("batch torrent %s for show %s matched no episodes", triggerTorrent.Hash, show.Name)
 	}
 
@@ -741,6 +797,12 @@ func importBatchTorrent(
 
 		matchedFiles := matchedByEpID[targetEp.ID]
 		if len(matchedFiles) == 0 {
+			if partial {
+				if unlock != nil {
+					unlock()
+				}
+				continue
+			}
 			logger.Warn("No matching media file found in completed batch torrent for episode",
 				slog.Int64("episode_id", targetEp.ID),
 				slog.Int("season", targetEp.Season),
@@ -756,6 +818,13 @@ func importBatchTorrent(
 					return episodeTorrentRepo.DeleteByEpisodeID(targetEp.ID)
 				})
 			}
+			if unlock != nil {
+				unlock()
+			}
+			continue
+		}
+
+		if partial && (cfg == nil || !areBatchEpisodeFilesReadyOnDisk(cfg.QBittorrentDownloadFolder, matchedFiles)) {
 			if unlock != nil {
 				unlock()
 			}

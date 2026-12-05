@@ -463,6 +463,8 @@ func (h *Handler) fetchDownloadItems() ([]service.DownloadItem, []schema.CheckTo
 		return []service.DownloadItem{}, []schema.CheckTorrentResponse{}, service.DownloadsSummary{}, err
 	}
 
+	h.Service.EnrichBatchProgress(items, torrentService.GetContent)
+
 	orphans, err := h.Service.FindOrphanedTorrents(torrents, orphanMinAge, time.Now())
 	if err != nil {
 		logger.Warn("failed to find orphaned torrents for downloads page", slog.String("error", err.Error()))

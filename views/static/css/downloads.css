@@ -677,3 +677,158 @@
         height: 12px;
     }
 }
+
+/* Expandable per-episode breakdown for batch downloads */
+.batch-episodes-details {
+    margin-top: 0.55rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    padding-top: 0.45rem;
+}
+
+.batch-episodes-summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    cursor: pointer;
+    user-select: none;
+    list-style: none;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    padding: 0.15rem 0;
+    transition: color 0.15s ease;
+}
+
+.batch-episodes-summary::-webkit-details-marker {
+    display: none;
+}
+
+.batch-episodes-summary:hover {
+    color: var(--text-primary);
+}
+
+.batch-episodes-chevron {
+    transition: transform 0.18s ease;
+    flex-shrink: 0;
+}
+
+.batch-episodes-details[open] .batch-episodes-chevron {
+    transform: rotate(90deg);
+}
+
+.batch-episodes-counter {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text-muted);
+    background-color: var(--tertiary-bg);
+    padding: 0.08rem 0.45rem;
+    border-radius: 999px;
+}
+
+.batch-episodes-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    margin-top: 0.5rem;
+    max-height: 240px;
+    overflow-y: auto;
+    padding-right: 0.25rem;
+}
+
+.batch-ep-row {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.32rem 0.55rem;
+    border-radius: 6px;
+    background-color: rgba(255, 255, 255, 0.025);
+    border: 1px solid rgba(255, 255, 255, 0.04);
+    font-size: 0.76rem;
+}
+
+.batch-ep-row.is-imported {
+    background-color: rgba(16, 185, 129, 0.06);
+    border-color: rgba(16, 185, 129, 0.18);
+}
+
+.batch-ep-code {
+    font-family: monospace;
+    font-weight: 700;
+    font-size: 0.74rem;
+    color: var(--accent-purple-light);
+    white-space: nowrap;
+}
+
+.batch-ep-row.is-imported .batch-ep-code {
+    color: #34d399;
+}
+
+.batch-ep-title {
+    color: var(--text-secondary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+}
+
+.batch-ep-progress-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
+}
+
+.batch-ep-progress-bar {
+    width: 68px;
+    height: 5px;
+    background-color: var(--tertiary-bg);
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.batch-ep-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent-purple);
+    transition: width 0.3s ease;
+}
+
+.batch-ep-row.is-imported .batch-ep-progress-fill,
+.batch-ep-row.is-ready .batch-ep-progress-fill {
+    background: #10b981;
+}
+
+.batch-ep-status {
+    font-size: 0.7rem;
+    font-weight: 700;
+    min-width: 66px;
+    text-align: right;
+    white-space: nowrap;
+}
+
+.batch-ep-status.status-imported {
+    color: #34d399;
+}
+
+.batch-ep-status.status-ready {
+    color: #60a5fa;
+}
+
+.batch-ep-status.status-downloading {
+    color: var(--accent-purple-light);
+}
+
+.batch-ep-status.status-queued {
+    color: var(--text-muted);
+    font-weight: 500;
+}
+
+@media (max-width: 520px) {
+    .batch-ep-progress-bar {
+        display: none;
+    }
+    .batch-ep-status {
+        min-width: 52px;
+    }
+}
