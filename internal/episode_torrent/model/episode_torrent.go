@@ -22,6 +22,7 @@ type EpisodeTorrent struct {
 	StalledSince        int64  `db:"stalled_since"`
 	LastAmountLeft      int64  `db:"last_amount_left"`
 	IsManual            bool   `db:"is_manual"`
+	IsBatch             bool   `db:"is_batch"`
 	PreviousHash        string `db:"previous_hash"`
 	PreviousTitle       string `db:"previous_title"`
 	PreviousIndexer     string `db:"previous_indexer"`

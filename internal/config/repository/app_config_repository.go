@@ -2,9 +2,11 @@ package repository
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/jusoaresg/gorgon/pkg/schemas"
+	"github.com/jusoaresg/gorgon/utils"
 )
 
 const (
@@ -16,11 +18,15 @@ const (
 	KeyQBittorrentUsername         = "qbittorrent.username"
 	KeyQBittorrentPassword         = "qbittorrent.password"
 	KeyQBittorrentDownloadFolder   = "qbittorrent.download_folder"
-	KeyQBittorrentAutoCleanOrphans = "qbittorrent.auto_clean_orphaned_torrents"
-	KeyQBittorrentOrphanCleanupAge = "qbittorrent.orphan_cleanup_age_hours"
-	KeyStorageShowsFolder          = "storage.shows_folder"
-	KeyStorageDefaultShowInfo      = "storage.default_show_info_folder"
-	KeyStorageLinkMode             = "storage.link_mode"
+	KeyQBittorrentAutoCleanOrphans  = "qbittorrent.auto_clean_orphaned_torrents"
+	KeyQBittorrentOrphanCleanupAge  = "qbittorrent.orphan_cleanup_age_hours"
+	KeyQBittorrentAutoRemoveSeeded  = "qbittorrent.auto_remove_seeded_torrents"
+	KeyQBittorrentSeedRatioLimit    = "qbittorrent.seed_ratio_limit"
+	KeyQBittorrentSeedTimeMinutes   = "qbittorrent.seed_time_minutes"
+	KeyStorageShowsFolder           = "storage.shows_folder"
+	KeyStorageDefaultShowInfo       = "storage.default_show_info_folder"
+	KeyStorageLinkMode              = "storage.link_mode"
+	KeyStorageEpisodeNamingTemplate = "storage.episode_naming_template"
 	KeyTelegramBotApiKey           = "telegram.bot_api_key"
 	KeyTelegramChatID              = "telegram.chat_id"
 	KeyTelegramDailySummaryEnabled = "telegram.daily_summary_enabled"
@@ -57,11 +63,15 @@ var KeyCategoryMap = map[string]string{
 	KeyQBittorrentUsername:         CategoryQBittorrent,
 	KeyQBittorrentPassword:         CategoryQBittorrent,
 	KeyQBittorrentDownloadFolder:   CategoryQBittorrent,
-	KeyQBittorrentAutoCleanOrphans: CategoryQBittorrent,
-	KeyQBittorrentOrphanCleanupAge: CategoryQBittorrent,
-	KeyStorageShowsFolder:          CategoryStorage,
-	KeyStorageDefaultShowInfo:      CategoryStorage,
-	KeyStorageLinkMode:             CategoryStorage,
+	KeyQBittorrentAutoCleanOrphans:  CategoryQBittorrent,
+	KeyQBittorrentOrphanCleanupAge:  CategoryQBittorrent,
+	KeyQBittorrentAutoRemoveSeeded:  CategoryQBittorrent,
+	KeyQBittorrentSeedRatioLimit:    CategoryQBittorrent,
+	KeyQBittorrentSeedTimeMinutes:   CategoryQBittorrent,
+	KeyStorageShowsFolder:           CategoryStorage,
+	KeyStorageDefaultShowInfo:       CategoryStorage,
+	KeyStorageLinkMode:              CategoryStorage,
+	KeyStorageEpisodeNamingTemplate: CategoryStorage,
 	KeyTelegramBotApiKey:           CategoryTelegram,
 	KeyTelegramChatID:              CategoryTelegram,
 	KeyTelegramDailySummaryEnabled: CategoryTelegram,
@@ -176,6 +186,25 @@ func (r *AppConfigRepository) GetConfig() (*schemas.ConfigFile, error) {
 			cfg.OrphanCleanupAgeHours = n
 		}
 	}
+	if val, ok := m[KeyQBittorrentAutoRemoveSeeded]; ok {
+		cfg.AutoRemoveSeededTorrents = parseBool(val, false)
+	}
+	if val, ok := m[KeyQBittorrentSeedRatioLimit]; ok {
+		if r, err := strconv.ParseFloat(val, 64); err == nil {
+			if r < 0 {
+				r = 0
+			}
+			cfg.SeedRatioLimit = r
+		}
+	}
+	if val, ok := m[KeyQBittorrentSeedTimeMinutes]; ok {
+		if mins, err := strconv.Atoi(val); err == nil {
+			if mins < 0 {
+				mins = 0
+			}
+			cfg.SeedTimeMinutes = mins
+		}
+	}
 	if val, ok := m[KeyStorageShowsFolder]; ok {
 		cfg.ShowsFolder = val
 	}
@@ -184,6 +213,9 @@ func (r *AppConfigRepository) GetConfig() (*schemas.ConfigFile, error) {
 	}
 	if val, ok := m[KeyStorageLinkMode]; ok && (val == "hardlink" || val == "symlink") {
 		cfg.LinkMode = val
+	}
+	if val, ok := m[KeyStorageEpisodeNamingTemplate]; ok && strings.TrimSpace(val) != "" {
+		cfg.EpisodeNamingTemplate = strings.TrimSpace(val)
 	}
 	if val, ok := m[KeyTelegramBotApiKey]; ok {
 		cfg.TelegramBotApiKey = val
@@ -253,20 +285,38 @@ func (r *AppConfigRepository) SaveConfig(config *schemas.ConfigFile) error {
 		}
 	}
 
+	namingTemplate := strings.TrimSpace(config.EpisodeNamingTemplate)
+	if namingTemplate == "" {
+		namingTemplate = utils.DefaultEpisodeNamingTemplate
+	}
+
+	seedRatioLimit := config.SeedRatioLimit
+	if seedRatioLimit < 0 {
+		seedRatioLimit = 0
+	}
+	seedTimeMinutes := config.SeedTimeMinutes
+	if seedTimeMinutes < 0 {
+		seedTimeMinutes = 0
+	}
+
 	items := map[string]string{
-		KeyProwlarrApiKey:              config.ProwlarrApiKey,
-		KeyProwlarrHost:                config.ProwlarrHost,
-		KeyProwlarrPort:                config.ProwlarrPort,
-		KeyQBittorrentHost:             config.QBittorrentHost,
-		KeyQBittorrentPort:             config.QBittorrentPort,
-		KeyQBittorrentUsername:         config.QBittorrentUsername,
-		KeyQBittorrentPassword:         config.QBittorrentPassword,
-		KeyQBittorrentDownloadFolder:   config.QBittorrentDownloadFolder,
-		KeyQBittorrentAutoCleanOrphans: strconv.FormatBool(config.AutoCleanOrphanedTorrents),
-		KeyQBittorrentOrphanCleanupAge: strconv.Itoa(orphanCleanupAgeHours),
-		KeyStorageShowsFolder:          config.ShowsFolder,
-		KeyStorageDefaultShowInfo:      config.DefaultShowInfoFolder,
-		KeyStorageLinkMode:             linkMode,
+		KeyProwlarrApiKey:               config.ProwlarrApiKey,
+		KeyProwlarrHost:                 config.ProwlarrHost,
+		KeyProwlarrPort:                 config.ProwlarrPort,
+		KeyQBittorrentHost:              config.QBittorrentHost,
+		KeyQBittorrentPort:              config.QBittorrentPort,
+		KeyQBittorrentUsername:          config.QBittorrentUsername,
+		KeyQBittorrentPassword:          config.QBittorrentPassword,
+		KeyQBittorrentDownloadFolder:    config.QBittorrentDownloadFolder,
+		KeyQBittorrentAutoCleanOrphans:  strconv.FormatBool(config.AutoCleanOrphanedTorrents),
+		KeyQBittorrentOrphanCleanupAge:  strconv.Itoa(orphanCleanupAgeHours),
+		KeyQBittorrentAutoRemoveSeeded:  strconv.FormatBool(config.AutoRemoveSeededTorrents),
+		KeyQBittorrentSeedRatioLimit:    strconv.FormatFloat(seedRatioLimit, 'f', -1, 64),
+		KeyQBittorrentSeedTimeMinutes:   strconv.Itoa(seedTimeMinutes),
+		KeyStorageShowsFolder:           config.ShowsFolder,
+		KeyStorageDefaultShowInfo:       config.DefaultShowInfoFolder,
+		KeyStorageLinkMode:              linkMode,
+		KeyStorageEpisodeNamingTemplate: namingTemplate,
 		KeyTelegramBotApiKey:           config.TelegramBotApiKey,
 		KeyTelegramChatID:              config.TelegramChatID,
 		KeyTelegramDailySummaryEnabled: strconv.FormatBool(config.TelegramDailySummaryEnabled),
@@ -348,9 +398,13 @@ func DefaultConfigFile(inDocker bool) schemas.ConfigFile {
 		QBittorrentDownloadFolder:   "downloads",
 		AutoCleanOrphanedTorrents:   false,
 		OrphanCleanupAgeHours:       24,
+		AutoRemoveSeededTorrents:    false,
+		SeedRatioLimit:              0,
+		SeedTimeMinutes:             0,
 		DefaultShowInfoFolder:       "shows",
 		ShowsFolder:                 "/home/user/Videos/shows",
 		LinkMode:                    "symlink",
+		EpisodeNamingTemplate:       utils.DefaultEpisodeNamingTemplate,
 		TelegramBotApiKey:           "",
 		TelegramChatID:              "",
 		TelegramDailySummaryEnabled: true,

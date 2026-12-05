@@ -1,0 +1,352 @@
+{{ define "add-magnet-modal" }}
+<div id="modal-container" class="modal-overlay" onclick="closeMagnetModal(event)">
+    <div class="modal-content modal-magnet" onclick="event.stopPropagation()">
+
+        <div class="modal-header">
+            <div>
+                <h3 class="modal-title">Add Magnet Link</h3>
+                <span class="modal-subtitle">{{ .Show.Name }}</span>
+            </div>
+            <button type="button" class="btn-close-modal" onclick="closeMagnetModal(null)">
+                <svg width="24" height="24" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
+                </svg>
+            </button>
+        </div>
+
+        <form id="add-magnet-form" onsubmit="submitMagnetForm(event, {{ .Show.ID }})">
+            <div class="modal-body magnet-modal-body">
+                <div class="modal-form-group">
+                    <label for="magnet-url-input">Magnet Link</label>
+                    <textarea id="magnet-url-input"
+                              name="magnet"
+                              rows="3"
+                              class="magnet-textarea"
+                              placeholder="magnet:?xt=urn:btih:...&dn=..."
+                              required
+                              oninput="scheduleMagnetParse({{ .Show.ID }})"></textarea>
+                    <small class="modal-input-help">Paste a magnet link. Gorgon will automatically extract the info hash and detect whether it is a single episode or a batch / season pack.</small>
+                </div>
+
+                <div id="magnet-detection-banner" class="magnet-detection-banner" style="display: none;"></div>
+
+                <div class="modal-form-group">
+                    <label>Download Mode</label>
+                    <div class="magnet-mode-toggle">
+                        <label class="magnet-mode-option">
+                            <input type="radio" name="mode" value="episode" checked onchange="onMagnetModeChange()">
+                            <span>Single Episode</span>
+                        </label>
+                        <label class="magnet-mode-option">
+                            <input type="radio" name="mode" value="batch" onchange="onMagnetModeChange()">
+                            <span>📦 Batch / Season Pack</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="magnet-selectors-grid">
+                    <div class="modal-form-group">
+                        <label for="magnet-season-select">Season</label>
+                        <select id="magnet-season-select" name="season" class="modal-select" onchange="populateMagnetEpisodes()">
+                            {{ range .Seasons }}
+                            <option value="{{ .Number }}">Season {{ .Number }}</option>
+                            {{ end }}
+                        </select>
+                    </div>
+
+                    <div class="modal-form-group" id="magnet-episode-group">
+                        <label for="magnet-episode-select">Episode</label>
+                        <select id="magnet-episode-select" name="episodeId" class="modal-select"></select>
+                    </div>
+                </div>
+
+                <div id="magnet-batch-range-group" class="magnet-range-grid" style="display: none;">
+                    <div class="modal-form-group">
+                        <label for="magnet-start-ep">Start Episode (optional)</label>
+                        <input id="magnet-start-ep" type="number" min="1" class="magnet-input" placeholder="All">
+                    </div>
+                    <div class="modal-form-group">
+                        <label for="magnet-end-ep">End Episode (optional)</label>
+                        <input id="magnet-end-ep" type="number" min="1" class="magnet-input" placeholder="All">
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline" onclick="closeMagnetModal(null)">Cancel</button>
+                <button type="submit" id="magnet-submit-btn" class="btn btn-primary">
+                    <span class="btn-label">Add Magnet</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<style>
+    .modal-content.modal-magnet {
+        max-width: 600px;
+        width: 94vw;
+        background: var(--secondary-bg);
+        border: 1px solid var(--border-color);
+    }
+    .magnet-modal-body {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        padding: 1.25rem 1.5rem;
+    }
+    .magnet-textarea,
+    .magnet-input {
+        width: 100%;
+        padding: 10px 12px;
+        border-radius: 8px;
+        border: 1px solid var(--border-color);
+        background: var(--primary-bg);
+        color: var(--text-primary);
+        font-family: monospace;
+        font-size: 12.5px;
+        resize: vertical;
+        box-sizing: border-box;
+    }
+    .magnet-input {
+        font-family: inherit;
+        font-size: 13.5px;
+    }
+    .magnet-textarea:focus,
+    .magnet-input:focus {
+        outline: none;
+        border-color: var(--accent-purple);
+    }
+    .magnet-detection-banner {
+        padding: 10px 12px;
+        border-radius: 8px;
+        font-size: 12.5px;
+        line-height: 1.45;
+        word-break: break-word;
+    }
+    .magnet-detection-banner.status-episode {
+        background: rgba(16, 185, 129, 0.12);
+        border: 1px solid rgba(16, 185, 129, 0.35);
+        color: #34d399;
+    }
+    .magnet-detection-banner.status-batch {
+        background: rgba(245, 158, 11, 0.14);
+        border: 1px solid rgba(245, 158, 11, 0.45);
+        color: #fbbf24;
+    }
+    .magnet-detection-banner.status-manual {
+        background: rgba(139, 92, 246, 0.12);
+        border: 1px solid rgba(139, 92, 246, 0.35);
+        color: var(--text-secondary);
+    }
+    .magnet-detection-banner.status-error {
+        background: rgba(239, 68, 68, 0.12);
+        border: 1px solid rgba(239, 68, 68, 0.35);
+        color: #f87171;
+    }
+    .magnet-mode-toggle {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+    }
+    .magnet-mode-option {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        border: 1px solid var(--border-color);
+        background: var(--primary-bg);
+        cursor: pointer;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text-primary);
+    }
+    .magnet-mode-option:has(input:checked) {
+        border-color: var(--accent-purple);
+        background: rgba(139, 92, 246, 0.12);
+    }
+    .magnet-selectors-grid,
+    .magnet-range-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+    }
+    @media (max-width: 520px) {
+        .magnet-mode-toggle,
+        .magnet-selectors-grid,
+        .magnet-range-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>
+
+<script>
+    (function() {
+        var magnetEpisodes = {{ .EpisodesJSON }};
+        var parseTimer = null;
+
+        window.closeMagnetModal = function(e) {
+            if (e && e.stopPropagation) e.stopPropagation();
+            var modal = document.getElementById('modal-container');
+            if (modal) modal.remove();
+        };
+
+        window.populateMagnetEpisodes = function(selectedEpisodeId) {
+            var seasonSel = document.getElementById('magnet-season-select');
+            var epSel = document.getElementById('magnet-episode-select');
+            if (!seasonSel || !epSel) return;
+
+            var seasonNum = parseInt(seasonSel.value, 10);
+            epSel.innerHTML = '';
+
+            var filtered = magnetEpisodes.filter(function(ep) {
+                return ep.season === seasonNum;
+            });
+
+            filtered.forEach(function(ep) {
+                var opt = document.createElement('option');
+                opt.value = ep.id;
+                var epCode = 'E' + String(ep.number).padStart(2, '0');
+                opt.textContent = epCode + ' - ' + (ep.name || 'Episode ' + ep.number);
+                if (selectedEpisodeId && ep.id === selectedEpisodeId) {
+                    opt.selected = true;
+                }
+                epSel.appendChild(opt);
+            });
+        };
+
+        window.onMagnetModeChange = function() {
+            var checked = document.querySelector('#add-magnet-form input[name="mode"]:checked');
+            var mode = checked ? checked.value : 'episode';
+            var epGroup = document.getElementById('magnet-episode-group');
+            var rangeGroup = document.getElementById('magnet-batch-range-group');
+            if (mode === 'batch') {
+                if (epGroup) epGroup.style.display = 'none';
+                if (rangeGroup) rangeGroup.style.display = 'grid';
+            } else {
+                if (epGroup) epGroup.style.display = '';
+                if (rangeGroup) rangeGroup.style.display = 'none';
+            }
+        };
+
+        window.scheduleMagnetParse = function(showId) {
+            if (parseTimer) clearTimeout(parseTimer);
+            parseTimer = setTimeout(function() {
+                parseMagnetInput(showId);
+            }, 220);
+        };
+
+        function setDetectionBanner(cls, htmlText) {
+            var banner = document.getElementById('magnet-detection-banner');
+            if (!banner) return;
+            if (!htmlText) {
+                banner.style.display = 'none';
+                banner.textContent = '';
+                return;
+            }
+            banner.className = 'magnet-detection-banner ' + cls;
+            banner.textContent = htmlText;
+            banner.style.display = 'block';
+        }
+
+        function parseMagnetInput(showId) {
+            var input = document.getElementById('magnet-url-input');
+            if (!input) return;
+            var magnet = input.value.trim();
+            if (!magnet) {
+                setDetectionBanner('', '');
+                return;
+            }
+
+            var xhr = new XMLHttpRequest();
+            xhr.open('POST', '/front/show/' + showId + '/magnet/parse');
+            xhr.setRequestHeader('Content-Type', 'application/json');
+            xhr.onload = function() {
+                if (xhr.status !== 200) return;
+                var data;
+                try { data = JSON.parse(xhr.responseText); } catch (e) { return; }
+
+                if (!data.valid) {
+                    setDetectionBanner('status-error', data.error || 'Invalid magnet link');
+                    return;
+                }
+
+                var shortHash = data.infoHash ? data.infoHash.slice(0, 8) : '';
+                var modeRadio = document.querySelector('#add-magnet-form input[name="mode"][value="' + (data.mode || 'episode') + '"]');
+                if (modeRadio) {
+                    modeRadio.checked = true;
+                    window.onMagnetModeChange();
+                }
+
+                var seasonSel = document.getElementById('magnet-season-select');
+                if (seasonSel && data.season > 0) {
+                    seasonSel.value = String(data.season);
+                }
+                window.populateMagnetEpisodes(data.episodeId || 0);
+
+                var startInput = document.getElementById('magnet-start-ep');
+                var endInput = document.getElementById('magnet-end-ep');
+                if (startInput) startInput.value = data.startEp > 0 ? String(data.startEp) : '';
+                if (endInput) endInput.value = data.endEp > 0 ? String(data.endEp) : '';
+
+                if (data.detected && data.mode === 'batch') {
+                    var rangeLabel = data.endEp > 0
+                        ? ' (E' + String(data.startEp).padStart(2, '0') + '-E' + String(data.endEp).padStart(2, '0') + ')'
+                        : '';
+                    setDetectionBanner('status-batch', '📦 Detected Batch / Season Pack — Season ' + data.season + rangeLabel + ' • Hash: ' + shortHash);
+                } else if (data.detected && data.mode === 'episode') {
+                    setDetectionBanner('status-episode', '✓ Detected Single Episode — S' + String(data.season).padStart(2, '0') + 'E' + String(data.episode).padStart(2, '0') + ' • Hash: ' + shortHash);
+                } else {
+                    setDetectionBanner('status-manual', 'Valid magnet (Hash: ' + shortHash + '). Could not auto-detect episode/batch — please select manually below.');
+                }
+            };
+            xhr.send(JSON.stringify({ magnet: magnet }));
+        }
+
+        window.submitMagnetForm = function(e, showId) {
+            e.preventDefault();
+            var submitBtn = document.getElementById('magnet-submit-btn');
+            var magnet = (document.getElementById('magnet-url-input').value || '').trim();
+            var modeEl = document.querySelector('#add-magnet-form input[name="mode"]:checked');
+            var mode = modeEl ? modeEl.value : 'episode';
+            var season = parseInt(document.getElementById('magnet-season-select').value || '0', 10) || 0;
+            var episodeId = parseInt((document.getElementById('magnet-episode-select') || {}).value || '0', 10) || 0;
+            var startEp = parseInt((document.getElementById('magnet-start-ep') || {}).value || '0', 10) || 0;
+            var endEp = parseInt((document.getElementById('magnet-end-ep') || {}).value || '0', 10) || 0;
+
+            if (submitBtn) submitBtn.disabled = true;
+
+            var xhr = new XMLHttpRequest();
+            xhr.open('POST', '/front/show/' + showId + '/magnet');
+            xhr.setRequestHeader('Content-Type', 'application/json');
+            xhr.onload = function() {
+                if (submitBtn) submitBtn.disabled = false;
+                var resp = {};
+                try { resp = JSON.parse(xhr.responseText); } catch (err) {}
+                if (xhr.status === 200) {
+                    window.closeMagnetModal(null);
+                    if (window.toast) window.toast(resp.message || 'Magnet added', 'success');
+                } else {
+                    if (window.toast) window.toast(resp.message || 'Failed to add magnet', 'error');
+                }
+            };
+            xhr.onerror = function() {
+                if (submitBtn) submitBtn.disabled = false;
+                if (window.toast) window.toast('Network error while adding magnet', 'error');
+            };
+            xhr.send(JSON.stringify({
+                magnet: magnet,
+                mode: mode,
+                season: season,
+                episodeId: episodeId,
+                startEp: startEp,
+                endEp: endEp
+            }));
+        };
+
+        window.populateMagnetEpisodes(0);
+        window.onMagnetModeChange();
+    })();
+</script>
+{{ end }}

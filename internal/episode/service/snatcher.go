@@ -13,6 +13,7 @@ import (
 	"github.com/jusoaresg/gorgon/internal/episode/repository"
 	episodeTorrentModel "github.com/jusoaresg/gorgon/internal/episode_torrent/model"
 	episodeTorrentRepository "github.com/jusoaresg/gorgon/internal/episode_torrent/repository"
+	historyService "github.com/jusoaresg/gorgon/internal/history/service"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
 	"github.com/jusoaresg/gorgon/pkg/concurrency"
 )
@@ -102,15 +103,35 @@ func SnatchEpisodeWithOptions(episode *model.Episode, response prowlarrSchema.Se
 
 	episodeEvents.EmitEpisodeTrackingUpdatedEvent(episode.ID, model.TrackingSnatched, episodeTorrent.InfoUrl)
 
+	showRepo := showRepository.NewShowRepository(safeDB.Db)
+	showName := ""
+	if show, err := showRepo.GetById(episode.ShowID); err == nil {
+		showName = show.Name
+	}
+
+	histSvc := historyService.NewHistoryService(safeDB.Db, logger)
+	_ = concurrency.WithWriteLock(safeDB.Write, func() error {
+		if _, err := histSvc.RecordSnatched(
+			episode.ShowID,
+			episode.ID,
+			showName,
+			episode.Season,
+			episode.Number,
+			response.Title,
+			episodeTorrent.Hash,
+			response.Indexer,
+			score,
+			isManual,
+		); err != nil {
+			logger.Warn("failed to record snatched history event", slog.Int64("episode_id", episode.ID), slog.String("error", err.Error()))
+		}
+		return nil
+	})
+
 	go func() {
 		tgService, err := telegramService.NewTelegramService(logger)
 		if err != nil {
 			return
-		}
-		showRepo := showRepository.NewShowRepository(safeDB.Db)
-		showName := ""
-		if show, err := showRepo.GetById(episode.ShowID); err == nil {
-			showName = show.Name
 		}
 		input := telegramSchema.EpisodeSnatchedTemplateInput{
 			EpisodeID:    episode.ID,
@@ -133,6 +154,92 @@ func SnatchEpisodeWithOptions(episode *model.Episode, response prowlarrSchema.Se
 			logger.Error("failed to send telegram episode snatched notification", slog.String("error", err.Error()))
 		}
 	}()
+
+	return nil
+}
+
+// SnatchBatchEpisodes associates multiple episodes with a single batch torrent hash,
+// updating their tracking status to SNATCHED atomically and emitting WebSocket updates.
+func SnatchBatchEpisodes(episodes []model.Episode, response prowlarrSchema.SearchResponse, score int, isManual bool) error {
+	if len(episodes) == 0 {
+		return nil
+	}
+
+	logger := config.GetLogger()
+	safeDB := config.GetSafeDB()
+
+	episodeRepo := repository.NewEpisodeRepository(safeDB.Db)
+	episodeTorrentRepo := episodeTorrentRepository.NewEpisodeTorrentRepository(safeDB.Db)
+
+	resolvedHash := response.ResolvedInfoHash()
+	var updatedEpisodes []model.Episode
+	var infoURL string
+
+	err := concurrency.WithWriteLock(safeDB.Write, func() error {
+		type preparedSnatch struct {
+			ep      model.Episode
+			torrent episodeTorrentModel.EpisodeTorrent
+		}
+
+		prepared := make([]preparedSnatch, 0, len(episodes))
+		for _, ep := range episodes {
+			currentEp, err := episodeRepo.GetByID(ep.ID)
+			if err != nil {
+				return err
+			}
+			prevTracking := currentEp.Tracking
+
+			epTorrent := episodeTorrentModel.FromSearchResponse(ep.ID, response, score)
+			epTorrent.Hash = resolvedHash
+			epTorrent.IsManual = isManual
+			epTorrent.IsBatch = true
+			infoURL = epTorrent.InfoUrl
+
+			if prevTracking == model.TrackingDownloaded || prevTracking == model.TrackingSnatched {
+				if existing, err := episodeTorrentRepo.GetByEpisodeID(ep.ID); err == nil {
+					if prevTracking == model.TrackingDownloaded && existing.Hash != "" && !strings.EqualFold(existing.Hash, resolvedHash) {
+						epTorrent.SnapshotPreviousFrom(existing)
+					} else if prevTracking == model.TrackingSnatched && existing.HasPrevious() {
+						epTorrent.CopyPreviousFrom(existing)
+					}
+				}
+			}
+
+			currentEp.Tracking = model.TrackingSnatched
+			prepared = append(prepared, preparedSnatch{ep: currentEp, torrent: epTorrent})
+		}
+
+		tx, err := safeDB.Db.Beginx()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+
+		for _, item := range prepared {
+			if _, err := episodeTorrentRepo.UpsertTx(tx, item.torrent); err != nil {
+				return err
+			}
+			if err := episodeRepo.UpdateTx(tx, item.ep); err != nil {
+				return err
+			}
+			updatedEpisodes = append(updatedEpisodes, item.ep)
+		}
+
+		return tx.Commit()
+	})
+	if err != nil {
+		logger.Error(
+			"failed to snatch batch episodes",
+			slog.Int("episode_count", len(episodes)),
+			slog.String("torrent_hash", resolvedHash),
+			slog.String("error", err.Error()),
+		)
+		return err
+	}
+
+	for _, ep := range updatedEpisodes {
+		episodeEvents.EmitEpisodeTrackingUpdatedEvent(ep.ID, model.TrackingSnatched, infoURL)
+	}
 
 	return nil
 }

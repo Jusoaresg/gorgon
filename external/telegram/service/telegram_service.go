@@ -73,6 +73,7 @@ func DefaultBotCommands() []schema.BotCommand {
 		{Command: "downloads", Description: "Active transfers & torrent controls"},
 		{Command: "shows", Description: "Library series & control center"},
 		{Command: "wanted", Description: "Released missing/wanted episodes"},
+		{Command: "history", Description: "Recent activity (e.g. /history failed, /history 10)"},
 		{Command: "add", Description: "Search TVMaze & add a new series"},
 		{Command: "ping", Description: "Check bot connection & refresh keyboard"},
 	}

@@ -129,6 +129,13 @@ func (m *Manager) Start(ctx context.Context) {
 		backupSvc := backup.NewService(m.db, filepath.Join(config.ConfigFolder, "backups"), m.logger)
 		cron.StartAutoBackupCron(ctx, backupSvc)
 	}()
+
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		defer m.recoverPanic("seedCleanup")
+		cron.StartSeedCleanupCron(ctx, m.db, 30*time.Minute)
+	}()
 }
 
 func (m *Manager) initWorkers(ctx context.Context) {
