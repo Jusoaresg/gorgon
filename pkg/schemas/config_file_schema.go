@@ -31,6 +31,13 @@ type ConfigFile struct {
 	TelegramNotifyEmptySummary  bool   `json:"telegramNotifyEmptySummary"`
 
 	Timezone string `json:"timezone"`
+
+	AuthEnabled       bool   `json:"authEnabled"`
+	AuthUsername      string `json:"authUsername"`
+	AuthPasswordHash  string `json:"-"`
+	AuthApiKey        string `json:"authApiKey"`
+	AuthSessionSecret string `json:"-"`
+	AuthPublicHealth  bool   `json:"authPublicHealth"`
 }
 
 type FlexBool bool
@@ -94,6 +101,12 @@ type UpdateConfigInput struct {
 	TelegramNotifyEmptySummary  *FlexBool `json:"telegramNotifyEmptySummary"`
 
 	Timezone *string `json:"timezone"`
+
+	AuthEnabled      *FlexBool `json:"authEnabled"`
+	AuthUsername     *string   `json:"authUsername"`
+	AuthPassword     *string   `json:"authPassword"`
+	AuthApiKey       *string   `json:"authApiKey"`
+	AuthPublicHealth *FlexBool `json:"authPublicHealth"`
 }
 
 func setString(dst *string, src *string) {
@@ -149,4 +162,9 @@ func (c *ConfigFile) Apply(input *UpdateConfigInput) {
 	setFlexBool(&c.TelegramNotifyEmptySummary, input.TelegramNotifyEmptySummary)
 
 	setString(&c.Timezone, input.Timezone)
+
+	setFlexBool(&c.AuthEnabled, input.AuthEnabled)
+	setString(&c.AuthUsername, input.AuthUsername)
+	setString(&c.AuthApiKey, input.AuthApiKey)
+	setFlexBool(&c.AuthPublicHealth, input.AuthPublicHealth)
 }

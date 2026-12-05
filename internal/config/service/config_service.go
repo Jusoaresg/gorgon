@@ -2,14 +2,19 @@ package service
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"sync"
 
+	"github.com/jusoaresg/gorgon/internal/auth"
 	"github.com/jusoaresg/gorgon/internal/config/repository"
 	"github.com/jusoaresg/gorgon/pkg/schemas"
 )
+
+var ErrValidation = errors.New("invalid configuration")
 
 type ConfigServiceInterface interface {
 	Get() schemas.ConfigFile
@@ -51,6 +56,38 @@ func (s *ConfigService) Update(input *schemas.UpdateConfigInput) (*schemas.Confi
 
 	updated := s.cached
 	updated.Apply(input)
+
+	if input.AuthPassword != nil && strings.TrimSpace(*input.AuthPassword) != "" {
+		hash, err := auth.HashPassword(*input.AuthPassword)
+		if err != nil {
+			return nil, fmt.Errorf("%w: failed to hash password: %v", ErrValidation, err)
+		}
+		updated.AuthPasswordHash = hash
+	}
+
+	if updated.AuthEnabled {
+		updated.AuthUsername = strings.TrimSpace(updated.AuthUsername)
+		if updated.AuthUsername == "" {
+			return nil, fmt.Errorf("%w: username is required when authentication is enabled", ErrValidation)
+		}
+		if updated.AuthPasswordHash == "" {
+			return nil, fmt.Errorf("%w: password must be set before enabling authentication", ErrValidation)
+		}
+		if updated.AuthSessionSecret == "" {
+			secret, err := auth.GenerateRandomHex(32)
+			if err != nil {
+				return nil, fmt.Errorf("failed to generate session secret: %w", err)
+			}
+			updated.AuthSessionSecret = secret
+		}
+		if updated.AuthApiKey == "" {
+			apiKey, err := auth.GenerateRandomHex(32)
+			if err != nil {
+				return nil, fmt.Errorf("failed to generate API key: %w", err)
+			}
+			updated.AuthApiKey = apiKey
+		}
+	}
 
 	if err := s.repo.SaveConfig(&updated); err != nil {
 		return nil, fmt.Errorf("failed to save updated config to repository: %w", err)

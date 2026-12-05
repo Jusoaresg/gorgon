@@ -27,6 +27,12 @@ const (
 	KeyTelegramDailySummaryTime    = "telegram.daily_summary_time"
 	KeyTelegramNotifyEmptySummary  = "telegram.notify_empty_summary"
 	KeyGeneralTimezone             = "general.timezone"
+	KeyAuthEnabled                 = "auth.enabled"
+	KeyAuthUsername                = "auth.username"
+	KeyAuthPasswordHash            = "auth.password_hash"
+	KeyAuthApiKey                  = "auth.api_key"
+	KeyAuthSessionSecret           = "auth.session_secret"
+	KeyAuthPublicHealth            = "auth.public_health"
 )
 
 const (
@@ -35,6 +41,7 @@ const (
 	CategoryQBittorrent = "qbittorrent"
 	CategoryStorage     = "storage"
 	CategoryTelegram    = "telegram"
+	CategorySecurity    = "security"
 )
 
 var KeyCategoryMap = map[string]string{
@@ -57,6 +64,12 @@ var KeyCategoryMap = map[string]string{
 	KeyTelegramDailySummaryTime:    CategoryTelegram,
 	KeyTelegramNotifyEmptySummary:  CategoryTelegram,
 	KeyGeneralTimezone:             CategoryGeneral,
+	KeyAuthEnabled:                 CategorySecurity,
+	KeyAuthUsername:                CategorySecurity,
+	KeyAuthPasswordHash:            CategorySecurity,
+	KeyAuthApiKey:                  CategorySecurity,
+	KeyAuthSessionSecret:           CategorySecurity,
+	KeyAuthPublicHealth:            CategorySecurity,
 }
 
 type SettingRow struct {
@@ -183,6 +196,24 @@ func (r *AppConfigRepository) GetConfig() (*schemas.ConfigFile, error) {
 	if val, ok := m[KeyGeneralTimezone]; ok {
 		cfg.Timezone = val
 	}
+	if val, ok := m[KeyAuthEnabled]; ok {
+		cfg.AuthEnabled = parseBool(val, false)
+	}
+	if val, ok := m[KeyAuthUsername]; ok {
+		cfg.AuthUsername = val
+	}
+	if val, ok := m[KeyAuthPasswordHash]; ok {
+		cfg.AuthPasswordHash = val
+	}
+	if val, ok := m[KeyAuthApiKey]; ok {
+		cfg.AuthApiKey = val
+	}
+	if val, ok := m[KeyAuthSessionSecret]; ok {
+		cfg.AuthSessionSecret = val
+	}
+	if val, ok := m[KeyAuthPublicHealth]; ok {
+		cfg.AuthPublicHealth = parseBool(val, true)
+	}
 
 	return &cfg, nil
 }
@@ -222,6 +253,12 @@ func (r *AppConfigRepository) SaveConfig(config *schemas.ConfigFile) error {
 		KeyTelegramDailySummaryTime:    config.TelegramDailySummaryTime,
 		KeyTelegramNotifyEmptySummary:  strconv.FormatBool(config.TelegramNotifyEmptySummary),
 		KeyGeneralTimezone:             config.Timezone,
+		KeyAuthEnabled:                 strconv.FormatBool(config.AuthEnabled),
+		KeyAuthUsername:                config.AuthUsername,
+		KeyAuthPasswordHash:            config.AuthPasswordHash,
+		KeyAuthApiKey:                  config.AuthApiKey,
+		KeyAuthSessionSecret:           config.AuthSessionSecret,
+		KeyAuthPublicHealth:            strconv.FormatBool(config.AuthPublicHealth),
 	}
 
 	tx, err := r.db.Beginx()
@@ -297,6 +334,12 @@ func DefaultConfigFile(inDocker bool) schemas.ConfigFile {
 		TelegramDailySummaryTime:    "08:00",
 		TelegramNotifyEmptySummary:  true,
 		Timezone:                    "",
+		AuthEnabled:                 false,
+		AuthUsername:                "admin",
+		AuthPasswordHash:            "",
+		AuthApiKey:                  "",
+		AuthSessionSecret:           "",
+		AuthPublicHealth:            true,
 	}
 
 	if inDocker {

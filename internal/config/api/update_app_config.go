@@ -1,8 +1,11 @@
 package api
 
 import (
+	"errors"
 	"log/slog"
+	"net/http"
 
+	configService "github.com/jusoaresg/gorgon/internal/config/service"
 	"github.com/jusoaresg/gorgon/pkg/schemas"
 	"github.com/labstack/echo/v4"
 )
@@ -36,6 +39,12 @@ func (h *Handler) UpdateAppConfig(c echo.Context) error {
 
 	updatedCfg, err := h.Service.Update(&request)
 	if err != nil {
+		if errors.Is(err, configService.ErrValidation) {
+			schemas.SendError(c, http.StatusBadRequest, err.Error(), UpdatedConfigResponse{
+				ToastMessage: err.Error(),
+			})
+			return err
+		}
 		h.Logger.Error("Failed to update app config", slog.String("error", err.Error()))
 		schemas.SendError(c, 500, "Failed to save app config", UpdatedConfigResponse{
 			ToastMessage: "Failed to update config",

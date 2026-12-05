@@ -13,6 +13,7 @@ import (
 	downloadsRouter "github.com/jusoaresg/gorgon/internal/downloads/web"
 	episodeRouter "github.com/jusoaresg/gorgon/internal/episode/web"
 	showRouter "github.com/jusoaresg/gorgon/internal/show/web"
+	gorgonMiddleware "github.com/jusoaresg/gorgon/pkg/middleware"
 	"github.com/jusoaresg/gorgon/views"
 	"github.com/labstack/echo/v4"
 )
@@ -29,6 +30,8 @@ func InitializeRoutes(e *echo.Echo, deps *app.Dependencies) {
 		panic(fmt.Errorf("error loading static files"))
 	}
 	e.StaticFS("/static", staticFS)
+
+	e.Use(gorgonMiddleware.AuthMiddleware(config.GetAppConfig))
 
 	docs.SwaggerInfo.BasePath = basePath
 	logger.Info("Initializing routes", slog.String("basePath", basePath))
@@ -69,6 +72,9 @@ func InitializeRoutes(e *echo.Echo, deps *app.Dependencies) {
 
 	SetupAppConfigRouter(v1, deps.AppConfig)
 	logger.Debug("App Config route initialized successfully")
+
+	SetupAuthRoutes(e, v1, deps.AppConfig)
+	logger.Debug("Auth routes initialized successfully")
 
 	SetupTelegramRouter(v1)
 	logger.Debug("Telegram route initialized successfully")
