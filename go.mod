@@ -4,7 +4,7 @@ go 1.26.11
 
 require (
 	github.com/gin-gonic/gin v1.12.0
-	github.com/gorilla/websocket v1.5.3
+	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/jmoiron/sqlx v1.4.0
 	github.com/stretchr/testify v1.12.1
 	github.com/swaggo/swag v1.16.6
