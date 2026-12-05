@@ -10,6 +10,7 @@ import (
 	"github.com/jusoaresg/gorgon/internal/episode"
 	"github.com/jusoaresg/gorgon/internal/filter_profile"
 	"github.com/jusoaresg/gorgon/internal/filter_settings"
+	"github.com/jusoaresg/gorgon/internal/history"
 	"github.com/jusoaresg/gorgon/internal/indexer"
 	"github.com/jusoaresg/gorgon/internal/season"
 	"github.com/jusoaresg/gorgon/internal/show"
@@ -23,6 +24,7 @@ type Dependencies struct {
 	Season         *season.Dependencies
 	Indexer        *indexer.Dependencies
 	Downloads      *downloads.Dependencies
+	History        *history.Dependencies
 	AppConfig      *appConfig.Dependencies
 	ShowAliases    *show_aliases.Dependencies
 	FilterProfile  *filter_profile.Dependencies
@@ -42,6 +44,7 @@ func NewDependencies() *Dependencies {
 		Season:         season.NewDependencies(db, logger),
 		Indexer:        indexer.NewDependencies(db, logger),
 		Downloads:      downloads.NewDependencies(db, logger),
+		History:        history.NewDependencies(db, logger),
 		AppConfig:      appConfig.NewDependencies(config.GetConfigService(), logger),
 		ShowAliases:    show_aliases.NewDependencies(db, logger),
 		FilterProfile:  filter_profile.NewDependencies(db, logger),
