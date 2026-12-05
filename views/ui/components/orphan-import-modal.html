@@ -1,0 +1,117 @@
+{{ define "orphan-import-modal" }}
+<div id="modal-container" class="modal-overlay" onclick="closeModal(event)">
+    <div class="modal-content" onclick="event.stopPropagation()">
+        <div class="modal-header">
+            <div>
+                <h3 class="modal-title">Manual Import</h3>
+                <span class="modal-subtitle" title="{{ .TorrentName }}">{{ if .TorrentName }}{{ .TorrentName }}{{ else }}{{ shortHash .Hash }}{{ end }}</span>
+            </div>
+            <button type="button" class="btn-close-modal" onclick="closeModal(null)">
+                <svg width="24" height="24" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+            </button>
+        </div>
+
+        <div class="modal-body">
+            {{ if .ErrorMessage }}
+            <div class="downloads-error" style="margin-bottom: 0;">
+                <svg class="downloads-error-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"></path></svg>
+                <span>{{ .ErrorMessage }}</span>
+            </div>
+            {{ else }}
+            <div class="modal-form-group">
+                <label>Media Files ({{ len .Files }})</label>
+                {{ if .Files }}
+                <ul class="orphan-import-files">
+                    {{ range .Files }}
+                    <li class="orphan-import-file-item">
+                        <span class="orphan-import-file-name" title="{{ .Name }}">{{ .Name }}</span>
+                        <span class="orphan-import-file-size">{{ formatBytes .Size }}</span>
+                    </li>
+                    {{ end }}
+                </ul>
+                {{ else }}
+                <p class="text-secondary" style="font-size: 0.85rem; margin: 0;">No importable video or subtitle files found in this torrent.</p>
+                {{ end }}
+            </div>
+
+            <form id="orphan-import-form"
+                  hx-post="/front/downloads/orphans/import"
+                  hx-swap="none"
+                  hx-on::after-request="handleOrphanImportComplete(event, '{{ .Hash }}')">
+                <input type="hidden" name="hash" value="{{ .Hash }}">
+                <input type="hidden" id="orphan-import-torrent-name" name="torrent_name" value="{{ .TorrentName }}">
+
+                <div class="modal-form-group">
+                    <label for="orphan-import-show-select">Show</label>
+                    <select class="modal-select"
+                            id="orphan-import-show-select"
+                            name="show_id"
+                            required
+                            hx-get="/front/downloads/orphans/episodes"
+                            hx-target="#orphan-import-episode-select"
+                            hx-include="#orphan-import-torrent-name"
+                            hx-trigger="change">
+                        <option value="">Select a show...</option>
+                        {{ range .Shows }}
+                        <option value="{{ .ID }}" {{ if eq .ID $.SuggestedShowID }}selected{{ end }}>{{ .Name }}</option>
+                        {{ end }}
+                    </select>
+                </div>
+
+                <div class="modal-form-group" style="margin-bottom: 0;">
+                    <label for="orphan-import-episode-select">Season / Episode</label>
+                    <select class="modal-select"
+                            id="orphan-import-episode-select"
+                            name="episode_id"
+                            required>
+                        {{ template "orphan-import-episodes-options" . }}
+                    </select>
+                </div>
+            </form>
+            {{ end }}
+        </div>
+
+        <div class="modal-footer">
+            <div class="footer-actions-right">
+                <button class="btn btn-outline" type="button" onclick="closeModal(null)">Cancel</button>
+                {{ if and (not .ErrorMessage) .Files }}
+                <button class="btn btn-primary" type="submit" form="orphan-import-form">Import &amp; Link</button>
+                {{ end }}
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    function closeModal(e) {
+        const modal = document.getElementById('modal-container');
+        if (modal) modal.remove();
+    }
+
+    function handleOrphanImportComplete(event, hash) {
+        showToast(event);
+        if (event.detail && event.detail.successful) {
+            closeModal(null);
+            const card = document.getElementById('orphan-card-' + hash);
+            if (card) card.remove();
+            if (typeof htmx !== 'undefined') {
+                htmx.ajax('GET', '/front/downloads/items', {
+                    target: '#downloads-container',
+                    swap: 'morph:outerHTML'
+                });
+            }
+        }
+    }
+</script>
+{{ end }}
+
+{{ define "orphan-import-episodes-options" }}
+{{ if .Episodes }}
+<option value="">Select an episode...</option>
+{{ range .Episodes }}
+<option value="{{ .ID }}" {{ if eq .ID $.SuggestedEpisodeID }}selected{{ end }}>S{{ printf "%02d" .Season }}E{{ printf "%02d" .Number }} — {{ .Name }}{{ if eq .Tracking "downloaded" }} (Downloaded){{ end }}</option>
+{{ end }}
+{{ else }}
+<option value="">Select a show first...</option>
+{{ end }}
+{{ end }}
