@@ -244,12 +244,16 @@ func (h *Handler) DownloadEpisodeTorrent(c echo.Context) error {
 	}
 
 	var request struct {
-		Guid        string `json:"guid"`
-		InfoHash    string `json:"infoHash"`
-		Title       string `json:"title,omitempty"`
-		Indexer     string `json:"indexer,omitempty"`
-		InfoUrl     string `json:"infoUrl,omitempty"`
-		PublishDate string `json:"publishDate,omitempty"`
+		Guid         string `json:"guid"`
+		InfoHash     string `json:"infoHash"`
+		Title        string `json:"title,omitempty"`
+		Indexer      string `json:"indexer,omitempty"`
+		InfoUrl      string `json:"infoUrl,omitempty"`
+		PublishDate  string `json:"publishDate,omitempty"`
+		AsBatch      bool   `json:"asBatch,omitempty"`
+		BatchSeason  int    `json:"batchSeason,omitempty"`
+		BatchStartEp int    `json:"batchStartEp,omitempty"`
+		BatchEndEp   int    `json:"batchEndEp,omitempty"`
 	}
 	if err := c.Bind(&request); err != nil {
 		schemas.SendError(c, 400, "Invalid request")
