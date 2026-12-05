@@ -120,7 +120,7 @@ func verifyEpisodeWasDeletedWithDeps(
 
 			destExists := false
 			if show.Name != "" && configFile.ShowsFolder != "" {
-				reconciledPath, recErr := utils.ReconcileEpisodeLink(
+				reconciledPath, recErr := utils.ReconcileEpisodeLinkWithTemplate(
 					configFile.ShowsFolder,
 					configFile.QBittorrentDownloadFolder,
 					show.Name,
@@ -129,6 +129,7 @@ func verifyEpisodeWasDeletedWithDeps(
 					episode,
 					episode_content,
 					configFile.LinkMode,
+					configFile.EpisodeNamingTemplate,
 				)
 				if recErr == nil && reconciledPath != "" {
 					if episode_content.FilePath != reconciledPath {

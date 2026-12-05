@@ -23,6 +23,7 @@ type ConfigFile struct {
 	DefaultShowInfoFolder string `json:"defaultShowInfoFolder"`
 	ShowsFolder           string `json:"showsFolder"`
 	LinkMode              string `json:"linkMode"`
+	EpisodeNamingTemplate string `json:"episodeNamingTemplate"`
 	TelegramBotApiKey     string `json:"telegramBotApiKey"`
 	TelegramChatID        string `json:"telegramChatID"`
 
@@ -86,6 +87,7 @@ type UpdateConfigInput struct {
 	DefaultShowInfoFolder *string `json:"defaultShowInfoFolder"`
 	ShowsFolder           *string `json:"showsFolder"`
 	LinkMode              *string `json:"linkMode"`
+	EpisodeNamingTemplate *string `json:"episodeNamingTemplate"`
 	TelegramBotApiKey     *string `json:"telegramBotApiKey"`
 	TelegramChatID        *string `json:"telegramChatID"`
 
@@ -140,6 +142,7 @@ func (c *ConfigFile) Apply(input *UpdateConfigInput) {
 	setString(&c.DefaultShowInfoFolder, input.DefaultShowInfoFolder)
 	setString(&c.ShowsFolder, input.ShowsFolder)
 	setString(&c.LinkMode, input.LinkMode)
+	setString(&c.EpisodeNamingTemplate, input.EpisodeNamingTemplate)
 
 	setString(&c.TelegramBotApiKey, input.TelegramBotApiKey)
 	setString(&c.TelegramChatID, input.TelegramChatID)

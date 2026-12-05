@@ -2,9 +2,11 @@ package repository
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/jusoaresg/gorgon/pkg/schemas"
+	"github.com/jusoaresg/gorgon/utils"
 )
 
 const (
@@ -18,9 +20,10 @@ const (
 	KeyQBittorrentDownloadFolder   = "qbittorrent.download_folder"
 	KeyQBittorrentAutoCleanOrphans = "qbittorrent.auto_clean_orphaned_torrents"
 	KeyQBittorrentOrphanCleanupAge = "qbittorrent.orphan_cleanup_age_hours"
-	KeyStorageShowsFolder          = "storage.shows_folder"
-	KeyStorageDefaultShowInfo      = "storage.default_show_info_folder"
-	KeyStorageLinkMode             = "storage.link_mode"
+	KeyStorageShowsFolder           = "storage.shows_folder"
+	KeyStorageDefaultShowInfo       = "storage.default_show_info_folder"
+	KeyStorageLinkMode              = "storage.link_mode"
+	KeyStorageEpisodeNamingTemplate = "storage.episode_naming_template"
 	KeyTelegramBotApiKey           = "telegram.bot_api_key"
 	KeyTelegramChatID              = "telegram.chat_id"
 	KeyTelegramDailySummaryEnabled = "telegram.daily_summary_enabled"
@@ -48,9 +51,10 @@ var KeyCategoryMap = map[string]string{
 	KeyQBittorrentDownloadFolder:   CategoryQBittorrent,
 	KeyQBittorrentAutoCleanOrphans: CategoryQBittorrent,
 	KeyQBittorrentOrphanCleanupAge: CategoryQBittorrent,
-	KeyStorageShowsFolder:          CategoryStorage,
-	KeyStorageDefaultShowInfo:      CategoryStorage,
-	KeyStorageLinkMode:             CategoryStorage,
+	KeyStorageShowsFolder:           CategoryStorage,
+	KeyStorageDefaultShowInfo:       CategoryStorage,
+	KeyStorageLinkMode:              CategoryStorage,
+	KeyStorageEpisodeNamingTemplate: CategoryStorage,
 	KeyTelegramBotApiKey:           CategoryTelegram,
 	KeyTelegramChatID:              CategoryTelegram,
 	KeyTelegramDailySummaryEnabled: CategoryTelegram,
@@ -165,6 +169,9 @@ func (r *AppConfigRepository) GetConfig() (*schemas.ConfigFile, error) {
 	if val, ok := m[KeyStorageLinkMode]; ok && (val == "hardlink" || val == "symlink") {
 		cfg.LinkMode = val
 	}
+	if val, ok := m[KeyStorageEpisodeNamingTemplate]; ok && strings.TrimSpace(val) != "" {
+		cfg.EpisodeNamingTemplate = strings.TrimSpace(val)
+	}
 	if val, ok := m[KeyTelegramBotApiKey]; ok {
 		cfg.TelegramBotApiKey = val
 	}
@@ -202,20 +209,26 @@ func (r *AppConfigRepository) SaveConfig(config *schemas.ConfigFile) error {
 		}
 	}
 
+	namingTemplate := strings.TrimSpace(config.EpisodeNamingTemplate)
+	if namingTemplate == "" {
+		namingTemplate = utils.DefaultEpisodeNamingTemplate
+	}
+
 	items := map[string]string{
-		KeyProwlarrApiKey:              config.ProwlarrApiKey,
-		KeyProwlarrHost:                config.ProwlarrHost,
-		KeyProwlarrPort:                config.ProwlarrPort,
-		KeyQBittorrentHost:             config.QBittorrentHost,
-		KeyQBittorrentPort:             config.QBittorrentPort,
-		KeyQBittorrentUsername:         config.QBittorrentUsername,
-		KeyQBittorrentPassword:         config.QBittorrentPassword,
-		KeyQBittorrentDownloadFolder:   config.QBittorrentDownloadFolder,
-		KeyQBittorrentAutoCleanOrphans: strconv.FormatBool(config.AutoCleanOrphanedTorrents),
-		KeyQBittorrentOrphanCleanupAge: strconv.Itoa(orphanCleanupAgeHours),
-		KeyStorageShowsFolder:          config.ShowsFolder,
-		KeyStorageDefaultShowInfo:      config.DefaultShowInfoFolder,
-		KeyStorageLinkMode:             linkMode,
+		KeyProwlarrApiKey:               config.ProwlarrApiKey,
+		KeyProwlarrHost:                 config.ProwlarrHost,
+		KeyProwlarrPort:                 config.ProwlarrPort,
+		KeyQBittorrentHost:              config.QBittorrentHost,
+		KeyQBittorrentPort:              config.QBittorrentPort,
+		KeyQBittorrentUsername:          config.QBittorrentUsername,
+		KeyQBittorrentPassword:          config.QBittorrentPassword,
+		KeyQBittorrentDownloadFolder:    config.QBittorrentDownloadFolder,
+		KeyQBittorrentAutoCleanOrphans:  strconv.FormatBool(config.AutoCleanOrphanedTorrents),
+		KeyQBittorrentOrphanCleanupAge:  strconv.Itoa(orphanCleanupAgeHours),
+		KeyStorageShowsFolder:           config.ShowsFolder,
+		KeyStorageDefaultShowInfo:       config.DefaultShowInfoFolder,
+		KeyStorageLinkMode:              linkMode,
+		KeyStorageEpisodeNamingTemplate: namingTemplate,
 		KeyTelegramBotApiKey:           config.TelegramBotApiKey,
 		KeyTelegramChatID:              config.TelegramChatID,
 		KeyTelegramDailySummaryEnabled: strconv.FormatBool(config.TelegramDailySummaryEnabled),
@@ -291,6 +304,7 @@ func DefaultConfigFile(inDocker bool) schemas.ConfigFile {
 		DefaultShowInfoFolder:       "shows",
 		ShowsFolder:                 "/home/user/Videos/shows",
 		LinkMode:                    "symlink",
+		EpisodeNamingTemplate:       utils.DefaultEpisodeNamingTemplate,
 		TelegramBotApiKey:           "",
 		TelegramChatID:              "",
 		TelegramDailySummaryEnabled: true,

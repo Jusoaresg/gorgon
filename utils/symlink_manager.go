@@ -14,9 +14,10 @@ import (
 )
 
 const (
-	LinkModeHardlink = "hardlink"
-	LinkModeSymlink  = "symlink"
-	maxFileNameBytes = 255
+	LinkModeHardlink             = "hardlink"
+	LinkModeSymlink              = "symlink"
+	maxFileNameBytes             = 255
+	DefaultEpisodeNamingTemplate = "{show} - S{season}E{episode} - {title}"
 )
 
 var mediaLinkTmpSeq atomic.Uint64
@@ -167,11 +168,44 @@ func fitFileName(stem, suffix string, maxBytes int) string {
 	return truncateUTF8Bytes(stem, avail) + suffix
 }
 
-// UniqueSymlinkPathForEpisode computes the destination link path for an episode file,
-// preserving a distinguishing suffix (e.g. subtitle language tag or numeric index) if
-// the default path is already present in usedPaths.
+// FormatEpisodeFileName renders an episode naming template using placeholders:
+// {show}, {season}, {season:02}, {season:03}, {episode}, {episode:02}, {episode:03}, {title}.
+// Falls back to DefaultEpisodeNamingTemplate when template is empty.
+func FormatEpisodeFileName(template, showName string, season, episode int, title string) string {
+	tmpl := strings.TrimSpace(template)
+	if tmpl == "" {
+		tmpl = DefaultEpisodeNamingTemplate
+	}
+
+	replacer := strings.NewReplacer(
+		"{show}", showName,
+		"{season:02}", fmt.Sprintf("%02d", season),
+		"{season:03}", fmt.Sprintf("%03d", season),
+		"{season}", fmt.Sprintf("%d", season),
+		"{episode:02}", fmt.Sprintf("%02d", episode),
+		"{episode:03}", fmt.Sprintf("%03d", episode),
+		"{episode}", fmt.Sprintf("%d", episode),
+		"{title}", title,
+	)
+
+	rendered := strings.TrimSpace(replacer.Replace(tmpl))
+	if rendered == "" {
+		rendered = fmt.Sprintf("%s - S%dE%d - %s", showName, season, episode, title)
+	}
+	return NormalizeFileName(rendered)
+}
+
+// UniqueSymlinkPathForEpisode computes the destination link path for an episode file
+// using the default naming template, preserving a distinguishing suffix (e.g. subtitle
+// language tag or numeric index) if the default path is already present in usedPaths.
 func UniqueSymlinkPathForEpisode(showsFolder, showName string, episode episodeModel.Episode, episodeContent epContentModel.EpisodeContent, usedPaths map[string]bool) (string, error) {
-	destPath, err := SymlinkPathForEpisode(showsFolder, showName, episode, episodeContent)
+	return UniqueSymlinkPathForEpisodeWithTemplate(showsFolder, showName, episode, episodeContent, usedPaths, DefaultEpisodeNamingTemplate)
+}
+
+// UniqueSymlinkPathForEpisodeWithTemplate computes the destination link path for an episode file
+// using namingTemplate, preserving a distinguishing suffix if already present in usedPaths.
+func UniqueSymlinkPathForEpisodeWithTemplate(showsFolder, showName string, episode episodeModel.Episode, episodeContent epContentModel.EpisodeContent, usedPaths map[string]bool, namingTemplate string) (string, error) {
+	destPath, err := SymlinkPathForEpisodeWithTemplate(showsFolder, showName, episode, episodeContent, namingTemplate)
 	if err != nil {
 		return "", err
 	}
@@ -208,12 +242,16 @@ func ShowFolderPath(showsFolder, showName string) (string, error) {
 }
 
 func SymlinkPathForEpisode(showsFolder, showName string, episode episodeModel.Episode, episodeContent epContentModel.EpisodeContent) (string, error) {
+	return SymlinkPathForEpisodeWithTemplate(showsFolder, showName, episode, episodeContent, DefaultEpisodeNamingTemplate)
+}
+
+func SymlinkPathForEpisodeWithTemplate(showsFolder, showName string, episode episodeModel.Episode, episodeContent epContentModel.EpisodeContent, namingTemplate string) (string, error) {
 	seasonFolder := fmt.Sprintf("Season %d", episode.Season)
 	normalizedShow := truncateUTF8Bytes(NormalizeFileName(showName), maxFileNameBytes)
 	destFolder := filepath.Join(showsFolder, normalizedShow, seasonFolder)
 
 	fileExtension := NormalizeFileName(filepath.Ext(episodeContent.Name))
-	episodeStem := NormalizeFileName(fmt.Sprintf("%s - S%dE%d - %s", showName, episode.Season, episode.Number, episode.Name))
+	episodeStem := FormatEpisodeFileName(namingTemplate, showName, episode.Season, episode.Number, episode.Name)
 	normalizedNewName := fitFileName(episodeStem, fileExtension, maxFileNameBytes)
 	destPath, err := filepath.Abs(filepath.Join(destFolder, normalizedNewName))
 	if err != nil {
@@ -528,7 +566,7 @@ func MigrateShowFolder(showsFolder, oldShowName, newShowName string) error {
 }
 
 // ReconcileEpisodeLink ensures an episode file is placed at the updated show/season/episode path
-// and upgrades legacy symlinks to hardlinks when linkMode is "hardlink" and the source file exists.
+// using the default naming template and upgrades legacy symlinks to hardlinks when linkMode is "hardlink".
 func ReconcileEpisodeLink(
 	showsFolder string,
 	downloadFolder string,
@@ -539,20 +577,52 @@ func ReconcileEpisodeLink(
 	content epContentModel.EpisodeContent,
 	linkMode string,
 ) (string, error) {
+	return ReconcileEpisodeLinkWithTemplate(
+		showsFolder,
+		downloadFolder,
+		oldShowName,
+		newShowName,
+		oldEp,
+		newEp,
+		content,
+		linkMode,
+		DefaultEpisodeNamingTemplate,
+	)
+}
+
+// ReconcileEpisodeLinkWithTemplate ensures an episode file is placed at the updated show/season/episode path
+// formatted with namingTemplate and upgrades legacy symlinks to hardlinks when linkMode is "hardlink".
+func ReconcileEpisodeLinkWithTemplate(
+	showsFolder string,
+	downloadFolder string,
+	oldShowName string,
+	newShowName string,
+	oldEp episodeModel.Episode,
+	newEp episodeModel.Episode,
+	content epContentModel.EpisodeContent,
+	linkMode string,
+	namingTemplate string,
+) (string, error) {
 	if linkMode == "" {
 		linkMode = LinkModeSymlink
 	}
 
-	newDestPath, err := SymlinkPathForEpisode(showsFolder, newShowName, newEp, content)
+	newDestPath, err := SymlinkPathForEpisodeWithTemplate(showsFolder, newShowName, newEp, content, namingTemplate)
 	if err != nil {
 		return "", err
 	}
 
 	var candidatePaths []string
-	if p, err := SymlinkPathForEpisode(showsFolder, newShowName, oldEp, content); err == nil {
+	if p, err := ResolveStoredLinkPath(showsFolder, oldShowName, oldEp, content); err == nil {
 		candidatePaths = append(candidatePaths, p)
 	}
-	if p, err := ResolveStoredLinkPath(showsFolder, oldShowName, oldEp, content); err == nil {
+	if p, err := SymlinkPathForEpisodeWithTemplate(showsFolder, newShowName, oldEp, content, namingTemplate); err == nil {
+		candidatePaths = append(candidatePaths, p)
+	}
+	if p, err := SymlinkPathForEpisodeWithTemplate(showsFolder, oldShowName, oldEp, content, namingTemplate); err == nil {
+		candidatePaths = append(candidatePaths, p)
+	}
+	if p, err := SymlinkPathForEpisode(showsFolder, newShowName, oldEp, content); err == nil {
 		candidatePaths = append(candidatePaths, p)
 	}
 	if p, err := SymlinkPathForEpisode(showsFolder, oldShowName, oldEp, content); err == nil {
