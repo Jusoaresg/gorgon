@@ -16,6 +16,8 @@ const (
 	KeyQBittorrentUsername         = "qbittorrent.username"
 	KeyQBittorrentPassword         = "qbittorrent.password"
 	KeyQBittorrentDownloadFolder   = "qbittorrent.download_folder"
+	KeyQBittorrentAutoCleanOrphans = "qbittorrent.auto_clean_orphaned_torrents"
+	KeyQBittorrentOrphanCleanupAge = "qbittorrent.orphan_cleanup_age_hours"
 	KeyStorageShowsFolder          = "storage.shows_folder"
 	KeyStorageDefaultShowInfo      = "storage.default_show_info_folder"
 	KeyStorageLinkMode             = "storage.link_mode"
@@ -44,6 +46,8 @@ var KeyCategoryMap = map[string]string{
 	KeyQBittorrentUsername:         CategoryQBittorrent,
 	KeyQBittorrentPassword:         CategoryQBittorrent,
 	KeyQBittorrentDownloadFolder:   CategoryQBittorrent,
+	KeyQBittorrentAutoCleanOrphans: CategoryQBittorrent,
+	KeyQBittorrentOrphanCleanupAge: CategoryQBittorrent,
 	KeyStorageShowsFolder:          CategoryStorage,
 	KeyStorageDefaultShowInfo:      CategoryStorage,
 	KeyStorageLinkMode:             CategoryStorage,
@@ -141,6 +145,17 @@ func (r *AppConfigRepository) GetConfig() (*schemas.ConfigFile, error) {
 	if val, ok := m[KeyQBittorrentDownloadFolder]; ok {
 		cfg.QBittorrentDownloadFolder = val
 	}
+	if val, ok := m[KeyQBittorrentAutoCleanOrphans]; ok {
+		cfg.AutoCleanOrphanedTorrents = parseBool(val, false)
+	}
+	if val, ok := m[KeyQBittorrentOrphanCleanupAge]; ok {
+		if n, err := strconv.Atoi(val); err == nil {
+			if n < 1 {
+				n = 1
+			}
+			cfg.OrphanCleanupAgeHours = n
+		}
+	}
 	if val, ok := m[KeyStorageShowsFolder]; ok {
 		cfg.ShowsFolder = val
 	}
@@ -178,6 +193,15 @@ func (r *AppConfigRepository) SaveConfig(config *schemas.ConfigFile) error {
 		linkMode = "symlink"
 	}
 
+	orphanCleanupAgeHours := config.OrphanCleanupAgeHours
+	if orphanCleanupAgeHours < 1 {
+		if config.AutoCleanOrphanedTorrents {
+			orphanCleanupAgeHours = 1
+		} else {
+			orphanCleanupAgeHours = 24
+		}
+	}
+
 	items := map[string]string{
 		KeyProwlarrApiKey:              config.ProwlarrApiKey,
 		KeyProwlarrHost:                config.ProwlarrHost,
@@ -187,6 +211,8 @@ func (r *AppConfigRepository) SaveConfig(config *schemas.ConfigFile) error {
 		KeyQBittorrentUsername:         config.QBittorrentUsername,
 		KeyQBittorrentPassword:         config.QBittorrentPassword,
 		KeyQBittorrentDownloadFolder:   config.QBittorrentDownloadFolder,
+		KeyQBittorrentAutoCleanOrphans: strconv.FormatBool(config.AutoCleanOrphanedTorrents),
+		KeyQBittorrentOrphanCleanupAge: strconv.Itoa(orphanCleanupAgeHours),
 		KeyStorageShowsFolder:          config.ShowsFolder,
 		KeyStorageDefaultShowInfo:      config.DefaultShowInfoFolder,
 		KeyStorageLinkMode:             linkMode,
@@ -260,6 +286,8 @@ func DefaultConfigFile(inDocker bool) schemas.ConfigFile {
 		QBittorrentUsername:         "",
 		QBittorrentPassword:         "",
 		QBittorrentDownloadFolder:   "downloads",
+		AutoCleanOrphanedTorrents:   false,
+		OrphanCleanupAgeHours:       24,
 		DefaultShowInfoFolder:       "shows",
 		ShowsFolder:                 "/home/user/Videos/shows",
 		LinkMode:                    "symlink",

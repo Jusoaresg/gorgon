@@ -17,4 +17,5 @@ func RegisterDownloadsRoutes(e *echo.Echo, deps *downloads.Dependencies) {
 	front.POST("downloads/pause", handler.PauseDownload)
 	front.POST("downloads/resume", handler.ResumeDownload)
 	front.POST("downloads/import", handler.ImportDownload)
+	front.POST("downloads/orphans/clean", handler.CleanOrphanedDownloads)
 }

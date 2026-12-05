@@ -177,6 +177,53 @@
         {{ end }}
     </div>
     {{ end }}
+
+    {{ if and (not $data.ErrorMessage) $data.OrphanedTorrents }}
+    <section class="orphaned-section" id="orphaned-torrents-section">
+        <div class="orphaned-header">
+            <div>
+                <div class="orphaned-title-row">
+                    <h2>Orphaned Torrents</h2>
+                    <span class="orphaned-count">{{ len $data.OrphanedTorrents }}</span>
+                </div>
+                <p class="text-secondary">Torrents in the gorgon category not tracked by any episode</p>
+            </div>
+            <button class="btn btn-outline orphaned-clean-btn"
+                    hx-post="/front/downloads/orphans/clean"
+                    hx-target="#downloads-container"
+                    hx-swap="outerHTML"
+                    hx-confirm="Delete all {{ len $data.OrphanedTorrents }} orphaned torrents and their files from qBittorrent?">
+                <svg class="download-action-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                Clean All Orphaned
+            </button>
+        </div>
+
+        <div class="orphaned-list">
+            {{ range $orphan := $data.OrphanedTorrents }}
+            <div class="orphaned-card" id="orphan-card-{{ $orphan.Hash }}">
+                <div class="orphaned-card-info">
+                    <div class="orphaned-card-name" title="{{ $orphan.Name }}">{{ $orphan.Name }}</div>
+                    <div class="orphaned-card-meta">
+                        <span class="download-stat">{{ formatBytes $orphan.Size }}</span>
+                        <span class="download-stat">Added {{ formatAge $orphan.AddedOn }}</span>
+                    </div>
+                </div>
+                <div class="orphaned-card-right">
+                    <span class="download-state-badge state-{{ torrentStateClass $orphan.State }}">{{ torrentStateLabel $orphan.State }}</span>
+                    <button class="download-action-btn download-action-remove" title="Delete Orphaned Torrent"
+                            hx-post="/front/downloads/remove"
+                            hx-vals='{"hash": "{{ $orphan.Hash }}"}'
+                            hx-confirm="Delete orphaned torrent and its files?"
+                            hx-swap="none"
+                            hx-on::after-request="showToast(event)">
+                        <svg class="download-action-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                    </button>
+                </div>
+            </div>
+            {{ end }}
+        </div>
+    </section>
+    {{ end }}
 </div>
 {{ end }}
 

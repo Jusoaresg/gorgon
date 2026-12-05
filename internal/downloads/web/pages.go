@@ -26,14 +26,17 @@ import (
 	"github.com/labstack/echo/v4"
 )
 
+const orphanMinAge = 5 * time.Minute
+
 type DownloadsData struct {
-	Items        []service.DownloadItem
-	Summary      service.DownloadsSummary
-	ErrorMessage string
+	Items            []service.DownloadItem
+	OrphanedTorrents []schema.CheckTorrentResponse
+	Summary          service.DownloadsSummary
+	ErrorMessage     string
 }
 
 func (h *Handler) DownloadsRoute(c echo.Context) error {
-	items, summary, err := h.fetchDownloadItems()
+	items, orphans, summary, err := h.fetchDownloadItems()
 	errorMessage := ""
 	if err != nil {
 		errorMessage = "Unable to reach the torrent client. Configure qBittorrent in Settings."
@@ -43,18 +46,66 @@ func (h *Handler) DownloadsRoute(c echo.Context) error {
 		Layout:    "layout",
 		Default:   "downloads",
 		Templates: map[string]string{"download-items": "download-items"},
-		Data:      DownloadsData{Items: items, Summary: summary, ErrorMessage: errorMessage},
+		Data:      DownloadsData{Items: items, OrphanedTorrents: orphans, Summary: summary, ErrorMessage: errorMessage},
 		Styles:    []string{"downloads.css"},
 	})
 }
 
 func (h *Handler) DownloadsItemsHTMX(c echo.Context) error {
-	items, summary, err := h.fetchDownloadItems()
+	items, orphans, summary, err := h.fetchDownloadItems()
 	if err != nil {
 		return c.Render(http.StatusOK, "download-items", views.PageData{Data: DownloadsData{Items: []service.DownloadItem{}}})
 	}
 
-	return c.Render(http.StatusOK, "download-items", views.PageData{Data: DownloadsData{Items: items, Summary: summary}})
+	return c.Render(http.StatusOK, "download-items", views.PageData{Data: DownloadsData{Items: items, OrphanedTorrents: orphans, Summary: summary}})
+}
+
+func (h *Handler) CleanOrphanedDownloads(c echo.Context) error {
+	logger := config.GetLogger()
+
+	torrentService, err := qbittorrentService.NewQBittorrentService(logger)
+	if err != nil {
+		logger.Error("failed to create qbittorrent service for cleaning orphaned torrents", slog.String("error", err.Error()))
+		return c.Render(http.StatusOK, "download-items", views.PageData{Data: DownloadsData{
+			Items:        []service.DownloadItem{},
+			ErrorMessage: "Unable to reach the torrent client. Configure qBittorrent in Settings.",
+		}})
+	}
+
+	var torrents []schema.CheckTorrentResponse
+	if err := torrentService.CheckTorrentsWithCategory("all", "gorgon", &torrents); err != nil {
+		logger.Error("failed to fetch torrents for cleaning orphaned torrents", slog.String("error", err.Error()))
+		return c.Render(http.StatusOK, "download-items", views.PageData{Data: DownloadsData{
+			Items:        []service.DownloadItem{},
+			ErrorMessage: "Unable to reach the torrent client. Configure qBittorrent in Settings.",
+		}})
+	}
+
+	orphans, err := h.Service.FindOrphanedTorrents(torrents, orphanMinAge, time.Now())
+	if err != nil {
+		logger.Error("failed to identify orphaned torrents", slog.String("error", err.Error()))
+	} else if len(orphans) > 0 {
+		hashes := make([]string, 0, len(orphans))
+		for _, orphan := range orphans {
+			hashes = append(hashes, orphan.Hash)
+		}
+		if err := torrentService.DeleteTorrents(hashes, true); err != nil {
+			logger.Error("failed to delete orphaned torrents", slog.Int("count", len(hashes)), slog.String("error", err.Error()))
+		} else {
+			logger.Info("cleaned orphaned torrents manually", slog.Int("count", len(hashes)), slog.Any("hashes", hashes))
+		}
+	}
+
+	items, remainingOrphans, summary, fetchErr := h.fetchDownloadItems()
+	if fetchErr != nil {
+		return c.Render(http.StatusOK, "download-items", views.PageData{Data: DownloadsData{Items: []service.DownloadItem{}}})
+	}
+
+	return c.Render(http.StatusOK, "download-items", views.PageData{Data: DownloadsData{
+		Items:            items,
+		OrphanedTorrents: remainingOrphans,
+		Summary:          summary,
+	}})
 }
 
 func (h *Handler) PauseDownload(c echo.Context) error {
@@ -353,26 +404,32 @@ func (h *Handler) BlacklistDownload(c echo.Context) error {
 	return nil
 }
 
-func (h *Handler) fetchDownloadItems() ([]service.DownloadItem, service.DownloadsSummary, error) {
+func (h *Handler) fetchDownloadItems() ([]service.DownloadItem, []schema.CheckTorrentResponse, service.DownloadsSummary, error) {
 	logger := config.GetLogger()
 
 	torrentService, err := qbittorrentService.NewQBittorrentService(logger)
 	if err != nil {
 		logger.Warn("failed to create qbittorrent service for downloads page", slog.String("error", err.Error()))
-		return []service.DownloadItem{}, service.DownloadsSummary{}, err
+		return []service.DownloadItem{}, []schema.CheckTorrentResponse{}, service.DownloadsSummary{}, err
 	}
 
 	var torrents []schema.CheckTorrentResponse
 	if err := torrentService.CheckTorrentsWithCategory("all", "gorgon", &torrents); err != nil {
 		logger.Warn("failed to fetch torrents for downloads page", slog.String("error", err.Error()))
-		return []service.DownloadItem{}, service.DownloadsSummary{}, err
+		return []service.DownloadItem{}, []schema.CheckTorrentResponse{}, service.DownloadsSummary{}, err
 	}
 
 	items, err := h.Service.BuildDownloads(torrents)
 	if err != nil {
-		return []service.DownloadItem{}, service.DownloadsSummary{}, err
+		return []service.DownloadItem{}, []schema.CheckTorrentResponse{}, service.DownloadsSummary{}, err
+	}
+
+	orphans, err := h.Service.FindOrphanedTorrents(torrents, orphanMinAge, time.Now())
+	if err != nil {
+		logger.Warn("failed to find orphaned torrents for downloads page", slog.String("error", err.Error()))
+		orphans = []schema.CheckTorrentResponse{}
 	}
 
 	summary := h.Service.ComputeSummary(items)
-	return items, summary, nil
+	return items, orphans, summary, nil
 }

@@ -2,6 +2,7 @@ package schemas
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 )
 
@@ -15,6 +16,9 @@ type ConfigFile struct {
 	QBittorrentUsername       string `json:"qBittorrentUsername"`
 	QBittorrentPassword       string `json:"qBittorrentPassword"`
 	QBittorrentDownloadFolder string `json:"qBittorrentDownloadFolder"`
+
+	AutoCleanOrphanedTorrents bool `json:"auto_clean_orphaned_torrents"`
+	OrphanCleanupAgeHours     int  `json:"orphan_cleanup_age_hours"`
 
 	DefaultShowInfoFolder string `json:"defaultShowInfoFolder"`
 	ShowsFolder           string `json:"showsFolder"`
@@ -48,6 +52,22 @@ func (b *FlexBool) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+type FlexInt int
+
+func (n *FlexInt) UnmarshalJSON(data []byte) error {
+	s := strings.TrimSpace(strings.Trim(string(data), "\""))
+	if s == "" || strings.EqualFold(s, "null") {
+		*n = 0
+		return nil
+	}
+	v, err := strconv.Atoi(s)
+	if err != nil {
+		return err
+	}
+	*n = FlexInt(v)
+	return nil
+}
+
 // NOTE: For patch route
 type UpdateConfigInput struct {
 	ProwlarrApiKey *string `json:"prowlarrApiKey"`
@@ -59,6 +79,9 @@ type UpdateConfigInput struct {
 	QBittorrentUsername       *string `json:"qBittorrentUsername"`
 	QBittorrentPassword       *string `json:"qBittorrentPassword"`
 	QBittorrentDownloadFolder *string `json:"qBittorrentDownloadFolder"`
+
+	AutoCleanOrphanedTorrents *FlexBool `json:"auto_clean_orphaned_torrents"`
+	OrphanCleanupAgeHours     *FlexInt  `json:"orphan_cleanup_age_hours"`
 
 	DefaultShowInfoFolder *string `json:"defaultShowInfoFolder"`
 	ShowsFolder           *string `json:"showsFolder"`
@@ -91,6 +114,12 @@ func setFlexBool(dst *bool, src *FlexBool) {
 	}
 }
 
+func setFlexInt(dst *int, src *FlexInt) {
+	if src != nil {
+		*dst = int(*src)
+	}
+}
+
 func (c *ConfigFile) Apply(input *UpdateConfigInput) {
 	setString(&c.ProwlarrApiKey, input.ProwlarrApiKey)
 	setString(&c.ProwlarrHost, input.ProwlarrHost)
@@ -101,6 +130,12 @@ func (c *ConfigFile) Apply(input *UpdateConfigInput) {
 	setString(&c.QBittorrentUsername, input.QBittorrentUsername)
 	setString(&c.QBittorrentPassword, input.QBittorrentPassword)
 	setString(&c.QBittorrentDownloadFolder, input.QBittorrentDownloadFolder)
+
+	setFlexBool(&c.AutoCleanOrphanedTorrents, input.AutoCleanOrphanedTorrents)
+	setFlexInt(&c.OrphanCleanupAgeHours, input.OrphanCleanupAgeHours)
+	if c.AutoCleanOrphanedTorrents && c.OrphanCleanupAgeHours < 1 {
+		c.OrphanCleanupAgeHours = 1
+	}
 
 	setString(&c.DefaultShowInfoFolder, input.DefaultShowInfoFolder)
 	setString(&c.ShowsFolder, input.ShowsFolder)

@@ -21,9 +21,10 @@ import (
 )
 
 type renderData struct {
-	Items        []service.DownloadItem
-	Summary      service.DownloadsSummary
-	ErrorMessage string
+	Items            []service.DownloadItem
+	OrphanedTorrents []schema.CheckTorrentResponse
+	Summary          service.DownloadsSummary
+	ErrorMessage     string
 }
 
 func TestRenderDownloadsPage(t *testing.T) {
@@ -234,6 +235,44 @@ func TestRenderDownloadsEmpty(t *testing.T) {
 	if !bytes.Contains(buf.Bytes(), []byte("No active downloads")) {
 		t.Errorf("expected empty state, got:\n%s", buf.String())
 	}
+	if bytes.Contains(buf.Bytes(), []byte("Orphaned Torrents")) {
+		t.Errorf("should not render Orphaned Torrents section when empty")
+	}
+}
+
+func TestRenderDownloadsOrphanedSection(t *testing.T) {
+	tmpl := NewTemplate()
+
+	orphans := []schema.CheckTorrentResponse{
+		{
+			Name:     "Old.Show.S01E01.1080p",
+			Hash:     "orphanhash1",
+			State:    "stalledUP",
+			Category: "gorgon",
+			Size:     1073741824,
+			AddedOn:  1700000000,
+		},
+	}
+
+	var buf bytes.Buffer
+	if err := tmpl.templates.ExecuteTemplate(&buf, "download-items", PageData{Data: renderData{OrphanedTorrents: orphans}}); err != nil {
+		t.Fatalf("failed to render download-items with orphans: %v", err)
+	}
+
+	out := buf.String()
+	for _, want := range []string{
+		"Orphaned Torrents",
+		"Clean All Orphaned",
+		`hx-post="/front/downloads/orphans/clean"`,
+		"hx-confirm=",
+		"Old.Show.S01E01.1080p",
+		"1.0 GB",
+		`hx-vals='{"hash": "orphanhash1"}'`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("rendered orphaned section missing %q\n---\n%s", want, out)
+		}
+	}
 }
 
 func TestRenderFilterSettings(t *testing.T) {
@@ -365,10 +404,12 @@ func TestRenderTorrentSettings(t *testing.T) {
 	tmpl := NewTemplate()
 
 	data := schemas.ConfigFile{
-		QBittorrentHost:     "http://localhost",
-		QBittorrentPort:     "9191",
-		QBittorrentUsername: "admin",
-		QBittorrentPassword: "secretpassword",
+		QBittorrentHost:           "http://localhost",
+		QBittorrentPort:           "9191",
+		QBittorrentUsername:       "admin",
+		QBittorrentPassword:       "secretpassword",
+		AutoCleanOrphanedTorrents: true,
+		OrphanCleanupAgeHours:     48,
 	}
 
 	var buf bytes.Buffer
@@ -387,6 +428,11 @@ func TestRenderTorrentSettings(t *testing.T) {
 		"qbittorrentPassword",
 		"secretpassword",
 		"Save Client Settings",
+		"Orphaned Torrents Cleanup",
+		"auto_clean_orphaned_torrents",
+		"orphan_cleanup_age_hours",
+		"48",
+		"Save Cleanup Settings",
 	} {
 		if !bytes.Contains(buf.Bytes(), []byte(want)) {
 			t.Errorf("rendered torrentSettings missing %q", want)

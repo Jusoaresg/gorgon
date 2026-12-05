@@ -103,3 +103,32 @@ func TestUpdateAppConfig_Success(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "America/Sao_Paulo", resp.Data.Timezone)
 }
+
+func TestUpdateAppConfig_OrphanCleanupSettings(t *testing.T) {
+	h, cleanup := newTestHandler(t)
+	defer cleanup()
+
+	body := []byte(`{"auto_clean_orphaned_torrents":true,"orphan_cleanup_age_hours":"12"}`)
+	req := httptest.NewRequest(http.MethodPatch, "/api/v1/app/config", bytes.NewReader(body))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := echo.New().NewContext(req, rec)
+
+	err := h.UpdateAppConfig(c)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, rec.Result().StatusCode)
+
+	reqGet := httptest.NewRequest(http.MethodGet, "/api/v1/app/config", nil)
+	recGet := httptest.NewRecorder()
+	cGet := echo.New().NewContext(reqGet, recGet)
+
+	err = h.GetAppConfig(cGet)
+	require.NoError(t, err)
+
+	var resp struct {
+		Data schemas.ConfigFile `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(recGet.Body.Bytes(), &resp))
+	assert.True(t, resp.Data.AutoCleanOrphanedTorrents)
+	assert.Equal(t, 12, resp.Data.OrphanCleanupAgeHours)
+}

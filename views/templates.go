@@ -185,6 +185,9 @@ func NewTemplate() *Template {
 			}
 			return fmt.Sprintf("%ds", s)
 		},
+		"formatAge": func(unixTime int64) string {
+			return formatAgeAt(unixTime, time.Now())
+		},
 		"toPercent": func(progress float32) int {
 			pct := int(progress * 100)
 			if pct < 0 {
@@ -219,6 +222,8 @@ func NewTemplate() *Template {
 				return "Error"
 			case "missingFiles":
 				return "Missing Files"
+			case "unknown":
+				return "Unknown"
 			default:
 				s := strings.ToLower(state)
 				if strings.Contains(s, "pause") || strings.Contains(s, "stop") {
@@ -308,6 +313,23 @@ func formatSizeBytes(size float64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.1f %cB", size/div, "KMGTPE"[exp])
+}
+
+func formatAgeAt(unixTime int64, now time.Time) string {
+	if unixTime <= 0 {
+		return "Unknown"
+	}
+	d := now.Sub(time.Unix(unixTime, 0))
+	if d < time.Minute {
+		return "just now"
+	}
+	if d < time.Hour {
+		return fmt.Sprintf("%dm ago", int(d.Minutes()))
+	}
+	if d < 24*time.Hour {
+		return fmt.Sprintf("%dh ago", int(d.Hours()))
+	}
+	return fmt.Sprintf("%dd ago", int(d.Hours()/24))
 }
 
 func formatAirTimeUnix(airstamp int64) string {
