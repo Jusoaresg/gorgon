@@ -41,15 +41,19 @@ var subtitleExtensions = map[string]bool{
 	".idx": true,
 }
 
-func isVideoFile(name string) bool {
+func IsVideoFile(name string) bool {
 	return videoExtensions[strings.ToLower(filepath.Ext(name))]
 }
 
-func isSubtitleFile(name string) bool {
+func IsSubtitleFile(name string) bool {
 	return subtitleExtensions[strings.ToLower(filepath.Ext(name))]
 }
 
-func isInSampleDir(name string) bool {
+func IsMediaFile(name string) bool {
+	return IsVideoFile(name) || IsSubtitleFile(name)
+}
+
+func IsInSampleDir(name string) bool {
 	normalized := strings.ReplaceAll(name, "\\", "/")
 	parts := strings.Split(normalized, "/")
 	for i := 0; i < len(parts)-1; i++ {
@@ -60,7 +64,7 @@ func isInSampleDir(name string) bool {
 	return false
 }
 
-func hasSampleToken(name string) bool {
+func HasSampleToken(name string) bool {
 	base := filepath.Base(strings.ReplaceAll(name, "\\", "/"))
 	stem := strings.TrimSuffix(base, filepath.Ext(base))
 	tokens := strings.FieldsFunc(strings.ToLower(stem), func(r rune) bool {
@@ -83,17 +87,17 @@ func FilterMediaContents(contents []epContentModel.EpisodeContent) []epContentMo
 	var subtitles []epContentModel.EpisodeContent
 
 	for _, c := range contents {
-		if isVideoFile(c.Name) {
-			if isInSampleDir(c.Name) {
+		if IsVideoFile(c.Name) {
+			if IsInSampleDir(c.Name) {
 				continue
 			}
-			if hasSampleToken(c.Name) {
+			if HasSampleToken(c.Name) {
 				sampleNameVideos = append(sampleNameVideos, c)
 			} else {
 				nonSampleVideos = append(nonSampleVideos, c)
 			}
-		} else if isSubtitleFile(c.Name) {
-			if isInSampleDir(c.Name) {
+		} else if IsSubtitleFile(c.Name) {
+			if IsInSampleDir(c.Name) {
 				continue
 			}
 			subtitles = append(subtitles, c)
@@ -184,7 +188,7 @@ func UniqueSymlinkPathForEpisode(showsFolder, showName string, episode episodeMo
 	ext := filepath.Ext(base)
 	baseNoExt := strings.TrimSuffix(base, ext)
 
-	if isSubtitleFile(episodeContent.Name) {
+	if IsSubtitleFile(episodeContent.Name) {
 		if tag := extractSubtitleTag(episodeContent.Name); tag != "" {
 			candidate := filepath.Join(dir, fitFileName(baseNoExt, "."+tag+ext, maxFileNameBytes))
 			if !usedPaths[candidate] {

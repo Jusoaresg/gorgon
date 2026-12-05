@@ -200,3 +200,62 @@ func matchAnimeEpisode(name string, targetEpisode int) bool {
 
 	return false
 }
+
+// ExtractExplicitSeasonFromPath checks if a path or folder name contains an explicit season
+// marker such as "Season 2", "S02", or "2nd Season".
+func ExtractExplicitSeasonFromPath(name string) (int, bool) {
+	if ok, s := extractExplicitSeason(name); ok {
+		return s, true
+	}
+	return 0, false
+}
+
+// HasExplicitSeason checks whether releaseName already specifies a season (via SxxExx or Season X).
+func HasExplicitSeason(releaseName string) bool {
+	cleanName := sanitizeReleaseName(releaseName)
+	if cleanName == "" {
+		return false
+	}
+	if ok, _, _, _ := extractStandardSeasonEp(cleanName); ok {
+		return true
+	}
+	cleaned := cleanTokens(cleanName)
+	ok, _ := extractExplicitSeason(cleaned)
+	return ok
+}
+
+// ExtractAbsoluteEpisode extracts an absolute episode number from an anime-style filename
+// when no explicit season is present (e.g. "Naruto - 105.mkv" -> 105).
+func ExtractAbsoluteEpisode(releaseName string) (int, bool) {
+	cleanName := sanitizeReleaseName(releaseName)
+	if cleanName == "" {
+		return 0, false
+	}
+	if ok, _, _, _ := extractStandardSeasonEp(cleanName); ok {
+		return 0, false
+	}
+	cleaned := cleanTokens(cleanName)
+	if hasSeason, _ := extractExplicitSeason(cleaned); hasSeason {
+		return 0, false
+	}
+
+	if ok, epStart, epEnd := extractStandardEpOnly(cleaned); ok && epStart > 0 && epEnd == 0 {
+		return epStart, true
+	}
+	if m := animeEpisodeHyphenRe.FindStringSubmatch(cleaned); len(m) > 1 {
+		if ep, err := strconv.Atoi(m[1]); err == nil && ep > 0 {
+			return ep, true
+		}
+	}
+	if m := animeEpisodeWordRe.FindStringSubmatch(cleaned); len(m) > 1 {
+		if ep, err := strconv.Atoi(m[1]); err == nil && ep > 0 {
+			return ep, true
+		}
+	}
+	if m := animeEpisodeBracketRe.FindStringSubmatch(cleaned); len(m) > 1 {
+		if ep, err := strconv.Atoi(m[1]); err == nil && ep > 0 {
+			return ep, true
+		}
+	}
+	return 0, false
+}
