@@ -330,3 +330,30 @@
 		overflow: hidden;
 	}
 }
+
+.sidebar-logout-form {
+	margin-top: 0.75rem;
+}
+
+.sidebar-logout-btn {
+	width: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.45rem;
+	padding: 0.48rem 0.75rem;
+	border-radius: 7px;
+	border: 1px solid rgba(255, 255, 255, 0.08);
+	background: rgba(255, 255, 255, 0.03);
+	color: var(--text-secondary);
+	font-size: 0.78rem;
+	font-weight: 500;
+	cursor: pointer;
+	transition: all 0.2s ease;
+}
+
+.sidebar-logout-btn:hover {
+	background: rgba(239, 68, 68, 0.14);
+	border-color: rgba(239, 68, 68, 0.35);
+	color: #fca5a5;
+}

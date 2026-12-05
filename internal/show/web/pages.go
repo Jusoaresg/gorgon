@@ -258,6 +258,7 @@ const (
 	TelegramSettings
 	FilterSettings
 	BlacklistSettings
+	SecuritySettings
 )
 
 var SettingTypes = map[string]SettingType{
@@ -267,6 +268,7 @@ var SettingTypes = map[string]SettingType{
 	"telegram":  TelegramSettings,
 	"filter":    FilterSettings,
 	"blacklist": BlacklistSettings,
+	"security":  SecuritySettings,
 }
 
 type SettingsData struct {

@@ -1,0 +1,159 @@
+{{ define "securitySettings" }}
+<div class="settings-content">
+    <!-- Web UI & API Authentication Section -->
+    <section id="security-auth" class="settings-section">
+        <div class="section-header">
+            <div class="section-icon">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path>
+                </svg>
+            </div>
+            <div>
+                <h3>Authentication & Security</h3>
+                <p>Protect the Web UI and API with session cookies and API keys (disabled by default)</p>
+            </div>
+        </div>
+        <div class="section-body">
+            <form
+                id="gorgon-security-form"
+                hx-patch="/api/v1/app/config"
+                hx-ext="json-enc-custom"
+                parse-types="true"
+                empty-as-null="true"
+                hx-swap="none"
+                hx-on::after-request="showToast(event)"
+            >
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input
+                            type="checkbox"
+                            id="authEnabled"
+                            name="authEnabled"
+                            value="true"
+                            {{ if .AuthEnabled }}checked{{ end }}
+                        >
+                        <span>Enable Authentication</span>
+                    </label>
+                    <small class="text-secondary" style="display: block; margin-top: 0.35rem; font-size: 0.825rem;">
+                        When enabled, all Web UI pages require signing in via <code>/login</code> and <code>/api/v1/*</code> requires a session cookie or API key.
+                    </small>
+                </div>
+
+                <div class="form-group">
+                    <label for="authUsername">Username</label>
+                    <input
+                        type="text"
+                        id="authUsername"
+                        name="authUsername"
+                        placeholder="admin"
+                        value="{{ .AuthUsername }}"
+                        autocomplete="username"
+                    >
+                </div>
+
+                <div class="form-group">
+                    <label for="authPassword">
+                        Password
+                        {{ if .AuthPasswordHash }}
+                        <span class="blacklist-ep-badge" style="margin-left: 0.5rem;">Password configured</span>
+                        {{ end }}
+                    </label>
+                    <input
+                        type="password"
+                        id="authPassword"
+                        name="authPassword"
+                        placeholder="{{ if .AuthPasswordHash }}Leave blank to keep current password{{ else }}Set a password before enabling authentication{{ end }}"
+                        autocomplete="new-password"
+                    >
+                    <small class="text-secondary" style="display: block; margin-top: 0.35rem; font-size: 0.825rem;">
+                        Stored securely as a bcrypt hash and never saved or returned in plain text.
+                    </small>
+                </div>
+
+                <div class="form-group">
+                    <label class="checkbox-label">
+                        <input
+                            type="checkbox"
+                            id="authPublicHealth"
+                            name="authPublicHealth"
+                            value="true"
+                            {{ if .AuthPublicHealth }}checked{{ end }}
+                        >
+                        <span>Allow Public Healthcheck Endpoint (<code>/health</code>)</span>
+                    </label>
+                    <small class="text-secondary" style="display: block; margin-top: 0.35rem; font-size: 0.825rem;">
+                        Keep enabled for Docker <code>HEALTHCHECK</code> and uptime monitors without credentials.
+                    </small>
+                </div>
+
+                <div class="form-actions">
+                    <button class="btn btn-primary" type="submit">
+                        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" width="16" height="16">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path>
+                        </svg>
+                        Save Security Settings
+                    </button>
+                </div>
+            </form>
+        </div>
+    </section>
+
+    <!-- API Key Management Section -->
+    <section id="security-apikey" class="settings-section">
+        <div class="section-header">
+            <div class="section-icon">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"></path>
+                </svg>
+            </div>
+            <div>
+                <h3>API Key</h3>
+                <p>Authenticate external scripts and integrations against <code>/api/v1/*</code></p>
+            </div>
+        </div>
+        <div class="section-body">
+            <div class="form-group">
+                <label for="authApiKeyDisplay">Current API Key</label>
+                <div style="display: flex; gap: 0.5rem;">
+                    <input
+                        type="text"
+                        id="authApiKeyDisplay"
+                        readonly
+                        value="{{ .AuthApiKey }}"
+                        placeholder="Click Rotate API Key to generate"
+                        style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace;"
+                    >
+                    <button type="button" class="btn btn-secondary" onclick="copyApiKey()">Copy</button>
+                    <button type="button" class="btn btn-primary" onclick="rotateApiKey()">Rotate API Key</button>
+                </div>
+                <small class="text-secondary" style="display: block; margin-top: 0.45rem; font-size: 0.825rem;">
+                    Pass via <code>X-Api-Key: &lt;key&gt;</code> or <code>Authorization: Bearer &lt;key&gt;</code> header.
+                </small>
+            </div>
+        </div>
+    </section>
+</div>
+
+<script>
+    function copyApiKey() {
+        const input = document.getElementById('authApiKeyDisplay');
+        if (!input || !input.value) return;
+        navigator.clipboard.writeText(input.value);
+    }
+
+    async function rotateApiKey() {
+        if (!confirm('Generate a new API key? Existing API clients using the old key will stop working.')) {
+            return;
+        }
+        try {
+            const resp = await fetch('/api/v1/auth/rotate-api-key', { method: 'POST' });
+            const json = await resp.json();
+            if (resp.ok && json.data && json.data.authApiKey) {
+                document.getElementById('authApiKeyDisplay').value = json.data.authApiKey;
+            }
+        } catch (err) {
+            console.error('Failed to rotate API key', err);
+        }
+    }
+</script>
+{{ end }}

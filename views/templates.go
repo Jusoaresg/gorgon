@@ -169,6 +169,9 @@ func NewTemplate() *Template {
 		"appTimezoneName": func() string {
 			return config.GetAppTimezoneName()
 		},
+		"isAuthEnabled": func() bool {
+			return config.GetAppConfig().AuthEnabled
+		},
 		"formatBytes": func(value any) string {
 			var size float64
 			switch v := value.(type) {

@@ -1,0 +1,142 @@
+{{ define "login" }}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign In - Gorgon</title>
+    <link href="/static/css/style.css" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            background: radial-gradient(circle at top, #1d1429 0%, #0d0914 70%);
+            font-family: 'Inter', sans-serif;
+            color: var(--text-primary, #f3f4f6);
+        }
+        .login-card {
+            width: 100%;
+            max-width: 400px;
+            margin: 1.5rem;
+            padding: 2.25rem;
+            background: var(--secondary-bg, #16111f);
+            border: 1px solid var(--border-color, rgba(255, 255, 255, 0.08));
+            border-radius: 16px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+        }
+        .login-brand {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 0.75rem;
+            margin-bottom: 1.5rem;
+        }
+        .login-logo {
+            width: 38px;
+            height: 38px;
+            color: var(--accent-purple, #8b5cf6);
+            filter: drop-shadow(0 0 10px rgba(139, 92, 246, 0.45));
+        }
+        .login-brand h1 {
+            margin: 0;
+            font-size: 1.5rem;
+            font-weight: 800;
+            letter-spacing: 0.06em;
+        }
+        .login-subtitle {
+            text-align: center;
+            color: var(--text-secondary, #9ca3af);
+            font-size: 0.88rem;
+            margin: 0 0 1.5rem 0;
+        }
+        .login-error {
+            background: rgba(239, 68, 68, 0.14);
+            border: 1px solid rgba(239, 68, 68, 0.35);
+            color: #fca5a5;
+            padding: 0.75rem 0.9rem;
+            border-radius: 8px;
+            font-size: 0.85rem;
+            margin-bottom: 1.25rem;
+        }
+        .login-field {
+            margin-bottom: 1.1rem;
+        }
+        .login-field label {
+            display: block;
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: var(--text-secondary, #d1d5db);
+            margin-bottom: 0.4rem;
+        }
+        .login-field input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 0.72rem 0.9rem;
+            border-radius: 8px;
+            border: 1px solid var(--border-color, rgba(255, 255, 255, 0.12));
+            background: rgba(0, 0, 0, 0.28);
+            color: var(--text-primary, #f9fafb);
+            font-size: 0.92rem;
+            outline: none;
+            transition: border-color 0.2s;
+        }
+        .login-field input:focus {
+            border-color: var(--accent-purple, #8b5cf6);
+        }
+        .login-submit {
+            width: 100%;
+            margin-top: 0.5rem;
+            padding: 0.8rem 1rem;
+            border: none;
+            border-radius: 8px;
+            background: linear-gradient(135deg, #8b5cf6, #7c3aed);
+            color: #fff;
+            font-size: 0.95rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: opacity 0.2s, transform 0.1s;
+        }
+        .login-submit:hover {
+            opacity: 0.95;
+        }
+        .login-submit:active {
+            transform: scale(0.99);
+        }
+    </style>
+</head>
+<body>
+    <div class="login-card">
+        <div class="login-brand">
+            <svg class="login-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"></path>
+            </svg>
+            <h1>GORGON</h1>
+        </div>
+        <p class="login-subtitle">Sign in to manage your TV series library</p>
+
+        {{ if .Error }}
+        <div class="login-error" role="alert">{{ .Error }}</div>
+        {{ end }}
+
+        <form method="POST" action="/login">
+            <input type="hidden" name="next" value="{{ .Next }}">
+            <div class="login-field">
+                <label for="username">Username</label>
+                <input type="text" id="username" name="username" required autofocus autocomplete="username" placeholder="admin">
+            </div>
+            <div class="login-field">
+                <label for="password">Password</label>
+                <input type="password" id="password" name="password" required autocomplete="current-password" placeholder="Enter your password">
+            </div>
+            <button type="submit" class="login-submit">Sign In</button>
+        </form>
+    </div>
+</body>
+</html>
+{{ end }}
