@@ -46,6 +46,7 @@ func CheckTorrentInfoByHash(c echo.Context) error {
 	if err := torrentService.CheckTorrentsWithHash(status, hash, &response); err != nil {
 		logger.Error("Error while getting torrent info by hash", slog.String("error", err.Error()))
 		schemas.SendError(c, 500, fmt.Sprintf("Error get torrent info by hash: %s", err.Error()))
+		return nil
 	}
 
 	logger.Info("Check Torrent info by hash request successfully", slog.Any("response", response))

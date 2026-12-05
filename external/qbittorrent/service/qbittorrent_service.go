@@ -96,6 +96,13 @@ func (q *QBittorrentService) IsAuthenticated() bool {
 }
 
 func (q *QBittorrentService) Login(request *schema.QBittorrentLoginRequest) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	return q.loginLocked(request)
+}
+
+func (q *QBittorrentService) loginLocked(request *schema.QBittorrentLoginRequest) error {
 	form := url.Values{}
 	form.Add("username", request.Username)
 	form.Add("password", request.Password)
@@ -180,7 +187,7 @@ func (q *QBittorrentService) EnsureAuthenticated() error {
 		Password: q.password,
 	}
 
-	if err := q.Login(&req); err != nil {
+	if err := q.loginLocked(&req); err != nil {
 		return fmt.Errorf("error while logging on qbittorrent: %w", err)
 	}
 
@@ -201,7 +208,7 @@ func (q *QBittorrentService) Reauthenticate(oldSID string) error {
 		Username: q.username,
 		Password: q.password,
 	}
-	return q.Login(&req)
+	return q.loginLocked(&req)
 }
 
 func (q *QBittorrentService) cookieHeader() string {
@@ -270,6 +277,8 @@ func (q *QBittorrentService) doAuthenticatedRequest(request func() (*http.Respon
 		return nil, err
 	}
 
+	oldSID := q.currentSID()
+
 	resp, err := request()
 	if err != nil {
 		return nil, err
@@ -279,7 +288,6 @@ func (q *QBittorrentService) doAuthenticatedRequest(request func() (*http.Respon
 		return resp, nil
 	}
 
-	oldSID := q.currentSID()
 	resp.Body.Close()
 
 	if err := q.Reauthenticate(oldSID); err != nil {
@@ -303,10 +311,16 @@ func (q *QBittorrentService) doAuthenticatedRequest(request func() (*http.Respon
 	return resp, nil
 }
 
+func normalizeHash(hash string) string {
+	return strings.ToLower(strings.TrimSpace(hash))
+}
+
 func (q *QBittorrentService) AddTorrent(torrentUrl string) error {
-	var addResp addTorrentResponse
+	var rawBody string
 
 	resp, err := q.doAuthenticatedRequest(func() (*http.Response, error) {
+		rawBody = ""
+
 		var requestBody bytes.Buffer
 		writer := multipart.NewWriter(&requestBody)
 
@@ -323,7 +337,7 @@ func (q *QBittorrentService) AddTorrent(torrentUrl string) error {
 			"Referer":      fmt.Sprintf("%s:%s", q.host, q.port),
 		}
 
-		return q.APIService.Post("/api/v2/torrents/add", requestBody.Bytes(), &addResp, headers)
+		return q.APIService.Post("/api/v2/torrents/add", requestBody.Bytes(), &rawBody, headers)
 	})
 	if err != nil {
 		return err
@@ -338,8 +352,18 @@ func (q *QBittorrentService) AddTorrent(torrentUrl string) error {
 		return fmt.Errorf("failed to add torrent (status=%d)", resp.StatusCode)
 	}
 
-	if addResp.FailureCount > 0 {
-		return fmt.Errorf("failed to add torrent (failures=%d)", addResp.FailureCount)
+	trimmed := strings.TrimSpace(rawBody)
+	if trimmed == "Fails." {
+		return fmt.Errorf("failed to add torrent: qbittorrent rejected the torrent (body=%q)", trimmed)
+	}
+	if strings.HasPrefix(trimmed, "{") {
+		var addResp addTorrentResponse
+		if err := json.Unmarshal([]byte(trimmed), &addResp); err != nil {
+			return fmt.Errorf("failed to decode add torrent response: %w", err)
+		}
+		if addResp.FailureCount > 0 {
+			return fmt.Errorf("failed to add torrent (failures=%d)", addResp.FailureCount)
+		}
 	}
 
 	return nil
@@ -358,7 +382,7 @@ func (q *QBittorrentService) DeleteTorrents(hashes []string, deleteFile bool) er
 	normalized := make([]string, 0, len(hashes))
 	seen := make(map[string]struct{}, len(hashes))
 	for _, h := range hashes {
-		clean := strings.ToLower(strings.TrimSpace(h))
+		clean := normalizeHash(h)
 		if clean == "" {
 			continue
 		}
@@ -403,9 +427,14 @@ func (q *QBittorrentService) DeleteTorrents(hashes []string, deleteFile bool) er
 }
 
 func (q *QBittorrentService) PauseTorrent(hash string) error {
+	normalizedHash := normalizeHash(hash)
+	if normalizedHash == "" {
+		return errors.New("torrent hash is required")
+	}
+
 	resp, err := q.doAuthenticatedRequest(func() (*http.Response, error) {
 		form := url.Values{}
-		form.Add("hashes", hash)
+		form.Add("hashes", normalizedHash)
 
 		headers := map[string]string{
 			"Content-Type": "application/x-www-form-urlencoded",
@@ -436,9 +465,14 @@ func (q *QBittorrentService) PauseTorrent(hash string) error {
 }
 
 func (q *QBittorrentService) ResumeTorrent(hash string) error {
+	normalizedHash := normalizeHash(hash)
+	if normalizedHash == "" {
+		return errors.New("torrent hash is required")
+	}
+
 	resp, err := q.doAuthenticatedRequest(func() (*http.Response, error) {
 		form := url.Values{}
-		form.Add("hashes", hash)
+		form.Add("hashes", normalizedHash)
 
 		headers := map[string]string{
 			"Content-Type": "application/x-www-form-urlencoded",
@@ -525,14 +559,26 @@ func (q *QBittorrentService) CheckTorrentsWithCategory(filter, category string, 
 }
 
 func (q *QBittorrentService) CheckTorrentsWithHash(filter, hash string, response *[]schema.CheckTorrentResponse) error {
+	normalizedHash := normalizeHash(hash)
+	if normalizedHash == "" {
+		if response != nil {
+			*response = []schema.CheckTorrentResponse{}
+		}
+		return nil
+	}
+
 	resp, err := q.doAuthenticatedRequest(func() (*http.Response, error) {
 		headers := map[string]string{
 			"Cookie":  q.cookieHeader(),
 			"Referer": fmt.Sprintf("%s:%s", q.host, q.port),
 		}
 
-		encodedHash := url.QueryEscape(hash)
-		endpoint := fmt.Sprintf("/api/v2/torrents/info?filter=%s&hashes=%s", filter, encodedHash)
+		params := url.Values{}
+		if filter != "" {
+			params.Add("filter", filter)
+		}
+		params.Add("hashes", normalizedHash)
+		endpoint := fmt.Sprintf("/api/v2/torrents/info?%s", params.Encode())
 
 		resp, err := q.APIService.GetWithHeadersRaw(endpoint, headers)
 		if err != nil {
@@ -569,13 +615,18 @@ func (q *QBittorrentService) CheckTorrentsWithHash(filter, hash string, response
 }
 
 func (q *QBittorrentService) GetContent(hash string) ([]model.EpisodeContent, error) {
+	normalizedHash := normalizeHash(hash)
+	if normalizedHash == "" {
+		return nil, errors.New("torrent hash is required")
+	}
+
 	resp, err := q.doAuthenticatedRequest(func() (*http.Response, error) {
 		headers := map[string]string{
 			"Cookie":  q.cookieHeader(),
 			"Referer": fmt.Sprintf("%s:%s", q.host, q.port),
 		}
 
-		endpoint := fmt.Sprintf("/api/v2/torrents/files?hash=%s", hash)
+		endpoint := fmt.Sprintf("/api/v2/torrents/files?hash=%s", url.QueryEscape(normalizedHash))
 
 		resp, err := q.APIService.GetWithHeadersRaw(endpoint, headers)
 		if err != nil {

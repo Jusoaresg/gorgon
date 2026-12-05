@@ -118,6 +118,27 @@ func EvaluateStalledTorrent(
 	return false, "", stalledSince, nextAmountLeft, nil
 }
 
+const torrentAddGracePeriod = 2 * time.Minute
+
+func isWithinAddGracePeriod(createdAt int64, now time.Time) bool {
+	if createdAt <= 0 {
+		return false
+	}
+	return now.Sub(time.Unix(createdAt, 0)) < torrentAddGracePeriod
+}
+
+func isTorrentReadyForImport(torrent schema.CheckTorrentResponse) bool {
+	if torrent.Progress < 1.0 {
+		return false
+	}
+	switch torrent.State {
+	case "moving", "checkingUP", "checkingDL", "checkingResumeData", "error", "missingFiles":
+		return false
+	default:
+		return true
+	}
+}
+
 func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *service.QBittorrentService) error {
 	if ep.ID > 0 {
 		unlock, acquired := concurrency.TryLockEpisode(ep.ID)
@@ -159,6 +180,15 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 		}
 
 		if len(anyTorrents) == 0 {
+			if isWithinAddGracePeriod(episodeTorrent.CreatedAt, time.Now()) {
+				logger.Debug(
+					"Torrent not yet visible in client; waiting for add grace period",
+					slog.Int64("episode_id", ep.ID),
+					slog.String("hash", episodeTorrent.Hash),
+				)
+				return nil
+			}
+
 			existingContents, _ := episodeContentRepo.ListByEpisodeId(ep.ID)
 			if episodeTorrent.HasPrevious() || len(existingContents) > 0 {
 				logger.Info(fmt.Sprintf("Upgrade torrent for episode S%02d E%02d %s no longer in torrent client, restoring previously downloaded episode.", ep.Season, ep.Number, ep.Name))
@@ -311,6 +341,17 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 		return nil
 	}
 	torrent := torrentResponse[0]
+
+	if !isTorrentReadyForImport(torrent) {
+		logger.Debug(
+			"Torrent not yet ready for import, retrying next tick",
+			slog.Int64("episode_id", ep.ID),
+			slog.String("hash", torrent.Hash),
+			slog.Float64("progress", float64(torrent.Progress)),
+			slog.String("state", torrent.State),
+		)
+		return nil
+	}
 
 	if strings.EqualFold(torrent.Hash, episodeTorrent.Hash) {
 		logger.Info(fmt.Sprintf("Episode S%02d E%02d %s found - Torrent: %s", ep.Season, ep.Number, ep.Name, torrent.Name))

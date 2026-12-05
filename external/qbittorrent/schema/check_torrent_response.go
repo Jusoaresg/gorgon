@@ -6,8 +6,8 @@ type CheckTorrentResponse struct {
 	State       string  `json:"state"`
 	TimeActive  int     `json:"time_active"`
 	Completed   int     `json:"completed"`
-	CompletedOn int     `json:"completedon"`
-	ContentPath string  `json:"contentpath"`
+	CompletedOn int     `json:"completion_on"`
+	ContentPath string  `json:"content_path"`
 	SavePath    string  `json:"save_path"`
 	Eta         int     `json:"eta"`
 	Hash        string  `json:"hash"`

@@ -45,6 +45,7 @@ func CheckTorrentInfo(c echo.Context) error {
 	if err := torrentService.CheckTorrents(status, &response); err != nil {
 		logger.Error("Error while getting torrent info", slog.String("error", err.Error()))
 		schemas.SendError(c, 500, fmt.Sprintf("Error get torrent info: %s", err.Error()))
+		return nil
 	}
 
 	logger.Info("Check Torrent info request successfully", slog.Any("response", response))

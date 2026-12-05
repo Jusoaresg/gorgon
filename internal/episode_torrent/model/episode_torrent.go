@@ -79,7 +79,7 @@ func FromSearchResponse(episodeID int64, r prowlarrSchema.SearchResponse, score 
 	}
 	return EpisodeTorrent{
 		EpisodeId:      episodeID,
-		Hash:           r.InfoHash,
+		Hash:           r.ResolvedInfoHash(),
 		Title:          r.Title,
 		Indexer:        r.Indexer,
 		InfoUrl:        r.InfoUrl,
@@ -98,7 +98,7 @@ func FromAddTorrentRequest(episodeID int64, r qbittorrentSchema.AddEpisodeTorren
 	}
 	return EpisodeTorrent{
 		EpisodeId:      episodeID,
-		Hash:           r.InfoHash,
+		Hash:           strings.ToLower(strings.TrimSpace(r.InfoHash)),
 		Title:          r.Title,
 		Indexer:        r.Indexer,
 		InfoUrl:        r.InfoUrl,
