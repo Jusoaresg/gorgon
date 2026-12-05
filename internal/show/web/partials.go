@@ -112,6 +112,12 @@ func (h *Handler) AddShowHTMX(c echo.Context) error {
 
 	show := showDto.ToModel()
 
+	filterSettingsRepo := filterSettingsRepository.NewFilterSettingsRepository(h.DB)
+	globalSettings, err := filterSettingsRepo.Get()
+	if err != nil {
+		globalSettings = filterSettingsModel.DefaultFilterSettings()
+	}
+
 	tx, err := h.DB.Beginx()
 	if err != nil {
 		return err
@@ -125,12 +131,6 @@ func (h *Handler) AddShowHTMX(c echo.Context) error {
 		return err
 	}
 	show.ID = showID
-
-	filterSettingsRepo := filterSettingsRepository.NewFilterSettingsRepository(h.DB)
-	globalSettings, err := filterSettingsRepo.Get()
-	if err != nil {
-		globalSettings = filterSettingsModel.DefaultFilterSettings()
-	}
 
 	showSettingsRepo := showSettingsRepository.NewShowSettingsRepository(h.DB)
 	showSettings := showSettingsModel.ShowSettings{
