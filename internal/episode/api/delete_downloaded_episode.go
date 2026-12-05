@@ -73,22 +73,43 @@ func (h *Handler) DeleteDownloadedEpisode(c echo.Context) error {
 	}
 
 	hashes := episodeTorrent.AllHashes()
-	if len(hashes) > 0 {
+	var hashesToDelete []string
+	isTorrentShared := false
+	for _, hash := range hashes {
+		otherCount, countErr := h.EpisodeTorrentRepo.CountOtherEpisodesByHash(hash, ep.ID)
+		if countErr != nil {
+			h.Logger.Error("Error checking shared torrent references", slog.String("hash", hash), slog.String("error", countErr.Error()))
+			schemas.SendError(c, 500, "Error while checking torrent references")
+			return nil
+		}
+		if otherCount > 0 {
+			isTorrentShared = true
+			h.Logger.Info("Skipping qBittorrent torrent deletion because other episodes still share this hash",
+				slog.Int64("episode_id", ep.ID),
+				slog.String("hash", hash),
+				slog.Int("other_episodes", otherCount),
+			)
+			continue
+		}
+		hashesToDelete = append(hashesToDelete, hash)
+	}
+
+	if len(hashesToDelete) > 0 {
 		torrentService, err := h.newTorrentClient()
 		if err != nil {
 			h.Logger.Error("Failed to initialize torrent client for episode deletion",
 				slog.Int64("episode_id", ep.ID),
-				slog.Any("hashes", hashes),
+				slog.Any("hashes", hashesToDelete),
 				slog.String("error", err.Error()),
 			)
 			schemas.SendError(c, 500, "Failed to connect to qBittorrent; episode was not deleted")
 			return nil
 		}
 
-		if err := torrentService.DeleteTorrents(hashes, true); err != nil {
+		if err := torrentService.DeleteTorrents(hashesToDelete, true); err != nil {
 			h.Logger.Error("Failed to delete torrent from client",
 				slog.Int64("episode_id", ep.ID),
-				slog.Any("hashes", hashes),
+				slog.Any("hashes", hashesToDelete),
 				slog.String("error", err.Error()),
 			)
 			schemas.SendError(c, 500, "Failed to delete torrent from qBittorrent; episode was not deleted")
@@ -99,7 +120,7 @@ func (h *Handler) DeleteDownloadedEpisode(c echo.Context) error {
 	downloadFolder := filepath.Join(cfg.QBittorrentDownloadFolder)
 
 	for _, episodeContent := range episodeContents {
-		if downloadFolder != "" && episodeContent.Name != "" {
+		if !isTorrentShared && downloadFolder != "" && episodeContent.Name != "" {
 			if _, err := utils.DeleteFile(downloadFolder, episodeContent.Name); err != nil && !os.IsNotExist(err) {
 				h.Logger.Error("Failed to delete downloaded episode", slog.String("error", err.Error()))
 			}

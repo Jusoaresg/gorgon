@@ -15,6 +15,7 @@ import (
 	blacklistRepository "github.com/jusoaresg/gorgon/internal/blacklist/repository"
 	episodeModel "github.com/jusoaresg/gorgon/internal/episode/model"
 	episodeService "github.com/jusoaresg/gorgon/internal/episode/service"
+	"github.com/jusoaresg/gorgon/internal/filter"
 	filterService "github.com/jusoaresg/gorgon/internal/filter/service"
 	"github.com/jusoaresg/gorgon/pkg/schemas"
 	"github.com/jusoaresg/gorgon/utils"
@@ -288,6 +289,55 @@ func (h *Handler) DownloadEpisodeTorrent(c echo.Context) error {
 	profile, _ := filterService.ResolveProfile(h.DB, settings)
 	ctx, _ := filterService.BuildContext(h.DB, show, ep.Season, ep.Number, settings)
 	manualScore := episodeService.CalculateScore(searchResponse, profile, ctx)
+
+	if request.AsBatch {
+		targetSeason := request.BatchSeason
+		startEp := request.BatchStartEp
+		endEp := request.BatchEndEp
+		if targetSeason == 0 && endEp == 0 {
+			_, detectedSeason, detectedStart, detectedEnd := filter.IsBatchRelease(request.Title)
+			if detectedSeason > 0 {
+				targetSeason = detectedSeason
+			}
+			if detectedEnd > 0 {
+				startEp = detectedStart
+				endEp = detectedEnd
+			}
+		}
+		if targetSeason <= 0 {
+			targetSeason = ep.Season
+		}
+
+		allShowEpisodes, err := h.EpisodeRepo.ListByShowID(ep.ShowID)
+		if err != nil {
+			logger.Error("failed to list show episodes for batch download", slog.Int64("show_id", ep.ShowID), slog.String("error", err.Error()))
+			schemas.SendError(c, 500, "Failed to load episodes for batch download")
+			return nil
+		}
+
+		var targetEpisodes []episodeModel.Episode
+		for _, candidate := range allShowEpisodes {
+			if candidate.Season != targetSeason {
+				continue
+			}
+			if endEp > 0 && (candidate.Number < startEp || candidate.Number > endEp) {
+				continue
+			}
+			targetEpisodes = append(targetEpisodes, candidate)
+		}
+		if len(targetEpisodes) == 0 {
+			targetEpisodes = []episodeModel.Episode{ep}
+		}
+
+		if err := h.EpisodeSearchSvc.Downloader.DownloadBatchTorrent(targetEpisodes, searchResponse, manualScore, true); err != nil {
+			logger.Error("failed to download batch torrent", slog.Int64("episode_id", ep.ID), slog.String("error", err.Error()))
+			schemas.SendError(c, 500, "Failed to start batch download: "+err.Error())
+			return nil
+		}
+
+		schemas.SendSuccess(c, "Batch download started", nil)
+		return nil
+	}
 
 	if ep.Tracking == episodeModel.TrackingDownloaded || ep.Tracking == episodeModel.TrackingSnatched {
 		existingTorrent, existingErr := h.EpisodeTorrentRepo.GetByEpisodeID(ep.ID)

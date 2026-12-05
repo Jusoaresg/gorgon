@@ -155,22 +155,29 @@ func verifyEpisodeWasDeletedWithDeps(
 		}
 
 		if epTorrent, torrErr := episodeTorrentRepo.GetByEpisodeID(episode.ID); torrErr == nil {
-			if hashes := epTorrent.AllHashes(); len(hashes) > 0 {
+			var hashesToDelete []string
+			for _, hash := range epTorrent.AllHashes() {
+				if others, countErr := episodeTorrentRepo.CountOtherEpisodesByHash(hash, episode.ID); countErr == nil && others > 0 {
+					continue
+				}
+				hashesToDelete = append(hashesToDelete, hash)
+			}
+			if len(hashesToDelete) > 0 {
 				qbit, qErr := getQbitClient()
 				if qErr != nil || qbit == nil {
 					logger.Warn(
 						"qBittorrent client unavailable; deferring episode deletion check",
 						slog.Int64("episode_id", episode.ID),
-						slog.Any("hashes", hashes),
+						slog.Any("hashes", hashesToDelete),
 						slog.Any("error", qErr),
 					)
 					continue
 				}
-				if delErr := qbit.DeleteTorrents(hashes, true); delErr != nil {
+				if delErr := qbit.DeleteTorrents(hashesToDelete, true); delErr != nil {
 					logger.Error(
 						"Failed to delete orphaned torrent from qBittorrent; will retry on next check",
 						slog.Int64("episode_id", episode.ID),
-						slog.Any("hashes", hashes),
+						slog.Any("hashes", hashesToDelete),
 						slog.String("error", delErr.Error()),
 					)
 					continue

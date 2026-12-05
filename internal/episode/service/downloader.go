@@ -30,6 +30,7 @@ func prepareSearchResponseForDownload(response *schema.SearchResponse) (string, 
 type EpisodeDownloaderInterface interface {
 	DownloadEpisode(ep model.Episode, response schema.SearchResponse, score ...int) error
 	DownloadEpisodeTorrent(ep model.Episode, response schema.SearchResponse, score ...int) error
+	DownloadBatchTorrent(episodes []model.Episode, response schema.SearchResponse, score int, isManual bool) error
 	UpgradeEpisode(ep model.Episode, response schema.SearchResponse, newScore int, upgrade ...UpgradeInfo) error
 }
 
@@ -117,6 +118,43 @@ func (d *EpisodeDownloader) DownloadEpisodeTorrent(ep model.Episode, response sc
 	return nil
 }
 
+func (d *EpisodeDownloader) DownloadBatchTorrent(episodes []model.Episode, response schema.SearchResponse, score int, isManual bool) error {
+	if len(episodes) == 0 {
+		return errors.New("no target episodes specified for batch download")
+	}
+
+	logger := config.GetLogger()
+
+	torrentURL, err := prepareSearchResponseForDownload(&response)
+	if err != nil {
+		return err
+	}
+
+	torrentService, err := qbittorrentService.NewQBittorrentService(logger)
+	if err != nil {
+		return err
+	}
+
+	if err := torrentService.AddTorrent(torrentURL); err != nil {
+		logger.Error("failed to add batch torrent", slog.String("error", err.Error()))
+		return err
+	}
+
+	logger.Info("added batch torrent to torrent client",
+		slog.String("title", response.Title),
+		slog.Int("episode_count", len(episodes)),
+	)
+
+	if err := SnatchBatchEpisodes(episodes, response, score, isManual); err != nil {
+		if delErr := torrentService.DeleteTorrent(response.InfoHash, true); delErr != nil {
+			return delErr
+		}
+		return err
+	}
+
+	return nil
+}
+
 func (d *EpisodeDownloader) UpgradeEpisode(ep model.Episode, response schema.SearchResponse, newScore int, upgrade ...UpgradeInfo) error {
 	logger := config.GetLogger()
 
@@ -176,11 +214,20 @@ func (d *EpisodeDownloader) UpgradeEpisode(ep model.Episode, response schema.Sea
 	}
 
 	if supersededSnatchedHash != "" {
-		if err := torrentService.DeleteTorrent(supersededSnatchedHash, true); err != nil {
-			logger.Warn("failed to remove superseded snatched torrent from client",
-				slog.String("hash", supersededSnatchedHash),
-				slog.String("error", err.Error()),
-			)
+		shouldDelete := true
+		if db := d.getDB(); db != nil {
+			epTorrentRepo := episodeTorrentRepository.NewEpisodeTorrentRepository(db)
+			if others, err := epTorrentRepo.CountOtherEpisodesByHash(supersededSnatchedHash, ep.ID); err == nil && others > 0 {
+				shouldDelete = false
+			}
+		}
+		if shouldDelete {
+			if err := torrentService.DeleteTorrent(supersededSnatchedHash, true); err != nil {
+				logger.Warn("failed to remove superseded snatched torrent from client",
+					slog.String("hash", supersededSnatchedHash),
+					slog.String("error", err.Error()),
+				)
+			}
 		}
 	}
 
