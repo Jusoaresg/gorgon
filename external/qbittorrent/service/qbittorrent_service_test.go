@@ -60,8 +60,8 @@ func TestLogin_Success(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	assert.Equal(t, "test-sid-value", svc.sid)
-	assert.Equal(t, "QBT_SID_9191", svc.cookieName)
+	assert.Equal(t, "test-sid-value", svc.getSession().sid)
+	assert.Equal(t, "QBT_SID_9191", svc.getSession().cookieName)
 	assert.True(t, svc.IsAuthenticated())
 }
 
@@ -104,16 +104,16 @@ func TestLogin_ClassicSID(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	assert.Equal(t, "classic-sid", svc.sid)
-	assert.Equal(t, "SID", svc.cookieName)
+	assert.Equal(t, "classic-sid", svc.getSession().sid)
+	assert.Equal(t, "SID", svc.getSession().cookieName)
 }
 
 func TestSidVerification_AlreadyLoggedIn(t *testing.T) {
 	logger := newTestLogger()
 
 	svc := newTestService("", logger)
-	svc.sid = "test-sid"
-	svc.cookieName = "QBT_SID_9191"
+	svc.getSession().sid = "test-sid"
+	svc.getSession().cookieName = "QBT_SID_9191"
 
 	err := svc.EnsureAuthenticated()
 
@@ -146,19 +146,25 @@ func TestSidVerification_NeedsLogin(t *testing.T) {
 
 func TestCookieHeader(t *testing.T) {
 	svc := &QBittorrentService{
-		cookieName: "QBT_SID_9191",
-		sid:        "my-sid",
+		session: &qbittorrentSession{
+			cookieName: "QBT_SID_9191",
+			sid:        "my-sid",
+		},
 	}
 	assert.Equal(t, "QBT_SID_9191=my-sid", svc.cookieHeader())
 
 	svc2 := &QBittorrentService{
-		cookieName: "SID",
-		sid:        "classic",
+		session: &qbittorrentSession{
+			cookieName: "SID",
+			sid:        "classic",
+		},
 	}
 	assert.Equal(t, "SID=classic", svc2.cookieHeader())
 
 	svc3 := &QBittorrentService{
-		sid: "no-name",
+		session: &qbittorrentSession{
+			sid: "no-name",
+		},
 	}
 	assert.Equal(t, "SID=no-name", svc3.cookieHeader())
 }
