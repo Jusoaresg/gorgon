@@ -1,0 +1,146 @@
+{{ define "blacklistSettings" }}
+<div class="settings-content">
+    <section id="blacklist-management" class="settings-section">
+        <div class="section-header">
+            <div class="section-icon">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"></path>
+                </svg>
+            </div>
+            <div>
+                <h3>Release Blacklist</h3>
+                <p>View and remove manually blocked releases or releases automatically blacklisted after stall timeouts</p>
+            </div>
+        </div>
+        <div class="section-body">
+            <form
+                id="blacklist-filter-form"
+                class="blacklist-filters"
+                hx-get="/front/blacklist/table"
+                hx-target="#blacklist-table-container"
+                hx-swap="outerHTML"
+                hx-trigger="change, keyup changed delay:300ms from:#blacklist-search"
+            >
+                <div class="blacklist-filter-row">
+                    <div class="form-group blacklist-filter-search">
+                        <label for="blacklist-search">Search</label>
+                        <input
+                            type="text"
+                            id="blacklist-search"
+                            name="search"
+                            placeholder="Release title, hash, indexer, reason, show..."
+                            value="{{ .Search }}"
+                            autocomplete="off"
+                        >
+                    </div>
+                    <div class="form-group blacklist-filter-show">
+                        <label for="blacklist-show-filter">Show</label>
+                        <select id="blacklist-show-filter" name="show_id">
+                            <option value="">All Shows</option>
+                            {{ range .Shows }}
+                            <option value="{{ .ID }}" {{ if eq $.ShowID .ID }}selected{{ end }}>{{ .Name }}</option>
+                            {{ end }}
+                        </select>
+                    </div>
+                    <div class="form-group blacklist-filter-toggle">
+                        <label class="checkbox-label">
+                            <input
+                                type="checkbox"
+                                name="include_expired"
+                                value="true"
+                                {{ if .IncludeExpired }}checked{{ end }}
+                            >
+                            <span>Include Expired</span>
+                        </label>
+                    </div>
+                    <div class="blacklist-filter-actions">
+                        <button
+                            type="button"
+                            class="btn btn-secondary"
+                            hx-delete="/front/blacklist/expired"
+                            hx-include="#blacklist-filter-form"
+                            hx-target="#blacklist-table-container"
+                            hx-swap="outerHTML"
+                            hx-confirm="Remove all expired blacklist entries?"
+                        >
+                            Clear Expired
+                        </button>
+                    </div>
+                </div>
+            </form>
+
+            {{ render "blacklist-table" (dict "Data" .) }}
+        </div>
+    </section>
+</div>
+{{ end }}
+
+{{ define "blacklist-table" }}
+{{ $entries := .Data.Entries }}
+<div id="blacklist-table-container" class="blacklist-table-wrapper">
+    {{ if $entries }}
+    <div class="blacklist-table-scroll">
+        <table class="blacklist-table">
+            <thead>
+                <tr>
+                    <th>Show / Episode</th>
+                    <th>Release</th>
+                    <th>Indexer</th>
+                    <th>Hash</th>
+                    <th>Reason</th>
+                    <th>Date / TTL</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                {{ range $entries }}
+                <tr class="{{ if isExpired .ExpiresAt }}blacklist-row-expired{{ end }}">
+                    <td class="blacklist-col-show">
+                        <a href="/show/{{ .ShowID }}" class="blacklist-show-link">{{ .ShowName }}</a>
+                        {{ if and .EpisodeSeason .EpisodeNumber }}
+                        <span class="blacklist-ep-badge">S{{ printf "%02d" (derefInt .EpisodeSeason) }}E{{ printf "%02d" (derefInt .EpisodeNumber) }}</span>
+                        {{ else }}
+                        <span class="blacklist-ep-badge blacklist-ep-all">Show-wide</span>
+                        {{ end }}
+                    </td>
+                    <td class="blacklist-col-title" title="{{ .ReleaseTitle }}">
+                        <span class="blacklist-release-title">{{ if .ReleaseTitle }}{{ .ReleaseTitle }}{{ else }}—{{ end }}</span>
+                    </td>
+                    <td class="blacklist-col-indexer">{{ if .Indexer }}{{ .Indexer }}{{ else }}—{{ end }}</td>
+                    <td class="blacklist-col-hash">
+                        {{ if .InfoHash }}
+                        <code class="blacklist-hash" title="{{ .InfoHash }}">{{ shortHash .InfoHash }}</code>
+                        {{ else }}—{{ end }}
+                    </td>
+                    <td class="blacklist-col-reason">
+                        <span class="blacklist-reason-badge">{{ if .Reason }}{{ .Reason }}{{ else }}blocked{{ end }}</span>
+                    </td>
+                    <td class="blacklist-col-date">
+                        <div class="blacklist-date-main">{{ formatDateTime .CreatedAt }}</div>
+                        <div class="blacklist-ttl {{ if isExpired .ExpiresAt }}ttl-expired{{ end }}">{{ formatTTL .ExpiresAt }}</div>
+                    </td>
+                    <td class="blacklist-col-actions">
+                        <button
+                            type="button"
+                            class="btn-blacklist-remove"
+                            title="Remove from blacklist"
+                            hx-delete="/front/blacklist/{{ .ID }}"
+                            hx-include="#blacklist-filter-form"
+                            hx-target="#blacklist-table-container"
+                            hx-swap="outerHTML"
+                        >
+                            Remove
+                        </button>
+                    </td>
+                </tr>
+                {{ end }}
+            </tbody>
+        </table>
+    </div>
+    {{ else }}
+    <div class="blacklist-empty-state">
+        <p>No blacklisted releases found.</p>
+    </div>
+    {{ end }}
+</div>
+{{ end }}

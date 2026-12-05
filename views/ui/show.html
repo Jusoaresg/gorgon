@@ -158,6 +158,9 @@
         "Torrents" $.Data.Torrents) }}
         {{ end }}
     </div>
+
+    <!-- Blacklisted Releases (loaded asynchronously via HTMX) -->
+    <div id="show-blacklist-section" hx-get="/front/show/{{ $show.ID }}/blacklist" hx-trigger="load" hx-swap="outerHTML"></div>
 </div>
 
 <script>
