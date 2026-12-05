@@ -3,7 +3,9 @@ package utils
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	episodeModel "github.com/jusoaresg/gorgon/internal/episode/model"
 	epContentModel "github.com/jusoaresg/gorgon/internal/episode_content/model"
@@ -326,4 +328,59 @@ func TestUniqueSymlinkPathForEpisode_DeduplicatesMultipleSubtitles(t *testing.T)
 	assert.NotEqual(t, p1, p3)
 	assert.Contains(t, p2, ".por.srt")
 	assert.Contains(t, p3, ".2.srt")
+}
+
+func TestCreateMediaLink_LongEpisodeNameDoesNotExceedNameMax(t *testing.T) {
+	tempDir := t.TempDir()
+	downloadDir := filepath.Join(tempDir, "downloads")
+	showsDir := filepath.Join(tempDir, "shows")
+	assert.NoError(t, os.MkdirAll(downloadDir, 0755))
+
+	targetFile := filepath.Join(downloadDir, "[Erai-raws] Chii Fuyo - 09.mkv")
+	assert.NoError(t, os.WriteFile(targetFile, []byte("video"), 0644))
+
+	showName := "The Laid-Off Cheat-Granting Mage Enjoys a Second Lease on Life"
+	ep := episodeModel.Episode{
+		Season: 1,
+		Number: 9,
+		Name:   "When I say I'm half-joking, I'm half-joking, but I'm also half-serious, so I'm mostly joking, but I'm still 50% serious... Please don't kick me out...",
+	}
+	content := epContentModel.EpisodeContent{Name: "[Erai-raws] Chii Fuyo - 09.mkv"}
+
+	destPath, err := SymlinkPathForEpisode(showsDir, showName, ep, content)
+	assert.NoError(t, err)
+	assert.LessOrEqual(t, len(filepath.Base(destPath)), maxFileNameBytes)
+
+	// Previously failed with ENAMETOOLONG because tmpPath appended .gorgon-tmp-<nanos> to destPath (228 + 31 > 255).
+	assert.NoError(t, CreateMediaLink(targetFile, destPath, LinkModeSymlink))
+	_, err = os.Lstat(destPath)
+	assert.NoError(t, err)
+}
+
+func TestSymlinkPathForEpisode_TruncatesOver255BytesUTF8Safe(t *testing.T) {
+	tempDir := t.TempDir()
+	showName := "Very Long Anime Title"
+	// Multi-byte UTF-8 characters exceeding 255 bytes
+	ep := episodeModel.Episode{
+		Season: 1,
+		Number: 12,
+		Name:   strings.Repeat("あいうえお", 40),
+	}
+	content := epContentModel.EpisodeContent{Name: "episode.mkv"}
+
+	destPath, err := SymlinkPathForEpisode(tempDir, showName, ep, content)
+	assert.NoError(t, err)
+
+	base := filepath.Base(destPath)
+	assert.LessOrEqual(t, len(base), maxFileNameBytes)
+	assert.True(t, utf8.ValidString(base))
+	assert.True(t, strings.HasPrefix(base, "Very Long Anime Title - S1E12 - "))
+	assert.True(t, strings.HasSuffix(base, ".mkv"))
+
+	used := map[string]bool{destPath: true}
+	subPath, err := UniqueSymlinkPathForEpisode(tempDir, showName, ep, epContentModel.EpisodeContent{Name: "Subs/ep.por.srt"}, used)
+	assert.NoError(t, err)
+	assert.LessOrEqual(t, len(filepath.Base(subPath)), maxFileNameBytes)
+	assert.True(t, utf8.ValidString(filepath.Base(subPath)))
+	assert.True(t, strings.HasSuffix(filepath.Base(subPath), ".srt"))
 }

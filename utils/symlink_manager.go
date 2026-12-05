@@ -5,7 +5,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	episodeModel "github.com/jusoaresg/gorgon/internal/episode/model"
 	epContentModel "github.com/jusoaresg/gorgon/internal/episode_content/model"
@@ -14,7 +16,10 @@ import (
 const (
 	LinkModeHardlink = "hardlink"
 	LinkModeSymlink  = "symlink"
+	maxFileNameBytes = 255
 )
+
+var mediaLinkTmpSeq atomic.Uint64
 
 var videoExtensions = map[string]bool{
 	".mkv":  true,
@@ -128,6 +133,40 @@ func extractSubtitleTag(name string) string {
 	return ""
 }
 
+func truncateUTF8Bytes(s string, maxBytes int) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	if len(s) <= maxBytes {
+		return s
+	}
+	n := 0
+	for i := 0; i < len(s); {
+		_, size := utf8.DecodeRuneInString(s[i:])
+		if i+size > maxBytes {
+			break
+		}
+		i += size
+		n = i
+	}
+	truncated := strings.TrimRight(s[:n], " .-")
+	if truncated == "" {
+		truncated = strings.TrimSpace(s[:n])
+	}
+	return truncated
+}
+
+func fitFileName(stem, suffix string, maxBytes int) string {
+	if len(stem)+len(suffix) <= maxBytes {
+		return stem + suffix
+	}
+	avail := maxBytes - len(suffix)
+	if avail <= 0 {
+		return truncateUTF8Bytes(suffix, maxBytes)
+	}
+	return truncateUTF8Bytes(stem, avail) + suffix
+}
+
 // UniqueSymlinkPathForEpisode computes the destination link path for an episode file,
 // preserving a distinguishing suffix (e.g. subtitle language tag or numeric index) if
 // the default path is already present in usedPaths.
@@ -140,12 +179,14 @@ func UniqueSymlinkPathForEpisode(showsFolder, showName string, episode episodeMo
 		return destPath, nil
 	}
 
-	ext := filepath.Ext(destPath)
-	baseNoExt := strings.TrimSuffix(destPath, ext)
+	dir := filepath.Dir(destPath)
+	base := filepath.Base(destPath)
+	ext := filepath.Ext(base)
+	baseNoExt := strings.TrimSuffix(base, ext)
 
 	if isSubtitleFile(episodeContent.Name) {
 		if tag := extractSubtitleTag(episodeContent.Name); tag != "" {
-			candidate := fmt.Sprintf("%s.%s%s", baseNoExt, tag, ext)
+			candidate := filepath.Join(dir, fitFileName(baseNoExt, "."+tag+ext, maxFileNameBytes))
 			if !usedPaths[candidate] {
 				return candidate, nil
 			}
@@ -153,7 +194,7 @@ func UniqueSymlinkPathForEpisode(showsFolder, showName string, episode episodeMo
 	}
 
 	for i := 2; ; i++ {
-		candidate := fmt.Sprintf("%s.%d%s", baseNoExt, i, ext)
+		candidate := filepath.Join(dir, fitFileName(baseNoExt, fmt.Sprintf(".%d%s", i, ext), maxFileNameBytes))
 		if !usedPaths[candidate] {
 			return candidate, nil
 		}
@@ -162,18 +203,18 @@ func UniqueSymlinkPathForEpisode(showsFolder, showName string, episode episodeMo
 
 // ShowFolderPath returns the absolute normalized path for a show's directory inside showsFolder.
 func ShowFolderPath(showsFolder, showName string) (string, error) {
-	normalizedShow := NormalizeFileName(showName)
+	normalizedShow := truncateUTF8Bytes(NormalizeFileName(showName), maxFileNameBytes)
 	return filepath.Abs(filepath.Join(showsFolder, normalizedShow))
 }
 
 func SymlinkPathForEpisode(showsFolder, showName string, episode episodeModel.Episode, episodeContent epContentModel.EpisodeContent) (string, error) {
 	seasonFolder := fmt.Sprintf("Season %d", episode.Season)
-	normalizedShow := NormalizeFileName(showName)
+	normalizedShow := truncateUTF8Bytes(NormalizeFileName(showName), maxFileNameBytes)
 	destFolder := filepath.Join(showsFolder, normalizedShow, seasonFolder)
 
-	fileExtension := filepath.Ext(episodeContent.Name)
-	episodeNewName := fmt.Sprintf("%s - S%dE%d - %s%s", showName, episode.Season, episode.Number, episode.Name, fileExtension)
-	normalizedNewName := NormalizeFileName(episodeNewName)
+	fileExtension := NormalizeFileName(filepath.Ext(episodeContent.Name))
+	episodeStem := NormalizeFileName(fmt.Sprintf("%s - S%dE%d - %s", showName, episode.Season, episode.Number, episode.Name))
+	normalizedNewName := fitFileName(episodeStem, fileExtension, maxFileNameBytes)
 	destPath, err := filepath.Abs(filepath.Join(destFolder, normalizedNewName))
 	if err != nil {
 		return "", err
@@ -359,7 +400,7 @@ func CreateMediaLink(downloadPath, destPath, linkMode string) error {
 		return err
 	}
 
-	tmpPath := fmt.Sprintf("%s.gorgon-tmp-%d", destPath, time.Now().UnixNano())
+	tmpPath := filepath.Join(destDir, fmt.Sprintf(".gorgon-tmp-%d-%d", time.Now().UnixNano(), mediaLinkTmpSeq.Add(1)))
 	_ = os.Remove(tmpPath)
 
 	var createErr error
