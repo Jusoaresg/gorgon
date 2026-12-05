@@ -667,6 +667,49 @@ func TestAddTorrent_PlainTextFails(t *testing.T) {
 	assert.Contains(t, err.Error(), "Fails.")
 }
 
+func TestAddTorrent_AcceptedPending(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/auth/login":
+			http.SetCookie(w, &http.Cookie{Name: "SID", Value: "test-sid", Path: "/"})
+			w.WriteHeader(http.StatusNoContent)
+		case "/api/v2/torrents/add":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"added_torrent_ids":[],"failure_count":0,"pending_count":1,"success_count":0}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	svc := newTestService(server.URL, newTestLogger())
+	err := svc.AddTorrent("http://prowlarr:9696/3/download?link=abc")
+	require.NoError(t, err)
+}
+
+func TestAddTorrent_AcceptedWithFailureCount(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/auth/login":
+			http.SetCookie(w, &http.Cookie{Name: "SID", Value: "test-sid", Path: "/"})
+			w.WriteHeader(http.StatusNoContent)
+		case "/api/v2/torrents/add":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"added_torrent_ids":[],"failure_count":1,"pending_count":0,"success_count":0}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	svc := newTestService(server.URL, newTestLogger())
+	err := svc.AddTorrent("http://prowlarr:9696/3/download?link=bad")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failures=1")
+}
+
 func TestCheckTorrentsWithHash_NormalizesHashAndEmptyGuard(t *testing.T) {
 	var receivedHash string
 	var infoCalls atomic.Int32

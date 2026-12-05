@@ -348,7 +348,7 @@ func (q *QBittorrentService) AddTorrent(torrentUrl string) error {
 		return nil
 	}
 
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
 		return fmt.Errorf("failed to add torrent (status=%d)", resp.StatusCode)
 	}
 
