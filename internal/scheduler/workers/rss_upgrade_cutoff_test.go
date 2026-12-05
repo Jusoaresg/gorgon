@@ -43,6 +43,13 @@ func (m *mockDownloader) DownloadEpisodeTorrent(ep episodeModel.Episode, respons
 	return m.DownloadEpisode(ep, response, score...)
 }
 
+func (m *mockDownloader) DownloadBatchTorrent(episodes []episodeModel.Episode, response prowlarrSchema.SearchResponse, score int, isManual bool) error {
+	m.downloadCalled = true
+	m.lastScore = score
+	m.lastTitle = response.Title
+	return nil
+}
+
 func (m *mockDownloader) UpgradeEpisode(ep episodeModel.Episode, response prowlarrSchema.SearchResponse, newScore int, upgrade ...episodeService.UpgradeInfo) error {
 	m.upgradeCalled = true
 	m.lastScore = newScore

@@ -30,6 +30,7 @@ func (s *EpisodeTorrentRepository) Upsert(t model.EpisodeTorrent) (int64, error)
 		score,
 		created_at,
 		is_manual,
+		is_batch,
 		previous_hash,
 		previous_title,
 		previous_indexer,
@@ -47,6 +48,7 @@ func (s *EpisodeTorrentRepository) Upsert(t model.EpisodeTorrent) (int64, error)
 		:score,
 		:created_at,
 		:is_manual,
+		:is_batch,
 		:previous_hash,
 		:previous_title,
 		:previous_indexer,
@@ -88,7 +90,8 @@ func (s *EpisodeTorrentRepository) Upsert(t model.EpisodeTorrent) (int64, error)
 		created_at = :created_at,
 		stalled_since = 0,
 		last_amount_left = -1,
-		is_manual = :is_manual
+		is_manual = :is_manual,
+		is_batch = :is_batch
 	`
 	if _, err := s.db.NamedExec(query, t); err != nil {
 		return 0, err
@@ -114,6 +117,7 @@ func (s *EpisodeTorrentRepository) UpsertTx(tx *sqlx.Tx, t model.EpisodeTorrent)
 		score,
 		created_at,
 		is_manual,
+		is_batch,
 		previous_hash,
 		previous_title,
 		previous_indexer,
@@ -131,6 +135,7 @@ func (s *EpisodeTorrentRepository) UpsertTx(tx *sqlx.Tx, t model.EpisodeTorrent)
 		:score,
 		:created_at,
 		:is_manual,
+		:is_batch,
 		:previous_hash,
 		:previous_title,
 		:previous_indexer,
@@ -172,7 +177,8 @@ func (s *EpisodeTorrentRepository) UpsertTx(tx *sqlx.Tx, t model.EpisodeTorrent)
 		created_at = :created_at,
 		stalled_since = 0,
 		last_amount_left = -1,
-		is_manual = :is_manual
+		is_manual = :is_manual,
+		is_batch = :is_batch
 	`
 	if _, err := tx.NamedExec(query, t); err != nil {
 		return 0, err
@@ -200,6 +206,31 @@ func (s *EpisodeTorrentRepository) GetByHash(hash string) (model.EpisodeTorrent,
 		return model.EpisodeTorrent{}, err
 	}
 	return t, nil
+}
+
+func (s *EpisodeTorrentRepository) ListByHash(hash string) ([]model.EpisodeTorrent, error) {
+	var torrents []model.EpisodeTorrent
+	if err := s.db.Select(&torrents, "SELECT * FROM episode_torrents WHERE hash = ? COLLATE NOCASE ORDER BY episode_id ASC", hash); err != nil {
+		return []model.EpisodeTorrent{}, err
+	}
+	return torrents, nil
+}
+
+func (s *EpisodeTorrentRepository) CountOtherEpisodesByHash(hash string, excludeEpisodeID int64) (int, error) {
+	var count int
+	err := s.db.Get(
+		&count,
+		`SELECT COUNT(*) FROM episode_torrents
+		 WHERE episode_id != ?
+		   AND (hash = ? COLLATE NOCASE OR (previous_hash != '' AND previous_hash = ? COLLATE NOCASE))`,
+		excludeEpisodeID,
+		hash,
+		hash,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return count, nil
 }
 
 func (s *EpisodeTorrentRepository) ListByEpisodeIDs(episodeIDs []int64) ([]model.EpisodeTorrent, error) {
@@ -276,6 +307,7 @@ func (s *EpisodeTorrentRepository) RestorePrevious(episodeID int64) (model.Episo
 		    stalled_since = 0,
 		    last_amount_left = -1,
 		    is_manual = 0,
+		    is_batch = 0,
 		    previous_hash = '',
 		    previous_title = '',
 		    previous_indexer = '',
@@ -337,6 +369,8 @@ type EpisodeTorrentRepositoryInterface interface {
 	RestorePrevious(episodeID int64) (model.EpisodeTorrent, error)
 	GetByEpisodeID(episodeID int64) (model.EpisodeTorrent, error)
 	GetByHash(hash string) (model.EpisodeTorrent, error)
+	ListByHash(hash string) ([]model.EpisodeTorrent, error)
+	CountOtherEpisodesByHash(hash string, excludeEpisodeID int64) (int, error)
 	ListByEpisodeIDs(episodeIDs []int64) ([]model.EpisodeTorrent, error)
 	DeleteByEpisodeID(episodeID int64) error
 	DeleteByEpisodeIDTx(tx *sqlx.Tx, episodeID int64) error

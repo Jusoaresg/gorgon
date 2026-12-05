@@ -26,18 +26,21 @@ var finishedStates = map[string]bool{
 }
 
 type EpisodeInfo struct {
-	EpisodeID int64  `db:"episode_id"`
-	ShowID    int64  `db:"show_id"`
-	Name      string `db:"name"`
-	Season    int    `db:"season"`
-	Number    int    `db:"number"`
-	Tracking  string `db:"tracking"`
-	ShowName  string `db:"show_name"`
-	ShowImage string `db:"show_image"`
-	Hash      string `db:"hash"`
-	Title     string `db:"title"`
-	Indexer   string `db:"indexer"`
-	InfoUrl   string `db:"info_url"`
+	EpisodeID    int64  `db:"episode_id"`
+	ShowID       int64  `db:"show_id"`
+	Name         string `db:"name"`
+	Season       int    `db:"season"`
+	Number       int    `db:"number"`
+	Tracking     string `db:"tracking"`
+	ShowName     string `db:"show_name"`
+	ShowImage    string `db:"show_image"`
+	Hash         string `db:"hash"`
+	Title        string `db:"title"`
+	Indexer      string `db:"indexer"`
+	InfoUrl      string `db:"info_url"`
+	IsBatch      bool   `db:"is_batch"`
+	EpisodeCount int    `db:"-"`
+	EpisodeRange string `db:"-"`
 }
 
 type DownloadItem struct {
@@ -135,11 +138,13 @@ func (s *DownloadsService) episodesByHashes(hashes []string) (map[string]Episode
 	query, args, err := sqlx.In(`
 		SELECT e.id AS episode_id, e.show_id, e.name, e.season, e.number, e.tracking,
 		       s.name AS show_name, s.image_medium AS show_image,
-		       et.hash AS hash, et.title AS title, et.indexer AS indexer, et.info_url AS info_url
+		       et.hash AS hash, et.title AS title, et.indexer AS indexer, et.info_url AS info_url,
+		       et.is_batch AS is_batch
 		FROM episodes e
 		JOIN shows s ON e.show_id = s.id
 		JOIN episode_torrents et ON et.episode_id = e.id
 		WHERE LOWER(et.hash) IN (?)
+		ORDER BY e.season ASC, e.number ASC
 	`, hashes)
 	if err != nil {
 		return nil, err
@@ -151,12 +156,81 @@ func (s *DownloadsService) episodesByHashes(hashes []string) (map[string]Episode
 		return nil, err
 	}
 
-	episodesByHash := make(map[string]EpisodeInfo, len(rows))
+	grouped := make(map[string][]EpisodeInfo)
 	for _, row := range rows {
-		episodesByHash[strings.ToLower(row.Hash)] = row
+		key := strings.ToLower(row.Hash)
+		grouped[key] = append(grouped[key], row)
+	}
+
+	episodesByHash := make(map[string]EpisodeInfo, len(grouped))
+	for key, group := range grouped {
+		info := group[0]
+		info.EpisodeCount = len(group)
+		anySnatched := false
+		for _, g := range group {
+			if g.Tracking == episodeModel.TrackingSnatched {
+				anySnatched = true
+			}
+			if g.IsBatch {
+				info.IsBatch = true
+			}
+		}
+		if anySnatched {
+			info.Tracking = episodeModel.TrackingSnatched
+		}
+		if len(group) > 1 {
+			info.IsBatch = true
+		}
+		if info.IsBatch {
+			info.EpisodeRange = formatBatchEpisodeRange(group)
+		}
+		episodesByHash[key] = info
 	}
 
 	return episodesByHash, nil
+}
+
+func formatBatchEpisodeRange(group []EpisodeInfo) string {
+	if len(group) == 0 {
+		return ""
+	}
+	if len(group) == 1 {
+		return fmt.Sprintf("S%02dE%02d", group[0].Season, group[0].Number)
+	}
+
+	minSeason, maxSeason := group[0].Season, group[0].Season
+	for _, g := range group[1:] {
+		if g.Season < minSeason {
+			minSeason = g.Season
+		}
+		if g.Season > maxSeason {
+			maxSeason = g.Season
+		}
+	}
+
+	if minSeason != maxSeason {
+		return fmt.Sprintf("S%02d-S%02d", minSeason, maxSeason)
+	}
+
+	// Single season: check if episode numbers are contiguous
+	nums := make([]int, len(group))
+	for i, g := range group {
+		nums[i] = g.Number
+	}
+	sort.Ints(nums)
+
+	contiguous := true
+	for i := 1; i < len(nums); i++ {
+		if nums[i] != nums[i-1]+1 {
+			contiguous = false
+			break
+		}
+	}
+
+	if contiguous {
+		return fmt.Sprintf("S%02d E%02d-E%02d", minSeason, nums[0], nums[len(nums)-1])
+	}
+	return fmt.Sprintf("S%02d (%d eps)", minSeason, len(nums))
 }
 
 // FindOrphanedTorrents returns torrents in the gorgon category that are not tracked
