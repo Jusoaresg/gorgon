@@ -241,5 +241,34 @@ func SnatchBatchEpisodes(episodes []model.Episode, response prowlarrSchema.Searc
 		episodeEvents.EmitEpisodeTrackingUpdatedEvent(ep.ID, model.TrackingSnatched, infoURL)
 	}
 
+	if len(updatedEpisodes) > 0 {
+		showRepo := showRepository.NewShowRepository(safeDB.Db)
+		showName := ""
+		if show, err := showRepo.GetById(updatedEpisodes[0].ShowID); err == nil {
+			showName = show.Name
+		}
+
+		histSvc := historyService.NewHistoryService(safeDB.Db, logger)
+		_ = concurrency.WithWriteLock(safeDB.Write, func() error {
+			for _, ep := range updatedEpisodes {
+				if _, err := histSvc.RecordSnatched(
+					ep.ShowID,
+					ep.ID,
+					showName,
+					ep.Season,
+					ep.Number,
+					response.Title,
+					resolvedHash,
+					response.Indexer,
+					score,
+					isManual,
+				); err != nil {
+					logger.Warn("failed to record batch snatched history event", slog.Int64("episode_id", ep.ID), slog.String("error", err.Error()))
+				}
+			}
+			return nil
+		})
+	}
+
 	return nil
 }

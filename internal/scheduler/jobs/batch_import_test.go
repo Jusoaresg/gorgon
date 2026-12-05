@@ -78,3 +78,63 @@ func TestMatchBatchFilesToEpisodes_SeasonFolderHint(t *testing.T) {
 	assert.Equal(t, "Show Complete/Season 2/Ep 01.mkv", matched[301][0].Name)
 	assert.Equal(t, "Show Complete/Season 2/Ep 02.mkv", matched[302][0].Name)
 }
+
+func TestMatchBatchFilesToEpisodes_EraiRaws12EpisodesAnimeAndStandardFallback(t *testing.T) {
+	episodes := make([]model.Episode, 0, 12)
+	for i := 1; i <= 12; i++ {
+		episodes = append(episodes, model.Episode{
+			ID:     int64(400 + i),
+			Season: 1,
+			Number: i,
+		})
+	}
+
+	dir := "[Erai-raws] Fool Night - 01 ~ 12 [1080p NF WEB-DL HEVC EAC3][MultiSub]"
+	rawContents := []epContentModel.EpisodeContent{
+		{Name: dir + "/[Erai-raws] Fool Night - 01 [1080p NF WEB-DL HEVC EAC3][MultiSub][23DA25A3].mkv", Size: 500_000_000},
+		{Name: dir + "/[Erai-raws] Fool Night - 02 [1080p NF WEB-DL HEVC EAC3][MultiSub][16285FAA].mkv", Size: 500_000_000},
+		{Name: dir + "/[Erai-raws] Fool Night - 03 [1080p NF WEB-DL HEVC EAC3][MultiSub][E370EA0D].mkv", Size: 500_000_000},
+		{Name: dir + "/[Erai-raws] Fool Night - 04 [1080p NF WEB-DL HEVC EAC3][MultiSub][E07E04E7].mkv", Size: 500_000_000},
+		{Name: dir + "/[Erai-raws] Fool Night - 05 [1080p NF WEB-DL HEVC EAC3][MultiSub][38DEC722].mkv", Size: 500_000_000},
+		{Name: dir + "/[Erai-raws] Fool Night - 06 [1080p NF WEB-DL HEVC EAC3][MultiSub][F5353C0A].mkv", Size: 500_000_000},
+		{Name: dir + "/[Erai-raws] Fool Night - 07 [1080p NF WEB-DL HEVC EAC3][MultiSub][9725D5AB].mkv", Size: 500_000_000},
+		{Name: dir + "/[Erai-raws] Fool Night - 08 [1080p NF WEB-DL HEVC EAC3][MultiSub][72109FBD].mkv", Size: 500_000_000},
+		{Name: dir + "/[Erai-raws] Fool Night - 09 [1080p NF WEB-DL HEVC EAC3][MultiSub][24A61159].mkv", Size: 500_000_000},
+		{Name: dir + "/[Erai-raws] Fool Night - 10 [1080p NF WEB-DL HEVC EAC3][MultiSub][CCCC731F].mkv", Size: 500_000_000},
+		{Name: dir + "/[Erai-raws] Fool Night - 11 [1080p NF WEB-DL HEVC EAC3][MultiSub][2B5F4960].mkv", Size: 500_000_000},
+		{Name: dir + "/[Erai-raws] Fool Night - 12 [1080p NF WEB-DL HEVC EAC3][MultiSub][653FBE43].mkv", Size: 500_000_000},
+	}
+
+	for _, showType := range []string{"anime", "standard"} {
+		t.Run("showType="+showType, func(t *testing.T) {
+			matched := MatchBatchFilesToEpisodes(rawContents, episodes, showType)
+			require.Len(t, matched, 12, "all 12 episodes must match for showType=%s", showType)
+			for i := 1; i <= 12; i++ {
+				epID := int64(400 + i)
+				require.Len(t, matched[epID], 1)
+				assert.Equal(t, rawContents[i-1].Name, matched[epID][0].Name)
+			}
+		})
+	}
+}
+
+func TestMatchBatchFilesToEpisodes_SeasonFolderWithEpisodeRangeDoesNotHijack(t *testing.T) {
+	episodes := []model.Episode{
+		{ID: 501, Season: 2, Number: 1},
+		{ID: 502, Season: 2, Number: 2},
+		{ID: 503, Season: 2, Number: 3},
+	}
+
+	dir := "[Erai-raws] Show Season 2 - 01 ~ 03 [1080p]"
+	rawContents := []epContentModel.EpisodeContent{
+		{Name: dir + "/[Erai-raws] Show - 01 [1080p][11111111].mkv", Size: 400_000_000},
+		{Name: dir + "/[Erai-raws] Show - 02 [1080p][22222222].mkv", Size: 400_000_000},
+		{Name: dir + "/[Erai-raws] Show - 03 [1080p][33333333].mkv", Size: 400_000_000},
+	}
+
+	matched := MatchBatchFilesToEpisodes(rawContents, episodes, "anime")
+	require.Len(t, matched, 3)
+	assert.Equal(t, rawContents[0].Name, matched[501][0].Name)
+	assert.Equal(t, rawContents[1].Name, matched[502][0].Name)
+	assert.Equal(t, rawContents[2].Name, matched[503][0].Name)
+}

@@ -120,6 +120,13 @@ func extractStandardSeasonEp(name string) (bool, int, int, int) {
 	return false, 0, 0, 0
 }
 
+// ExtractExplicitSeason extracts an explicit season indicator (e.g. "Season 2", "S02", "2nd Season")
+// from a release or directory name after stripping common media tokens.
+func ExtractExplicitSeason(name string) (bool, int) {
+	cleaned := cleanTokens(sanitizeReleaseName(name))
+	return extractExplicitSeason(cleaned)
+}
+
 func extractExplicitSeason(name string) (bool, int) {
 	seasonMatches := seasonRe.FindAllStringSubmatch(name, -1)
 	for _, sm := range seasonMatches {

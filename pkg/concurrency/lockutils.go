@@ -1,6 +1,7 @@
 package concurrency
 
 import (
+	"strings"
 	"sync"
 )
 
@@ -51,4 +52,40 @@ func LockEpisode(episodeID int64) func() {
 // TryLockEpisode attempts to acquire the global per-episode lock for episodeID without blocking.
 func TryLockEpisode(episodeID int64) (func(), bool) {
 	return defaultEpisodeLocker.TryLock(episodeID)
+}
+
+// TorrentHashLocker provides per-torrent-hash mutual exclusion so multiple workers
+// processing episodes from the same batch torrent do not race on the same import.
+type TorrentHashLocker struct {
+	locks sync.Map // map[string]*sync.Mutex
+}
+
+func (l *TorrentHashLocker) mutexFor(hash string) *sync.Mutex {
+	key := strings.ToLower(strings.TrimSpace(hash))
+	if existing, ok := l.locks.Load(key); ok {
+		return existing.(*sync.Mutex)
+	}
+	actual, _ := l.locks.LoadOrStore(key, &sync.Mutex{})
+	return actual.(*sync.Mutex)
+}
+
+// TryLock attempts to acquire the per-hash lock without blocking.
+// Returns (unlock, true) if acquired, or (nil, false) if already held.
+func (l *TorrentHashLocker) TryLock(hash string) (func(), bool) {
+	key := strings.ToLower(strings.TrimSpace(hash))
+	if key == "" {
+		return func() {}, true
+	}
+	mu := l.mutexFor(key)
+	if !mu.TryLock() {
+		return nil, false
+	}
+	return mu.Unlock, true
+}
+
+var defaultTorrentHashLocker TorrentHashLocker
+
+// TryLockTorrentHash attempts to acquire the global per-torrent-hash lock without blocking.
+func TryLockTorrentHash(hash string) (func(), bool) {
+	return defaultTorrentHashLocker.TryLock(hash)
 }

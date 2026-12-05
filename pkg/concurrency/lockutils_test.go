@@ -63,3 +63,33 @@ func TestEpisodeLocker_TryLockAndLock(t *testing.T) {
 		t.Fatalf("expected max concurrent holders for same episode to be 1, got %d", maxActive.Load())
 	}
 }
+
+func TestTorrentHashLocker_TryLockCaseInsensitive(t *testing.T) {
+	var locker TorrentHashLocker
+
+	unlock1, ok := locker.TryLock("ABCDEF0123456789")
+	if !ok || unlock1 == nil {
+		t.Fatalf("expected first TryLock to succeed")
+	}
+
+	// Same hash in lowercase must fail while held
+	if unlockDup, ok := locker.TryLock("abcdef0123456789"); ok || unlockDup != nil {
+		t.Fatalf("expected concurrent TryLock on same hash (different case) to fail")
+	}
+
+	// Different hash can be locked independently
+	unlock2, ok := locker.TryLock("9999999999999999")
+	if !ok || unlock2 == nil {
+		t.Fatalf("expected TryLock on different hash to succeed")
+	}
+	unlock2()
+
+	unlock1()
+
+	// After unlock, hash can be re-acquired
+	unlock3, ok := locker.TryLock("abcdef0123456789")
+	if !ok || unlock3 == nil {
+		t.Fatalf("expected TryLock to succeed after unlock")
+	}
+	unlock3()
+}

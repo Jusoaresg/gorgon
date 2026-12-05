@@ -160,6 +160,18 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 	episodeRepo := episodeRepository.NewEpisodeRepository(safeDB.Db)
 	episodeContentRepo := epContentRepository.NewEpisodeContentRepository(safeDB.Db)
 	episodeTorrentRepo := episodeTorrentRepository.NewEpisodeTorrentRepository(safeDB.Db)
+
+	// Re-check episode tracking after acquiring the lock to avoid re-importing
+	// episodes already processed by a concurrent batch worker.
+	if ep.ID > 0 {
+		if freshEp, fetchErr := episodeRepo.GetByID(ep.ID); fetchErr == nil {
+			if freshEp.Tracking != model.TrackingSnatched {
+				return nil
+			}
+			*ep = freshEp
+		}
+	}
+
 	cfg, err := config.LoadConfig()
 	if err != nil {
 		return err
@@ -172,6 +184,18 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 			return resetToSkipped(ep, episodeRepo)
 		}
 		return err
+	}
+
+	// For batch torrents, serialize processing per torrent hash so concurrent workers
+	// handling sibling episodes do not hammer qBittorrent or race on the same import.
+	hashLocked := false
+	if episodeTorrent.IsBatch && episodeTorrent.Hash != "" {
+		unlockHash, acquired := concurrency.TryLockTorrentHash(episodeTorrent.Hash)
+		if !acquired {
+			return nil
+		}
+		defer unlockHash()
+		hashLocked = true
 	}
 
 	var torrentResponse []schema.CheckTorrentResponse
@@ -476,6 +500,13 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 		isBatch := episodeTorrent.IsBatch || len(siblings) > 1
 
 		if isBatch {
+			if !hashLocked && episodeTorrent.Hash != "" {
+				unlockHash, acquired := concurrency.TryLockTorrentHash(episodeTorrent.Hash)
+				if !acquired {
+					return nil
+				}
+				defer unlockHash()
+			}
 			return importBatchTorrent(
 				ep,
 				episodeTorrent,
@@ -523,18 +554,14 @@ func MatchBatchFilesToEpisodes(
 ) map[int64][]epContentModel.EpisodeContent {
 	videos, subtitles := utils.FilterAllMediaContents(rawContents)
 
-	bestVideoByEp := make(map[int64]epContentModel.EpisodeContent)
-	for _, v := range videos {
-		if filter.IsExtraMediaFile(v.Name) {
-			continue
-		}
-		for _, ep := range episodes {
-			if matchBatchFileToEpisode(v.Name, ep.Season, ep.Number, showType) {
-				if existing, ok := bestVideoByEp[ep.ID]; !ok || v.Size > existing.Size {
-					bestVideoByEp[ep.ID] = v
-				}
-				break
-			}
+	effectiveShowType := showType
+	bestVideoByEp := matchBatchVideos(videos, episodes, effectiveShowType)
+	// Fallback to anime episode matching if standard matching found no files
+	// (e.g. an anime batch added to a show whose ShowType was left as "standard").
+	if len(bestVideoByEp) == 0 && effectiveShowType != "anime" {
+		if animeMatches := matchBatchVideos(videos, episodes, "anime"); len(animeMatches) > 0 {
+			bestVideoByEp = animeMatches
+			effectiveShowType = "anime"
 		}
 	}
 
@@ -574,7 +601,7 @@ func MatchBatchFilesToEpisodes(
 			if _, hasVideo := bestVideoByEp[ep.ID]; !hasVideo {
 				continue
 			}
-			if matchBatchFileToEpisode(sub.Name, ep.Season, ep.Number, showType) {
+			if matchBatchFileToEpisode(sub.Name, ep.Season, ep.Number, effectiveShowType) {
 				matched[ep.ID] = append(matched[ep.ID], sub)
 				break
 			}
@@ -584,23 +611,60 @@ func MatchBatchFilesToEpisodes(
 	return matched
 }
 
+func matchBatchVideos(
+	videos []epContentModel.EpisodeContent,
+	episodes []model.Episode,
+	showType string,
+) map[int64]epContentModel.EpisodeContent {
+	bestVideoByEp := make(map[int64]epContentModel.EpisodeContent)
+	for _, v := range videos {
+		if filter.IsExtraMediaFile(v.Name) {
+			continue
+		}
+		for _, ep := range episodes {
+			if matchBatchFileToEpisode(v.Name, ep.Season, ep.Number, showType) {
+				if existing, ok := bestVideoByEp[ep.ID]; !ok || v.Size > existing.Size {
+					bestVideoByEp[ep.ID] = v
+				}
+				break
+			}
+		}
+	}
+	return bestVideoByEp
+}
+
 func matchBatchFileToEpisode(filePath string, season, episode int, showType string) bool {
 	if filter.MatchEpisode(filePath, season, episode, showType) {
 		return true
 	}
 
-	// If the filename lacks a season indicator (e.g. "Season 2/01.mkv"), combine parent directory hint with basename.
+	// If the filename lacks a season indicator (e.g. "Season 2/Ep 01.mkv"), extract ONLY
+	// the explicit season hint from ancestor directories rather than concatenating raw
+	// directory names (which often contain batch episode ranges like "01 ~ 12" that would
+	// hijack episode number matching).
 	normalized := strings.ReplaceAll(filePath, "\\", "/")
+	base := filepath.Base(normalized)
+	if hasBaseSeason, _ := filter.ExtractExplicitSeason(base); hasBaseSeason {
+		return false
+	}
+
 	dir := filepath.Dir(normalized)
-	if dir != "." && dir != "/" && dir != "" {
+	for dir != "." && dir != "/" && dir != "" {
 		parent := filepath.Base(dir)
-		base := filepath.Base(normalized)
 		if parent != "" && parent != "." && parent != "/" {
-			combined := parent + " " + base
-			if filter.MatchEpisode(combined, season, episode, showType) {
-				return true
+			if hasParentSeason, parentSeason := filter.ExtractExplicitSeason(parent); hasParentSeason {
+				if parentSeason != season {
+					return false
+				}
+				combined := fmt.Sprintf("Season %d %s", parentSeason, base)
+				return filter.MatchEpisode(combined, season, episode, showType)
 			}
 		}
+		nextDir := filepath.Dir(dir)
+		if nextDir == dir {
+			break
+		}
+		dir = nextDir
 	}
 	return false
 }
@@ -661,14 +725,18 @@ func importBatchTorrent(
 		targetEp := targetEpisodes[i]
 		targetTorrent := torrentByEpID[targetEp.ID]
 
-		// triggerEp is already locked by the caller; lock sibling episodes non-blockingly to avoid deadlocks.
+		// triggerEp is already locked by the caller; because this goroutine holds the
+		// per-torrent-hash lock (and sibling workers bail out non-blockingly on TryLockTorrentHash),
+		// locking each sibling episode here safely serializes without deadlocking.
 		var unlock func()
 		if targetEp.ID != triggerEp.ID {
-			var acquired bool
-			unlock, acquired = concurrency.TryLockEpisode(targetEp.ID)
-			if !acquired {
+			unlock = concurrency.LockEpisode(targetEp.ID)
+			freshEp, fetchErr := episodeRepo.GetByID(targetEp.ID)
+			if fetchErr != nil || freshEp.Tracking != model.TrackingSnatched {
+				unlock()
 				continue
 			}
+			targetEp = freshEp
 		}
 
 		matchedFiles := matchedByEpID[targetEp.ID]
