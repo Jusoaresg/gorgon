@@ -37,7 +37,7 @@
 
     <div class="cal-grid">
         {{ range $day := $data.Days }}
-        <div class="cal-day-col{{ if eq $day.Date $data.Today }} cal-day-col-today{{ end }}{{ if $day.IsPast }} cal-day-col-past{{ end }}">
+        <div class="cal-day-col{{ if eq $day.Date $data.Today }} cal-day-col-today{{ end }}{{ if $day.IsPast }} cal-day-col-past{{ end }}{{ if not $day.Episodes }} cal-day-col-empty{{ end }}">
             <div class="cal-day-header{{ if eq $day.Date $data.Today }} cal-day-today{{ end }}">
                 <div class="cal-day-header-info">
                     <span class="cal-day-name">{{ $day.DayName }}</span>
@@ -83,9 +83,7 @@
                     </div>
                 </a>
                 {{ else }}
-                <div class="cal-empty">
-                    <span>—</span>
-                </div>
+                <div class="cal-empty">No episodes</div>
                 {{ end }}
             </div>
         </div>

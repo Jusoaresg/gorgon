@@ -64,6 +64,8 @@
     grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
     gap: 0.6rem;
     width: 100%;
+    /* Each day keeps its own height, so empty days don't stretch to match busy ones */
+    align-items: start;
 }
 
 .cal-day-col {
@@ -73,8 +75,26 @@
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    min-height: 170px;
     transition: border-color 0.14s ease;
+}
+
+/* Empty days collapse to header + one quiet line */
+.cal-day-col-empty {
+    background-color: transparent;
+    border-style: dashed;
+}
+
+.cal-day-col-empty .cal-day-header {
+    background-color: transparent;
+    border-bottom: none;
+}
+
+.cal-day-col-empty .cal-day-eps {
+    padding-top: 0;
+}
+
+.cal-day-col-empty.cal-day-col-today {
+    border-style: solid;
 }
 
 .cal-day-col:hover {
@@ -161,13 +181,9 @@
 }
 
 .cal-empty {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-grow: 1;
-    min-height: 90px;
+    padding: 0 0.3rem 0.15rem;
     color: var(--text-muted);
-    font-size: 0.8125rem;
+    font-size: 0.78rem;
 }
 
 .cal-card-link {
