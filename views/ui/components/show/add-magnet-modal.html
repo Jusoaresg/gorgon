@@ -125,24 +125,24 @@
         word-break: break-word;
     }
     .magnet-detection-banner.status-episode {
-        background: rgba(16, 185, 129, 0.12);
-        border: 1px solid rgba(16, 185, 129, 0.35);
-        color: #34d399;
+        background: var(--success-soft);
+        border: 1px solid var(--success-border);
+        color: var(--success);
     }
     .magnet-detection-banner.status-batch {
-        background: rgba(245, 158, 11, 0.14);
-        border: 1px solid rgba(245, 158, 11, 0.45);
-        color: #fbbf24;
+        background: var(--warning-soft);
+        border: 1px solid var(--warning-border);
+        color: var(--warning);
     }
     .magnet-detection-banner.status-manual {
-        background: rgba(139, 92, 246, 0.12);
-        border: 1px solid rgba(139, 92, 246, 0.35);
-        color: var(--text-secondary);
+        background: var(--accent-soft);
+        border: 1px solid var(--accent-border);
+        color: var(--text-2);
     }
     .magnet-detection-banner.status-error {
-        background: rgba(239, 68, 68, 0.12);
-        border: 1px solid rgba(239, 68, 68, 0.35);
-        color: #f87171;
+        background: var(--danger-soft);
+        border: 1px solid var(--danger-border);
+        color: var(--danger);
     }
     .magnet-mode-toggle {
         display: grid;
@@ -154,17 +154,17 @@
         align-items: center;
         gap: 8px;
         padding: 10px 12px;
-        border-radius: 8px;
-        border: 1px solid var(--border-color);
-        background: var(--primary-bg);
+        border-radius: var(--radius);
+        border: 1px solid var(--border);
+        background: var(--bg);
         cursor: pointer;
         font-size: 13px;
         font-weight: 600;
-        color: var(--text-primary);
+        color: var(--text);
     }
     .magnet-mode-option:has(input:checked) {
-        border-color: var(--accent-purple);
-        background: rgba(139, 92, 246, 0.12);
+        border-color: var(--accent);
+        background: var(--accent-soft);
     }
     .magnet-selectors-grid,
     .magnet-range-grid {

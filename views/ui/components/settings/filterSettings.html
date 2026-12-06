@@ -84,7 +84,7 @@
                     <div>
                         <span class="profile-name">{{ .Name }}</span>
                         {{ if gt .UpgradeUntilScore 0 }}
-                        <span class="badge" style="background: rgba(139, 92, 246, 0.15); color: var(--accent-purple-light); margin-left: 0.5rem; font-size: 0.7rem;">Cutoff: {{ .UpgradeUntilScore }}</span>
+                        <span class="badge" style="background: var(--accent-soft); color: var(--accent); border: 1px solid var(--accent-border); margin-left: 0.5rem; font-size: 0.72rem;">Cutoff: {{ .UpgradeUntilScore }}</span>
                         {{ end }}
                     </div>
                     <div class="profile-actions">

@@ -76,15 +76,16 @@
     {{ if $data.ErrorMessage }}
     <div class="downloads-error">
         <svg class="downloads-error-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"></path></svg>
-        <span>{{ $data.ErrorMessage }}</span>
+        <span style="flex: 1;">{{ $data.ErrorMessage }}</span>
+        <a href="/settings/torrent" class="btn btn-outline" style="white-space: nowrap; font-size: 0.8rem;">Configure qBittorrent</a>
     </div>
     {{ else if not $data.Items }}
     <div class="downloads-empty">
         <div class="downloads-empty-icon-wrap">
             <svg class="downloads-empty-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
         </div>
-        <h3>No active downloads</h3>
-        <p class="text-secondary">Episodes currently being downloaded will show up here automatically.</p>
+        <h3>The queue is still as stone</h3>
+        <p class="text-secondary">Active downloads will appear here automatically as Gorgon snatches them.</p>
         <a href="/shows" class="btn btn-primary downloads-empty-cta">
             <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg>
             Browse Shows

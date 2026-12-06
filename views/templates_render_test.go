@@ -233,7 +233,7 @@ func TestRenderDownloadsEmpty(t *testing.T) {
 		t.Fatalf("failed to render empty download-items: %v", err)
 	}
 
-	if !bytes.Contains(buf.Bytes(), []byte("No active downloads")) {
+	if !bytes.Contains(buf.Bytes(), []byte("The queue is still as stone")) {
 		t.Errorf("expected empty state, got:\n%s", buf.String())
 	}
 	if bytes.Contains(buf.Bytes(), []byte("Orphaned Torrents")) {

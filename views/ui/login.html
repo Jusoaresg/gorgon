@@ -8,7 +8,7 @@
     <link href="/static/css/style.css" rel="stylesheet">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600;700&family=GFS+Neohellenic:wght@400;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <style>
         body {
             display: flex;
@@ -16,106 +16,123 @@
             justify-content: center;
             min-height: 100vh;
             margin: 0;
-            background: radial-gradient(circle at top, #1d1429 0%, #0d0914 70%);
-            font-family: 'Inter', sans-serif;
-            color: var(--text-primary, #f3f4f6);
+            background-color: var(--bg);
+            font-family: var(--font-sans);
+            color: var(--text);
         }
         .login-card {
             width: 100%;
-            max-width: 400px;
+            max-width: 390px;
             margin: 1.5rem;
-            padding: 2.25rem;
-            background: var(--secondary-bg, #16111f);
-            border: 1px solid var(--border-color, rgba(255, 255, 255, 0.08));
-            border-radius: 16px;
-            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+            padding: 2rem;
+            background-color: var(--surface);
+            border: 1px solid var(--border-strong);
+            border-top: 2px solid var(--accent);
+            border-radius: var(--radius-lg);
         }
         .login-brand {
             display: flex;
             align-items: center;
             justify-content: center;
-            gap: 0.75rem;
-            margin-bottom: 1.5rem;
+            gap: 0.7rem;
+            margin-bottom: 1.25rem;
+        }
+        .login-logo-box {
+            width: 34px;
+            height: 34px;
+            border-radius: var(--radius);
+            background-color: var(--accent-soft);
+            border: 1px solid var(--accent-border);
+            color: var(--accent);
+            display: flex;
+            align-items: center;
+            justify-content: center;
         }
         .login-logo {
-            width: 38px;
-            height: 38px;
-            color: var(--accent-purple, #8b5cf6);
-            filter: drop-shadow(0 0 10px rgba(139, 92, 246, 0.45));
+            width: 20px;
+            height: 20px;
         }
         .login-brand h1 {
             margin: 0;
-            font-size: 1.5rem;
-            font-weight: 800;
-            letter-spacing: 0.06em;
+            font-family: var(--font-display);
+            font-size: 1.55rem;
+            font-weight: 700;
+            letter-spacing: 0.16em;
+            color: var(--text);
         }
         .login-subtitle {
             text-align: center;
-            color: var(--text-secondary, #9ca3af);
-            font-size: 0.88rem;
-            margin: 0 0 1.5rem 0;
+            color: var(--text-2);
+            font-size: 0.85rem;
+            margin: 0 0 1.4rem 0;
         }
         .login-error {
-            background: rgba(239, 68, 68, 0.14);
-            border: 1px solid rgba(239, 68, 68, 0.35);
-            color: #fca5a5;
-            padding: 0.75rem 0.9rem;
-            border-radius: 8px;
-            font-size: 0.85rem;
-            margin-bottom: 1.25rem;
+            background: var(--danger-soft);
+            border: 1px solid var(--danger-border);
+            color: var(--danger);
+            padding: 0.65rem 0.85rem;
+            border-radius: var(--radius);
+            font-size: 0.84rem;
+            margin-bottom: 1.1rem;
         }
         .login-field {
-            margin-bottom: 1.1rem;
+            margin-bottom: 1rem;
         }
         .login-field label {
             display: block;
-            font-size: 0.82rem;
-            font-weight: 600;
-            color: var(--text-secondary, #d1d5db);
-            margin-bottom: 0.4rem;
+            font-family: var(--font-mono);
+            font-size: 0.74rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            font-weight: 500;
+            color: var(--text-2);
+            margin-bottom: 0.35rem;
         }
         .login-field input {
             width: 100%;
             box-sizing: border-box;
-            padding: 0.72rem 0.9rem;
-            border-radius: 8px;
-            border: 1px solid var(--border-color, rgba(255, 255, 255, 0.12));
-            background: rgba(0, 0, 0, 0.28);
-            color: var(--text-primary, #f9fafb);
-            font-size: 0.92rem;
+            padding: 0.6rem 0.8rem;
+            border-radius: var(--radius);
+            border: 1px solid var(--border);
+            background-color: var(--bg);
+            color: var(--text);
+            font-size: 0.9rem;
             outline: none;
-            transition: border-color 0.2s;
+            transition: border-color 0.14s ease;
         }
         .login-field input:focus {
-            border-color: var(--accent-purple, #8b5cf6);
+            border-color: var(--accent);
+            background-color: var(--surface-2);
         }
         .login-submit {
             width: 100%;
             margin-top: 0.5rem;
-            padding: 0.8rem 1rem;
-            border: none;
-            border-radius: 8px;
-            background: linear-gradient(135deg, #8b5cf6, #7c3aed);
-            color: #fff;
-            font-size: 0.95rem;
+            padding: 0.68rem 1rem;
+            border: 1px solid var(--accent);
+            border-radius: var(--radius);
+            background-color: var(--accent);
+            color: var(--on-accent);
+            font-size: 0.9rem;
             font-weight: 600;
             cursor: pointer;
-            transition: opacity 0.2s, transform 0.1s;
+            transition: background-color 0.14s ease;
         }
         .login-submit:hover {
-            opacity: 0.95;
-        }
-        .login-submit:active {
-            transform: scale(0.99);
+            background-color: var(--accent-hover);
+            border-color: var(--accent-hover);
         }
     </style>
 </head>
 <body>
     <div class="login-card">
         <div class="login-brand">
-            <svg class="login-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"></path>
-            </svg>
+            <div class="login-logo-box">
+                <svg class="login-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"></path>
+                    <path d="M12 8.2L14.2 12 12 15.8 9.8 12 12 8.2z" fill="currentColor" stroke="none"></path>
+                    <path d="M5 4.5L7.5 6.5M19 4.5L16.5 6.5"></path>
+                </svg>
+            </div>
             <h1>GORGON</h1>
         </div>
         <p class="login-subtitle">Sign in to manage your TV series library</p>
