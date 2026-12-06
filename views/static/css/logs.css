@@ -135,9 +135,15 @@
 }
 
 .filter-group select,
+.filter-group input,
+.filter-actions .btn {
+    height: 2.25rem;
+}
+
+.filter-group select,
 .filter-group input {
     min-width: 155px;
-    padding: 0.45rem 0.7rem;
+    padding: 0 0.7rem;
     font-size: 0.84rem;
     background-color: var(--bg);
 }
@@ -150,7 +156,12 @@
     display: flex;
     gap: 0.45rem;
     align-items: flex-end;
-    padding-bottom: 1px;
+}
+
+.filter-actions .btn {
+    min-width: 4.75rem;
+    padding: 0 0.9rem;
+    font-size: 0.84rem;
 }
 
 .logs-entries {
