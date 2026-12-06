@@ -1433,3 +1433,49 @@
     }
 })();
 
+/* ==========================================================================
+   Calendar: keep today's "now" line and aired state current while the tab is open
+   ========================================================================== */
+(function () {
+    'use strict';
+
+    function refreshTodayColumn() {
+        var col = document.querySelector('#calendar-page .cal-day-col-today');
+        if (!col) return;
+
+        var links = Array.prototype.slice.call(col.querySelectorAll('.cal-card-link[data-airstamp]'));
+        var now = Date.now() / 1000;
+        var aired = 0;
+
+        links.forEach(function (link) {
+            var stamp = parseInt(link.getAttribute('data-airstamp'), 10) || 0;
+            var isAired = stamp > 0 && stamp <= now;
+            var card = link.querySelector('.cal-card');
+            if (card) card.classList.toggle('is-aired', isAired);
+            if (isAired) aired++;
+        });
+
+        var line = col.querySelector('.cal-now-line');
+        // Only meaningful when it splits the day: aired episodes above, upcoming below.
+        if (aired === 0 || aired === links.length) {
+            if (line) line.remove();
+            return;
+        }
+        if (!line) {
+            line = document.createElement('div');
+            line.className = 'cal-now-line';
+            line.setAttribute('aria-label', 'Now');
+            line.innerHTML = '<span>Now</span>';
+        }
+        var firstUpcoming = links[aired];
+        if (line.nextElementSibling !== firstUpcoming) {
+            firstUpcoming.parentNode.insertBefore(line, firstUpcoming);
+        }
+    }
+
+    setInterval(refreshTodayColumn, 60000);
+    document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) refreshTodayColumn();
+    });
+    document.body.addEventListener('htmx:afterSwap', refreshTodayColumn);
+})();

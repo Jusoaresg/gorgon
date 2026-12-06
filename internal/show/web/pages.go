@@ -201,6 +201,7 @@ func (h *Handler) computeCalendarData(weekParam string) (CalendarData, error) {
 			DayName:     day.Format("Monday"),
 			DisplayDate: day.Format("2 Jan"),
 			IsPast:      day.Format("2006-01-02") < today,
+			NowIndex:    -1,
 			Episodes:    []CalendarEpisode{},
 		}
 	}
@@ -213,6 +214,12 @@ func (h *Handler) computeCalendarData(weekParam string) (CalendarData, error) {
 		dayIdx := int(math.Round(epDay.Sub(weekStart).Hours() / 24.0))
 		if dayIdx >= 0 && dayIdx < 7 {
 			days[dayIdx].Episodes = append(days[dayIdx].Episodes, ep)
+		}
+	}
+
+	for i := range days {
+		if days[i].Date == today {
+			days[i].NowIndex = nowLineIndex(days[i].Episodes)
 		}
 	}
 

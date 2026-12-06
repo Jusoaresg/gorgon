@@ -20,8 +20,25 @@ type CalendarDay struct {
 	DayName     string
 	DisplayDate string
 	// IsPast marks days before today, rendered quieter.
-	IsPast   bool
+	IsPast bool
+	// NowIndex is where today's "now" line goes: the first upcoming episode, but only
+	// when the day has aired episodes on both sides of it. -1 means no line.
+	NowIndex int
 	Episodes []CalendarEpisode
+}
+
+// nowLineIndex returns the index of the first not-yet-aired episode when it splits the
+// list (at least one aired before it), or -1. Episodes must be sorted by airstamp.
+func nowLineIndex(episodes []CalendarEpisode) int {
+	for i, ep := range episodes {
+		if !ep.Aired {
+			if i == 0 {
+				return -1
+			}
+			return i
+		}
+	}
+	return -1
 }
 
 type CalendarData struct {

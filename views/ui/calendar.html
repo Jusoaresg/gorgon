@@ -46,8 +46,11 @@
                 <span class="cal-day-count">{{ len $day.Episodes }}</span>
             </div>
             <div class="cal-day-eps">
-                {{ range $ep := $day.Episodes }}
-                <a href="/show/{{ $ep.ShowID }}" class="cal-card-link">
+                {{ range $i, $ep := $day.Episodes }}
+                {{ if eq $i $day.NowIndex }}
+                <div class="cal-now-line" aria-label="Now"><span>Now</span></div>
+                {{ end }}
+                <a href="/show/{{ $ep.ShowID }}" class="cal-card-link" data-airstamp="{{ $ep.AirStamp }}">
                     <div class="cal-card status-{{ $ep.Tracking }}{{ if $ep.Aired }} is-aired{{ end }}">
                         <div class="cal-card-poster">
                             <img src="{{ $ep.ShowImage }}" alt="{{ $ep.ShowName }}" loading="lazy">

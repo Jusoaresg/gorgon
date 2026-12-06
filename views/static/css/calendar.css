@@ -352,6 +352,36 @@
 .cal-card-track.missing    { color: var(--danger); }
 .cal-card-track.skipped    { color: var(--text-muted); }
 
+/* Today's "now" line: only rendered when it splits aired from upcoming episodes */
+.cal-now-line {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0.1rem 0;
+    color: var(--accent);
+    font-family: var(--font-mono);
+    font-size: 0.66rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+.cal-now-line::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex-shrink: 0;
+}
+
+.cal-now-line::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--accent-border);
+}
+
 /* Already aired and settled: step back. Aired but still wanted/missing stays loud. */
 .cal-card.is-aired.status-downloaded,
 .cal-card.is-aired.status-skipped {
