@@ -202,12 +202,9 @@
 }
 
 .result-network {
-    font-family: var(--font-mono);
-    font-size: 0.68rem;
+    font-size: 0.75rem;
     color: var(--accent);
     font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
 }
 
 .result-title {
@@ -286,11 +283,19 @@
     border: 1px solid var(--accent);
 }
 
+/* Already in library: a secondary link to the show page */
 .btn-add-small.is-added {
-    background-color: var(--surface-3);
+    background-color: var(--surface);
     border-color: var(--border-strong);
-    color: var(--text-2);
-    cursor: default;
+    color: var(--text);
+    cursor: pointer;
+    transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+
+.btn-add-small.is-added:hover {
+    background-color: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent);
 }
 
 .btn-config-small {

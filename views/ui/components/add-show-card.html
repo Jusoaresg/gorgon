@@ -22,7 +22,7 @@
                 <p class="result-summary">{{ stripHtml .Show.Summary }}</p>
                 <div class="result-actions">
                     {{ if .IsAdded }}
-                        <span class="btn-add-small is-added">In Library</span>
+                        <a href="/show/{{ .LibraryID }}" class="btn-add-small is-added" title="Open {{ .Show.Name }}">In Library →</a>
                     {{ else }}
                         <button type="button"
                                 class="btn-add-small"

@@ -33,16 +33,18 @@ func (s *ShowManager) SearchAndEnrich(name string) (*[]schema.SearchResult, erro
 		return nil, err
 	}
 
-	existingsMap := make(map[int64]bool)
+	existingsMap := make(map[int64]int64)
 	for _, s := range existingShows {
-		existingsMap[s.TvMazeID] = true
+		existingsMap[s.TvMazeID] = s.ID
 	}
 
 	var enriched []schema.SearchResult
 	for _, r := range *response {
+		libraryID, isAdded := existingsMap[r.Show.TvMazeID]
 		enriched = append(enriched, schema.SearchResult{
-			Show:    r.Show,
-			IsAdded: existingsMap[r.Show.TvMazeID],
+			Show:      r.Show,
+			IsAdded:   isAdded,
+			LibraryID: libraryID,
 		})
 	}
 	return &enriched, nil
