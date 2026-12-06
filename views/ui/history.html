@@ -116,12 +116,12 @@
     <div class="history-empty-icon-wrap">
         <svg class="history-empty-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
     </div>
-    <h3>No activity events found</h3>
+    <h3>No chronicle recorded yet</h3>
     <p class="text-secondary">
         {{ if or $data.EventType $data.ShowID $data.Search }}
         Try clearing or adjusting your active filters.
         {{ else }}
-        Episode snatches, imports, upgrades, blacklists, and errors will appear here automatically.
+        Once Gorgon snatches, imports, or upgrades episodes, their story will appear here.
         {{ end }}
     </p>
 </div>
@@ -154,6 +154,8 @@
         </div>
         <time class="history-time" title="{{ formatTimestamp $ev.EffectiveTimestamp }}">{{ formatAge $ev.EffectiveTimestamp }}</time>
     </div>
+
+    <div class="history-human-line">{{ historyHumanSummary $ev.EventType $ev.ShowName $ev.EpisodeCode $ev.Indexer $details.Score $details.OldScore $details.NewScore }}</div>
 
     {{ if $ev.ReleaseTitle }}
     <div class="history-release-title" title="{{ $ev.ReleaseTitle }}">{{ $ev.ReleaseTitle }}</div>

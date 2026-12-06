@@ -13,6 +13,8 @@ import (
 	episodeRepository "github.com/jusoaresg/gorgon/internal/episode/repository"
 	episodeTorrentRepository "github.com/jusoaresg/gorgon/internal/episode_torrent/repository"
 	filterService "github.com/jusoaresg/gorgon/internal/filter/service"
+	historyModel "github.com/jusoaresg/gorgon/internal/history/model"
+	historyService "github.com/jusoaresg/gorgon/internal/history/service"
 	showModel "github.com/jusoaresg/gorgon/internal/show/model"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
 	"github.com/jusoaresg/gorgon/pkg/concurrency"
@@ -156,6 +158,24 @@ func (s *EpisodeSearchService) ProcessEpisodeReleases(episode model.Episode, sho
 
 	filtered := FilterAndScoreResponses(responses, profile, ctx)
 	if len(filtered) == 0 {
+		summary := SummarizeRejections(responses, profile, ctx)
+		if s.db != nil && episode.ID > 0 {
+			histSvc := historyService.NewHistoryService(s.db, s.logger)
+			_, _ = histSvc.Record(historyModel.ActivityEvent{
+				EventType:     historyModel.EventSearchAttempt,
+				ShowID:        show.ID,
+				EpisodeID:     episode.ID,
+				ShowName:      show.Name,
+				Season:        episode.Season,
+				EpisodeNumber: episode.Number,
+			}, historyModel.EventDetails{
+				TotalReleases:     summary.TotalReleases,
+				RejectedFilter:    summary.RejectedFilter,
+				RejectedBlacklist: summary.RejectedBlacklist,
+				RejectedMismatch:  summary.RejectedMismatch,
+				RejectedSeeders:   summary.RejectedSeeders,
+			})
+		}
 		s.logger.Debug(
 			"No matching releases after filtering",
 			slog.Int64("episode_id", episode.ID),

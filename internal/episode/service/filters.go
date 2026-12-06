@@ -91,6 +91,39 @@ func CheckBlacklisted(response schema.SearchResponse, ctx filter.Context) (bool,
 	return false, ""
 }
 
+// RejectionSummary captures why a search produced no downloadable release.
+type RejectionSummary struct {
+	TotalReleases     int
+	RejectedBlacklist int
+	RejectedMismatch  int
+	RejectedFilter    int
+	RejectedSeeders   int
+}
+
+func SummarizeRejections(responses []schema.SearchResponse, profile *filter.Profile, ctx filter.Context) RejectionSummary {
+	summary := RejectionSummary{TotalReleases: len(responses)}
+	for _, response := range responses {
+		name := releaseName(response)
+		if blacklisted, _ := CheckBlacklisted(response, ctx); blacklisted {
+			summary.RejectedBlacklist++
+			continue
+		}
+		if !MatchShowTitle(name, ctx) || !filter.MatchEpisode(name, ctx.Season, ctx.Episode, ctx.ShowType) {
+			summary.RejectedMismatch++
+			continue
+		}
+		result := filter.Evaluate(profile, ctx, name)
+		if !result.Passed {
+			summary.RejectedFilter++
+			continue
+		}
+		if response.Seeders <= 0 {
+			summary.RejectedSeeders++
+		}
+	}
+	return summary
+}
+
 // FilterAndScoreResponses applies episode matching and the profile gates to every response,
 // sorting candidates by intrinsic quality with swarm health (seeders) used for tie-breaking.
 func FilterAndScoreResponses(responses []schema.SearchResponse, profile *filter.Profile, ctx filter.Context) []schema.SearchResponse {

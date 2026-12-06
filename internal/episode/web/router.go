@@ -15,4 +15,5 @@ func RegisterEpisodeRoutes(e *echo.Echo, deps *episode.Dependencies) {
 	front.GET("episode/:id/search-results", handler.SearchEpisodeResults)
 	front.GET("episode/:id/search-alias", handler.SearchAliasResult)
 	front.POST("episode/:id/download", handler.DownloadEpisodeTorrent)
+	front.GET("episodes/:id/timeline", handler.EpisodeTimelineHTMX)
 }

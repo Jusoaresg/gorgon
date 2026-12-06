@@ -91,6 +91,9 @@ func buildFilterWhere(filter model.ListFilter) (string, []any) {
 	if et := strings.TrimSpace(filter.EventType); et != "" && et != "all" {
 		clauses = append(clauses, "event_type = ?")
 		args = append(args, et)
+	} else {
+		clauses = append(clauses, "event_type != ?")
+		args = append(args, model.EventSearchAttempt)
 	}
 
 	if filter.ShowID > 0 {

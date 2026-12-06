@@ -7,24 +7,30 @@ import (
 )
 
 const (
-	EventSnatched     = "snatched"
-	EventImported     = "imported"
-	EventUpgraded     = "upgraded"
-	EventBlacklisted  = "blacklisted"
-	EventImportFailed = "import_failed"
-	EventDeleted      = "deleted"
+	EventSnatched      = "snatched"
+	EventImported      = "imported"
+	EventUpgraded      = "upgraded"
+	EventBlacklisted   = "blacklisted"
+	EventImportFailed  = "import_failed"
+	EventDeleted       = "deleted"
+	EventSearchAttempt = "search_attempt"
 )
 
 type EventDetails struct {
-	Error           string `json:"error,omitempty"`
-	Reason          string `json:"reason,omitempty"`
-	LinkMode        string `json:"link_mode,omitempty"`
-	Score           int    `json:"score,omitempty"`
-	OldScore        int    `json:"old_score,omitempty"`
-	NewScore        int    `json:"new_score,omitempty"`
-	OldReleaseTitle string `json:"old_release_title,omitempty"`
-	Manual          bool   `json:"manual,omitempty"`
-	Source          string `json:"source,omitempty"`
+	Error             string `json:"error,omitempty"`
+	Reason            string `json:"reason,omitempty"`
+	LinkMode          string `json:"link_mode,omitempty"`
+	Score             int    `json:"score,omitempty"`
+	OldScore          int    `json:"old_score,omitempty"`
+	NewScore          int    `json:"new_score,omitempty"`
+	OldReleaseTitle   string `json:"old_release_title,omitempty"`
+	Manual            bool   `json:"manual,omitempty"`
+	Source            string `json:"source,omitempty"`
+	TotalReleases     int    `json:"total_releases,omitempty"`
+	RejectedFilter    int    `json:"rejected_filter,omitempty"`
+	RejectedBlacklist int    `json:"rejected_blacklist,omitempty"`
+	RejectedMismatch  int    `json:"rejected_mismatch,omitempty"`
+	RejectedSeeders   int    `json:"rejected_seeders,omitempty"`
 }
 
 type ActivityEvent struct {
