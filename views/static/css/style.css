@@ -148,6 +148,7 @@ button,
 	justify-content: center;
 	gap: 0.45rem;
 	line-height: 1.25;
+	text-decoration: none;
 }
 
 .btn-primary {
@@ -162,15 +163,22 @@ button,
 	border-color: var(--accent-hover);
 }
 
-.btn-outline {
+.btn-outline,
+.btn-secondary {
 	background-color: var(--surface);
 	border: 1px solid var(--border);
 	color: var(--text);
 }
 
-.btn-outline:hover {
+.btn-outline:hover,
+.btn-secondary:hover {
 	background-color: var(--surface-2);
 	border-color: var(--border-strong);
+}
+
+.btn-sm {
+	padding: 0.35rem 0.7rem;
+	font-size: 0.82rem;
 }
 
 /* Icon buttons (global: used on show pages, modals and settings) */

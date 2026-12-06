@@ -385,11 +385,6 @@
     height: 1rem;
 }
 
-.btn-sm {
-    padding: 0.35rem 0.7rem;
-    font-size: 0.82rem;
-}
-
 @media (max-width: 900px) {
     .settings-grid { grid-template-columns: 1fr; }
     .settings-nav { flex-direction: row; overflow-x: auto; padding-bottom: 0.4rem; position: static; }
