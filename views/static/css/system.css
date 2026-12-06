@@ -313,3 +313,28 @@
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
 }
+
+.health-col-action {
+	width: 1%;
+	white-space: nowrap;
+	text-align: right;
+}
+
+.health-run-btn:hover:not(:disabled) {
+	color: var(--accent);
+	border-color: var(--accent-border);
+}
+
+.health-run-btn:disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	white-space: nowrap;
+}

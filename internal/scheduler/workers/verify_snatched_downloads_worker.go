@@ -33,27 +33,32 @@ func VerifySnatchedDownloadsWorker(ctx context.Context, workerCount int, qbittor
 		wg.Wait()
 	}()
 
+	runNow := health.ListenRunNow(health.WorkerVerifySnatched)
+	defer health.StopRunNow(health.WorkerVerifySnatched)
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			episodes := fetchSnatchedEpisodes()
-			health.RecordWorkerRun(health.WorkerVerifySnatched, "ok", "")
-			if len(episodes) == 0 {
+		case <-runNow:
+		}
+
+		episodes := fetchSnatchedEpisodes()
+		health.RecordWorkerRun(health.WorkerVerifySnatched, "ok", "")
+		if len(episodes) == 0 {
+			continue
+		}
+
+		for _, ep := range episodes {
+			if _, loaded := inFlight.LoadOrStore(ep.ID, struct{}{}); loaded {
 				continue
 			}
-
-			for _, ep := range episodes {
-				if _, loaded := inFlight.LoadOrStore(ep.ID, struct{}{}); loaded {
-					continue
-				}
-				select {
-				case <-ctx.Done():
-					inFlight.Delete(ep.ID)
-					return
-				case episodeChan <- ep:
-				}
+			select {
+			case <-ctx.Done():
+				inFlight.Delete(ep.ID)
+				return
+			case episodeChan <- ep:
 			}
 		}
 	}

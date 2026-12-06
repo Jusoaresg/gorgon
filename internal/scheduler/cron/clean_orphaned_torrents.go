@@ -88,33 +88,50 @@ func StartOrphanCleanupCron(ctx context.Context, db *sqlx.DB, interval time.Dura
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
+	runNow := health.ListenRunNow(health.WorkerOrphanCleanup)
+	defer health.StopRunNow(health.WorkerOrphanCleanup)
+
 	for {
+		manual := false
 		select {
 		case <-ctx.Done():
 			logger.Info("orphan cleanup cron stopped")
 			return
 		case <-ticker.C:
-			cfg, err := config.LoadConfig()
-			if err != nil {
-				logger.Warn("failed to load config for orphan cleanup", slog.String("error", err.Error()))
-				continue
-			}
-			if !cfg.AutoCleanOrphanedTorrents {
-				continue
-			}
+		case <-runNow:
+			manual = true
+		}
 
-			qbit, err := qbittorrentService.NewQBittorrentService(logger)
-			if err != nil {
-				logger.Warn("qbittorrent not available for orphan cleanup", slog.String("error", err.Error()))
-				continue
-			}
-
-			if _, err := CleanOrphanedTorrentsOnce(db, cfg, qbit, time.Now(), logger); err != nil {
-				logger.Error("failed to clean orphaned torrents", slog.String("error", err.Error()))
+		cfg, err := config.LoadConfig()
+		if err != nil {
+			logger.Warn("failed to load config for orphan cleanup", slog.String("error", err.Error()))
+			if manual {
 				health.RecordWorkerRun(health.WorkerOrphanCleanup, "error", err.Error())
-			} else {
-				health.RecordWorkerRun(health.WorkerOrphanCleanup, "ok", "")
 			}
+			continue
+		}
+		// Deleting torrents and files stays opt-in, even for a manual run.
+		if !cfg.AutoCleanOrphanedTorrents {
+			if manual {
+				health.RecordWorkerRun(health.WorkerOrphanCleanup, "ok", "Skipped: auto clean is disabled in qBittorrent settings")
+			}
+			continue
+		}
+
+		qbit, err := qbittorrentService.NewQBittorrentService(logger)
+		if err != nil {
+			logger.Warn("qbittorrent not available for orphan cleanup", slog.String("error", err.Error()))
+			if manual {
+				health.RecordWorkerRun(health.WorkerOrphanCleanup, "error", err.Error())
+			}
+			continue
+		}
+
+		if _, err := CleanOrphanedTorrentsOnce(db, cfg, qbit, time.Now(), logger); err != nil {
+			logger.Error("failed to clean orphaned torrents", slog.String("error", err.Error()))
+			health.RecordWorkerRun(health.WorkerOrphanCleanup, "error", err.Error())
+		} else {
+			health.RecordWorkerRun(health.WorkerOrphanCleanup, "ok", "")
 		}
 	}
 }

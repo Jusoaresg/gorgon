@@ -17,9 +17,9 @@ import (
 )
 
 const (
-	rssFetchLimit     = 100
-	rssPollInterval   = 3 * time.Minute
-	rssSeenCacheTTL   = 6 * time.Hour
+	rssFetchLimit   = 100
+	rssPollInterval = 3 * time.Minute
+	rssSeenCacheTTL = 6 * time.Hour
 )
 
 // NOTE: Responses could be a pointer
@@ -110,11 +110,18 @@ func StartRssEpisodeFetcherWorker(ctx context.Context, workerCount int, prowlarr
 		logger.Info("RSS feed worker stopped cleanly")
 	}()
 
+	runNow := health.ListenRunNow(health.WorkerRSSFeed)
+	defer health.StopRunNow(health.WorkerRSSFeed)
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		case <-runNow:
+		}
+
+		{
 			logger.Info("Polling RSS feed for latest indexer releases")
 
 			episodes := fetchRssFeedWantedEpisodes()

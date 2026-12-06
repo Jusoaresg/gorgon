@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -40,4 +41,18 @@ func (h *Handler) HealthDashboardHTMX(c echo.Context) error {
 func (h *Handler) HealthIndicatorHTMX(c echo.Context) error {
 	status := h.Service.Check(c.Request().Context())
 	return c.Render(http.StatusOK, "sidebar-health-indicator", views.PageData{Data: status})
+}
+
+// RunWorkerNowHTMX queues an immediate cycle of a background worker.
+func (h *Handler) RunWorkerNowHTMX(c echo.Context) error {
+	key := c.Param("key")
+	if err := health.TriggerRunNow(key); err != nil {
+		status := http.StatusConflict
+		if errors.Is(err, health.ErrUnknownWorker) {
+			status = http.StatusNotFound
+		}
+		return c.JSON(status, map[string]string{"message": err.Error()})
+	}
+	h.Logger.Info("Manual worker run requested", slog.String("worker", key))
+	return c.JSON(http.StatusAccepted, map[string]string{"message": "Run queued"})
 }

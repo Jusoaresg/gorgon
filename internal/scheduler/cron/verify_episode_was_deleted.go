@@ -18,18 +18,22 @@ func StartVerifyEpisodeWasDeleted(ctx context.Context, callback func()) {
 	ticker := time.NewTicker(5 * time.Minute)
 	defer ticker.Stop()
 
+	runNow := health.ListenRunNow(health.WorkerVerifyDeleted)
+	defer health.StopRunNow(health.WorkerVerifyDeleted)
+
 	for {
 		select {
 		case <-ctx.Done():
 			logger.Info("verification of deleted episodes stopped")
 			return
 		case <-ticker.C:
-			if callback != nil {
-				logger.Info("Starting to verifying if any episode has been deleted")
-				callback()
-				health.RecordWorkerRun(health.WorkerVerifyDeleted, "ok", "")
-				logger.Info("Verification of deleted episodes completed")
-			}
+		case <-runNow:
+		}
+		if callback != nil {
+			logger.Info("Starting to verifying if any episode has been deleted")
+			callback()
+			health.RecordWorkerRun(health.WorkerVerifyDeleted, "ok", "")
+			logger.Info("Verification of deleted episodes completed")
 		}
 	}
 }

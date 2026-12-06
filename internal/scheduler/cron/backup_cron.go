@@ -21,9 +21,12 @@ func StartAutoBackupCron(ctx context.Context, backupSvc *backup.Service) {
 	ticker := time.NewTicker(15 * time.Minute)
 	defer ticker.Stop()
 
-	runIfDue := func() {
+	runNow := health.ListenRunNow(health.WorkerAutoBackup)
+	defer health.StopRunNow(health.WorkerAutoBackup)
+
+	runIfDue := func(force bool) {
 		cfg := config.GetAppConfig()
-		if !cfg.AutoBackupEnabled {
+		if !cfg.AutoBackupEnabled && !force {
 			return
 		}
 		intervalHours := cfg.AutoBackupIntervalHours
@@ -37,7 +40,7 @@ func StartAutoBackupCron(ctx context.Context, backupSvc *backup.Service) {
 
 		// Check most recent auto backup timestamp
 		backups, err := backupSvc.ListBackups()
-		if err == nil {
+		if err == nil && !force {
 			for _, b := range backups {
 				if strings.HasPrefix(b.Filename, "gorgon-auto-") {
 					if time.Since(time.Unix(b.CreatedAt, 0)) < time.Duration(intervalHours)*time.Hour {
@@ -71,7 +74,9 @@ func StartAutoBackupCron(ctx context.Context, backupSvc *backup.Service) {
 			logger.Info("Auto backup cron stopped")
 			return
 		case <-ticker.C:
-			runIfDue()
+			runIfDue(false)
+		case <-runNow:
+			runIfDue(true)
 		}
 	}
 }

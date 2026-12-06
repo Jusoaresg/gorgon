@@ -20,6 +20,8 @@ type WorkerStatus struct {
 	LastRunAt int64  `json:"last_run_at"`
 	Status    string `json:"status"` // "ok", "error", "pending"
 	Detail    string `json:"detail,omitempty"`
+	// CanRunNow is true while the worker loop is running and accepts manual triggers.
+	CanRunNow bool `json:"can_run_now"`
 }
 
 type workerDef struct {
@@ -79,12 +81,14 @@ func (t *WorkerTracker) Snapshot() []WorkerStatus {
 	for _, def := range knownWorkers {
 		if run, ok := t.runs[def.key]; ok {
 			run.Label = def.label
+			run.CanRunNow = isRunNowAvailable(def.key)
 			result = append(result, run)
 		} else {
 			result = append(result, WorkerStatus{
-				Key:    def.key,
-				Label:  def.label,
-				Status: "pending",
+				Key:       def.key,
+				Label:     def.label,
+				Status:    "pending",
+				CanRunNow: isRunNowAvailable(def.key),
 			})
 		}
 	}

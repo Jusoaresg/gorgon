@@ -124,6 +124,7 @@
                         <th>Status</th>
                         <th>Last Run</th>
                         <th>Details</th>
+                        <th class="health-col-action"><span class="sr-only">Actions</span></th>
                     </tr>
                 </thead>
                 <tbody>
@@ -140,6 +141,23 @@
                             {{ end }}
                         </td>
                         <td class="text-secondary">{{ if .Detail }}{{ .Detail }}{{ else }}—{{ end }}</td>
+                        <td class="health-col-action">
+                            <button type="button"
+                                    class="btn btn-sm btn-outline health-run-btn"
+                                    {{ if .CanRunNow }}
+                                    title="Run {{ .Label }} now"
+                                    hx-post="/front/health/workers/{{ .Key }}/run"
+                                    hx-swap="none"
+                                    hx-disabled-elt="this"
+                                    hx-on::after-request="showToast(event); if (event.detail.successful) setTimeout(function () { htmx.ajax('GET', '/front/health/dashboard', { target: '#system-health-content', swap: 'outerHTML' }) }, 1500)"
+                                    {{ else }}
+                                    disabled
+                                    title="Not running: its service (Prowlarr / qBittorrent) is not connected"
+                                    {{ end }}>
+                                <svg width="13" height="13" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 001.5.86l11-6.5a1 1 0 000-1.72l-11-6.5A1 1 0 008 5.5z"/></svg>
+                                Run now
+                            </button>
+                        </td>
                     </tr>
                     {{ end }}
                 </tbody>

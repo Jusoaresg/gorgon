@@ -47,17 +47,28 @@ func StartShowsUpdate(ctx context.Context, db *sqlx.DB, interval time.Duration, 
 	timer := time.NewTimer(initialDelay)
 	defer timer.Stop()
 
+	runNow := health.ListenRunNow(health.WorkerTVMazeSync)
+	defer health.StopRunNow(health.WorkerTVMazeSync)
+
 	for {
 		select {
 		case <-ctx.Done():
 			logger.Info("shows update stopped")
 			return
 		case <-timer.C:
-			logger.Info("starting to updating shows")
-			callback()
-			health.RecordWorkerRun(health.WorkerTVMazeSync, "ok", "")
-			logger.Info("shows update completed")
-			timer.Reset(interval)
+		case <-runNow:
+			logger.Info("manual shows update requested")
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
 		}
+		logger.Info("starting to updating shows")
+		callback()
+		health.RecordWorkerRun(health.WorkerTVMazeSync, "ok", "")
+		logger.Info("shows update completed")
+		timer.Reset(interval)
 	}
 }
