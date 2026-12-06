@@ -23,11 +23,9 @@
         </div>
 
         <div class="modal-body search-modal-body">
-            <div id="search-spinner" style="display: none; text-align: center; padding: 24px;">
-                <div style="display: inline-flex; align-items: center; gap: 8px; color: var(--text-muted);">
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" class="spin"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
-                    Searching indexers...
-                </div>
+            <div id="search-spinner" class="isr-searching" style="display: none;">
+                <span class="gorgon-serpent-loader" aria-hidden="true"><svg viewBox="0 0 28 14"><path d="M2 7 C6 2, 10 12, 14 7 C18 2, 22 12, 26 7"/></svg></span>
+                Searching indexers...
             </div>
             <div id="search-results-container"></div>
         </div>
@@ -38,239 +36,162 @@
     .modal-content.modal-interactive {
         max-width: 1080px;
         width: 95vw;
-        background: var(--secondary-bg);
-        border: 1px solid var(--border-color);
-        box-shadow: 0 30px 60px -15px rgba(0, 0, 0, 0.7);
     }
     .search-modal-body {
         max-height: 75vh;
         overflow-y: auto;
-        padding: 1.25rem 1.5rem;
+        padding: 1rem 1.25rem 1.25rem;
     }
-    .search-modal-body::-webkit-scrollbar { width: 6px; }
-    .search-modal-body::-webkit-scrollbar-track { background: transparent; }
-    .search-modal-body::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
-    .search-modal-body::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
-    .spin { animation: spin 1s linear infinite; }
-    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
+    .isr-searching {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.6rem;
+        padding: 1.5rem;
+        color: var(--text-2);
+        font-family: var(--font-mono);
+        font-size: 0.78rem;
+    }
+    .isr-searching .gorgon-serpent-loader { color: var(--accent); }
+
+    /* Per-title search group */
     .alias-loading {
         display: flex;
         align-items: center;
-        padding: 14px 18px;
-        color: var(--text-muted);
-        font-size: 13px;
-        background: var(--tertiary-bg);
-        border: 1px solid var(--border-color);
-        border-radius: 10px;
-        margin-bottom: 12px;
+        gap: 0.6rem;
+        padding: 0.6rem 0.85rem;
+        margin-bottom: 0.6rem;
+        color: var(--text-2);
+        font-family: var(--font-mono);
+        font-size: 0.75rem;
+        background: var(--bg);
+        border: 1px dashed var(--border-strong);
+        border-radius: var(--radius-lg);
     }
+    .alias-loading .gorgon-serpent-loader { color: var(--accent); }
+
     .alias-results-group {
-        margin-bottom: 20px;
-        border: 1px solid var(--border-color);
-        border-radius: 12px;
+        margin-bottom: 0.75rem;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
         overflow: hidden;
-        background: var(--tertiary-bg);
-        box-shadow: 0 4px 12px rgba(0,0,0,0.18);
-        transition: transform 0.2s ease;
     }
     .alias-results-header {
         display: flex;
         justify-content: space-between;
         align-items: center;
-        padding: 10px 16px;
+        gap: 0.75rem;
+        min-width: 0;
+        padding: 0.6rem 0.85rem;
         background: var(--surface-2);
         border-bottom: 1px solid var(--border);
-        gap: 12px;
-        min-width: 0;
     }
-    .alias-results-header .alias-label {
+    .isr-alias-name {
         display: flex;
-        align-items: flex-start;
-        gap: 8px;
-        font-size: 14px;
-        font-weight: 700;
-        color: var(--text-primary);
+        align-items: center;
+        gap: 0.5rem;
         min-width: 0;
         flex: 1;
+        font-size: 0.875rem;
+        font-weight: 600;
+        color: var(--text);
         line-height: 1.35;
     }
-    .alias-results-header .alias-label .alias-text {
-        min-width: 0;
-        flex: 1;
-        display: -webkit-box;
-        -webkit-line-clamp: 2;
-        line-clamp: 2;
-        -webkit-box-orient: vertical;
-        overflow: hidden;
-        word-break: break-word;
-    }
-    .alias-results-header .alias-label svg {
-        color: var(--accent-purple);
+    .isr-alias-name svg {
+        color: var(--accent);
         flex-shrink: 0;
-        margin-top: 2px;
+    }
+    .isr-alias-name .alias-text {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
     }
     .alias-header-badges {
         display: flex;
         align-items: center;
-        gap: 8px;
+        gap: 0.4rem;
         flex-shrink: 0;
         white-space: nowrap;
-    }
-    .alias-top-score-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        padding: 2px 10px;
-        background: rgba(16, 185, 129, 0.2);
-        color: #10b981;
-        border: 1px solid rgba(16, 185, 129, 0.4);
-        border-radius: 999px;
-        font-size: 11px;
-        font-weight: 700;
-        white-space: nowrap;
-        flex-shrink: 0;
-    }
-    .alias-results-count {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        padding: 2px 10px;
-        background: var(--accent-purple);
-        color: #fff;
-        border-radius: 999px;
-        font-size: 11px;
-        font-weight: 600;
-        white-space: nowrap;
-        flex-shrink: 0;
     }
 
+    /* Empty groups collapse to a single quiet row */
+    .alias-results-group.is-empty {
+        background: transparent;
+        border-style: dashed;
+    }
+    .alias-results-group.is-empty .alias-results-header {
+        background: transparent;
+        border-bottom: none;
+        padding-top: 0.45rem;
+        padding-bottom: 0.45rem;
+    }
+    .alias-results-group.is-empty .isr-alias-name {
+        color: var(--text-2);
+        font-weight: 500;
+    }
+    .alias-results-group.is-empty .isr-alias-name svg { color: var(--text-muted); }
+
+    /* Tags: one shape, color only carries meaning */
+    .isr-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        padding: 0.08rem 0.42rem;
+        font-family: var(--font-mono);
+        font-size: 0.7rem;
+        font-weight: 500;
+        line-height: 1.4;
+        color: var(--text-2);
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        white-space: nowrap;
+    }
+    .isr-tag.tag-accent  { color: var(--accent);  background: var(--accent-soft);  border-color: var(--accent-border); }
+    .isr-tag.tag-success { color: var(--success); background: var(--success-soft); border-color: var(--success-border); }
+    .isr-tag.tag-danger  { color: var(--danger);  background: var(--danger-soft);  border-color: var(--danger-border); }
+    .isr-tag.tag-warning { color: var(--warning); background: var(--warning-soft); border-color: var(--warning-border); }
+    .isr-tag.tag-info    { color: var(--info);    background: var(--info-soft);    border-color: var(--info-border); }
+    .isr-tag.tag-muted   { color: var(--text-muted); background: transparent; }
+    .badge-status {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    /* Result rows */
     .alias-results-list {
         display: flex;
         flex-direction: column;
-        gap: 10px;
-        padding: 14px;
+        gap: 0.4rem;
+        padding: 0.5rem;
     }
-
     .result-card {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 13px 16px;
-        border: 1px solid var(--border-color);
-        border-left: 4px solid var(--border-color);
-        border-radius: 8px;
-        transition: all 0.15s ease;
-        background: rgba(255, 255, 255, 0.02);
-        gap: 16px;
+        gap: 1rem;
+        padding: 0.65rem 0.85rem;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-left: 2px solid var(--border-strong);
+        border-radius: var(--radius);
+        transition: background-color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
     }
     .result-card:hover {
-        background: rgba(255, 255, 255, 0.04);
-        border-color: rgba(255, 255, 255, 0.15);
-        transform: translateY(-1px);
-        box-shadow: 0 4px 10px rgba(0,0,0,0.15);
+        background: var(--surface-2);
+        border-color: var(--border-strong);
     }
-    .result-card.card-passed {
-        border-left-color: #10b981;
-    }
-    .result-card.card-rejected {
-        border-left-color: #ef4444;
-        opacity: 0.75;
-    }
-    .result-card.card-rejected:hover {
-        opacity: 0.95;
-    }
-    .result-card.card-mismatch {
-        border-left-color: #6b7280;
-        opacity: 0.6;
-    }
-    .result-card.card-mismatch:hover {
-        opacity: 0.9;
-    }
+    .result-card.card-passed { border-left-color: var(--success); }
+    .result-card.card-rejected { border-left-color: var(--danger-bar); opacity: 0.72; }
+    .result-card.card-mismatch { border-left-color: var(--off); opacity: 0.55; }
+    .result-card.card-rejected:hover,
+    .result-card.card-mismatch:hover { opacity: 1; }
     .result-card.card-batch {
-        border-color: rgba(245, 158, 11, 0.45);
-        background: rgba(245, 158, 11, 0.04);
-    }
-    .result-card.card-batch:hover {
-        border-color: rgba(245, 158, 11, 0.7);
-        background: rgba(245, 158, 11, 0.08);
-    }
-
-    .badge-batch {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        padding: 2px 8px;
-        background: rgba(245, 158, 11, 0.22);
-        color: #fbbf24;
-        border: 1px solid rgba(245, 158, 11, 0.55);
-        border-radius: 6px;
-        font-size: 11px;
-        font-weight: 800;
-        letter-spacing: 0.4px;
-        text-transform: uppercase;
-    }
-
-    .batch-confirm-overlay {
-        position: fixed;
-        inset: 0;
-        z-index: 1200;
-        background: rgba(0, 0, 0, 0.65);
-        backdrop-filter: blur(3px);
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        padding: 16px;
-    }
-    .batch-confirm-dialog {
-        width: 100%;
-        max-width: 480px;
-        background: var(--secondary-bg);
-        border: 1px solid rgba(245, 158, 11, 0.5);
-        border-radius: 12px;
-        padding: 20px 22px;
-        box-shadow: 0 24px 48px rgba(0, 0, 0, 0.65);
-        display: flex;
-        flex-direction: column;
-        gap: 14px;
-    }
-    .batch-confirm-header {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        color: #fbbf24;
-        font-size: 15px;
-        font-weight: 700;
-    }
-    .batch-confirm-body {
-        font-size: 13.5px;
-        color: var(--text-secondary);
-        line-height: 1.5;
-    }
-    .batch-confirm-release {
-        margin-top: 8px;
-        padding: 8px 10px;
-        border-radius: 6px;
-        background: var(--primary-bg);
-        border: 1px solid var(--border-color);
-        color: var(--text-primary);
-        font-size: 12px;
-        word-break: break-word;
-    }
-    .batch-confirm-actions {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: flex-end;
-        gap: 8px;
-        margin-top: 4px;
-    }
-    .btn-warning {
-        background: #d97706;
-        color: #fff;
-        border: 1px solid #f59e0b;
-    }
-    .btn-warning:hover {
-        background: #b45309;
+        background: linear-gradient(90deg, var(--warning-soft), transparent 40%), var(--surface);
     }
 
     .result-info {
@@ -278,236 +199,168 @@
         min-width: 0;
         display: flex;
         flex-direction: column;
-        gap: 6px;
+        gap: 0.35rem;
     }
-
     .result-tags-row {
         display: flex;
         align-items: center;
-        gap: 6px;
+        gap: 0.3rem;
         flex-wrap: wrap;
     }
-
-    .badge-group {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        padding: 2px 7px;
-        background: var(--accent-soft);
-        color: var(--accent);
-        border: 1px solid var(--accent-border);
-        border-radius: var(--radius-sm);
-        font-family: var(--font-mono);
-        font-size: 11px;
-        font-weight: 600;
-        letter-spacing: 0.03em;
-    }
-    .badge-tech {
-        display: inline-flex;
-        align-items: center;
-        padding: 1px 6px;
-        background: rgba(255, 255, 255, 0.06);
-        color: var(--text-secondary);
-        border: 1px solid var(--border-color);
-        border-radius: 4px;
-        font-size: 10px;
-        font-weight: 600;
-        text-transform: uppercase;
-    }
-    .badge-tech.badge-res {
-        background: rgba(14, 165, 233, 0.12);
-        color: #38bdf8;
-        border-color: rgba(14, 165, 233, 0.3);
-    }
-    .badge-lang {
-        display: inline-flex;
-        align-items: center;
-        padding: 1px 7px;
-        background: rgba(245, 158, 11, 0.14);
-        color: #fbbf24;
-        border: 1px solid rgba(245, 158, 11, 0.3);
-        border-radius: 4px;
-        font-size: 10px;
-        font-weight: 700;
-    }
-
+    .result-tags-row:empty { display: none; }
     .result-card .result-title {
-        font-size: 13.5px;
+        font-family: var(--font-mono);
+        font-size: 0.8rem;
         font-weight: 500;
-        color: var(--text-primary);
-        word-break: break-word;
-        line-height: 1.35;
+        color: var(--text);
+        line-height: 1.4;
+        overflow-wrap: anywhere;
     }
-
     .result-card .result-meta {
         display: flex;
-        gap: 12px;
-        font-size: 12px;
-        color: var(--text-muted);
         align-items: center;
         flex-wrap: wrap;
-    }
-    .result-meta .indexer-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        padding: 1px 8px;
-        background: var(--primary-bg);
-        border: 1px solid var(--border-color);
-        border-radius: 4px;
-        font-size: 11px;
-        color: var(--text-secondary);
-    }
-    .badge-status {
-        display: inline-flex;
-        align-items: center;
-        padding: 1px 8px;
-        border-radius: 4px;
-        font-size: 11px;
-        font-weight: 600;
-    }
-    .badge-score {
-        background: rgba(16, 185, 129, 0.15);
-        color: #10b981;
-        border: 1px solid rgba(16, 185, 129, 0.3);
-    }
-    .badge-rejected {
-        background: rgba(239, 68, 68, 0.15);
-        color: #ef4444;
-        border: 1px solid rgba(239, 68, 68, 0.3);
-    }
-    .badge-mismatch {
-        background: rgba(156, 163, 175, 0.12);
-        color: var(--text-muted);
-        border: 1px solid var(--border-color);
-    }
-
-    .result-meta .seeders {
-        color: var(--success);
-        font-weight: 600;
-    }
-    .result-meta .leechers {
-        color: var(--danger);
-        font-weight: 600;
-    }
-    .result-meta .size {
-        color: var(--text-secondary);
-    }
-    .result-meta .age {
+        gap: 0.35rem 0.85rem;
+        font-family: var(--font-mono);
+        font-size: 0.72rem;
         color: var(--text-muted);
     }
+    .result-meta .indexer {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        color: var(--text-2);
+    }
+    .result-meta .seeders { color: var(--success); }
+    .result-meta .leechers { color: var(--danger); }
+    .result-meta .size { color: var(--text-2); }
 
     .result-actions {
         display: flex;
-        gap: 8px;
+        gap: 0.4rem;
         align-items: center;
         flex-shrink: 0;
     }
-    .alias-results-group .no-results,
+    .result-actions .btn-sm { height: 2rem; }
+    .result-actions .btn-outline.btn-sm { width: 2rem; padding: 0; }
+
     .no-results {
-        padding: 24px;
+        padding: 1.5rem;
         text-align: center;
-        color: var(--text-muted);
-        font-size: 13px;
+        color: var(--text-2);
+        font-size: 0.84rem;
     }
 
-    .download-btn { position: relative; }
+    .download-btn { position: relative; min-width: 6.5rem; }
     .download-btn .btn-spinner {
         display: none;
-        width: 14px;
-        height: 14px;
-        border: 2px solid rgba(255,255,255,0.3);
-        border-top-color: #fff;
+        width: 13px;
+        height: 13px;
+        border: 2px solid rgba(26, 18, 6, 0.3);
+        border-top-color: var(--on-accent);
         border-radius: 50%;
-        animation: spin 0.6s linear infinite;
-        margin-right: 6px;
+        animation: isr-spin 0.6s linear infinite;
     }
     .download-btn.loading .btn-spinner { display: inline-block; }
     .download-btn.loading .btn-label { display: none; }
+    @keyframes isr-spin { to { transform: rotate(360deg); } }
+
+    /* Batch confirmation */
+    .batch-confirm-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 1200;
+        background: rgba(18, 17, 19, 0.76);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 1rem;
+    }
+    .batch-confirm-dialog {
+        width: 100%;
+        max-width: 480px;
+        background: var(--surface);
+        border: 1px solid var(--border-strong);
+        border-top: 2px solid var(--warning);
+        border-radius: var(--radius-lg);
+        padding: 1.1rem 1.25rem;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+        display: flex;
+        flex-direction: column;
+        gap: 0.85rem;
+    }
+    .batch-confirm-header {
+        font-size: 0.95rem;
+        font-weight: 600;
+        color: var(--warning);
+    }
+    .batch-confirm-body {
+        font-size: 0.84rem;
+        color: var(--text-2);
+        line-height: 1.55;
+    }
+    .batch-confirm-release {
+        margin-top: 0.6rem;
+        padding: 0.5rem 0.65rem;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        color: var(--text);
+        font-family: var(--font-mono);
+        font-size: 0.75rem;
+        overflow-wrap: anywhere;
+    }
+    .batch-confirm-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 0.5rem;
+    }
+    .btn-warning {
+        background: var(--warning-soft);
+        color: var(--warning);
+        border: 1px solid var(--warning-border);
+        font-weight: 600;
+    }
+    .btn-warning:hover {
+        background: var(--warning);
+        border-color: var(--warning);
+        color: var(--on-accent);
+    }
 
     @media (max-width: 640px) {
         .modal-content.modal-interactive {
             width: 100%;
             max-width: 100%;
-            border-radius: 12px;
-            margin: 0;
         }
         .modal-content.modal-interactive .modal-header {
             padding: 0.85rem 1rem;
-            gap: 8px;
-        }
-        .modal-content.modal-interactive .modal-title {
-            font-size: 1.1rem;
+            gap: 0.5rem;
         }
         .modal-content.modal-interactive .modal-subtitle {
-            font-size: 0.78rem;
             word-break: break-word;
         }
         .search-modal-body {
             padding: 0.75rem 0.6rem;
             max-height: 78vh;
         }
-        .alias-loading {
-            padding: 10px 12px;
-            font-size: 12px;
-            margin-bottom: 8px;
-        }
-        .alias-results-group {
-            margin-bottom: 12px;
-            border-radius: 10px;
-        }
         .alias-results-header {
-            flex-direction: column;
-            align-items: flex-start;
-            padding: 10px 12px;
-            gap: 8px;
-        }
-        .alias-results-header .alias-label {
-            width: 100%;
-            font-size: 13px;
-        }
-        .alias-header-badges {
-            width: 100%;
-            justify-content: flex-start;
             flex-wrap: wrap;
-            gap: 6px;
+            padding: 0.55rem 0.7rem;
         }
-        .alias-top-score-badge,
-        .alias-results-count {
-            font-size: 10.5px;
-            padding: 2px 8px;
-        }
-        .alias-results-list {
-            padding: 8px;
-            gap: 8px;
-        }
+        .alias-results-list { padding: 0.4rem; }
         .result-card {
             flex-direction: column;
             align-items: stretch;
-            padding: 10px 12px;
-            gap: 10px;
-        }
-        .result-card .result-title {
-            font-size: 13px;
-        }
-        .result-card .result-meta {
-            gap: 6px 10px;
-            font-size: 11.5px;
-        }
-        .result-tags-row {
-            gap: 4px;
+            gap: 0.6rem;
+            padding: 0.6rem 0.7rem;
         }
         .result-actions {
-            width: 100%;
             justify-content: flex-end;
-            padding-top: 8px;
-            border-top: 1px solid rgba(255, 255, 255, 0.05);
-            gap: 8px;
+            padding-top: 0.5rem;
+            border-top: 1px solid var(--border);
         }
-        .result-actions .download-btn {
-            flex: 1;
-            justify-content: center;
-        }
+        .result-actions .download-btn { flex: 1; }
     }
 </style>
 
@@ -540,7 +393,7 @@
 
         var header = document.createElement('div');
         header.className = 'batch-confirm-header';
-        header.textContent = '📦 Batch / Season Pack Detected';
+        header.textContent = 'Batch / season pack detected';
 
         var body = document.createElement('div');
         body.className = 'batch-confirm-body';
@@ -696,9 +549,7 @@
      hx-trigger="load{{$t.Delay}}"
      hx-swap="outerHTML">
     <div class="alias-loading">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" class="spin" style="vertical-align: middle; margin-right: 8px;">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
-        </svg>
+        <span class="gorgon-serpent-loader" aria-hidden="true"><svg viewBox="0 0 28 14"><path d="M2 7 C6 2, 10 12, 14 7 C18 2, 22 12, 26 7"/></svg></span>
         <span>Searching "{{$t.Name}}"{{if $t.Delay}} (low priority){{end}}...</span>
     </div>
 </div>
@@ -707,17 +558,21 @@
 {{ end }}
 
 {{ define "search-alias-results" }}
-<div class="alias-results-group" data-top-score="{{ .TopScore }}" data-matches="{{ .MatchCount }}">
+<div class="alias-results-group{{ if not .Results }} is-empty{{ end }}" data-top-score="{{ .TopScore }}" data-matches="{{ .MatchCount }}">
     <div class="alias-results-header">
-        <span class="alias-label" title="{{ .Alias }}">
+        <span class="isr-alias-name" title="{{ .Alias }}">
             <svg width="15" height="15" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"></path></svg>
             <span class="alias-text">{{ .Alias }}</span>
         </span>
         <div class="alias-header-badges">
-            {{ if gt .TopScore 0 }}
-                <span class="alias-top-score-badge">⭐ Best: +{{ .TopScore }}</span>
+            {{ if .Results }}
+                {{ if gt .TopScore 0 }}
+                <span class="isr-tag tag-success" title="Best score in this group">best +{{ .TopScore }}</span>
+                {{ end }}
+                <span class="isr-tag" title="Releases that passed filters / total releases"><strong style="color: var(--text); font-weight: 600;">{{ .MatchCount }}</strong> valid / {{ len .Results }}</span>
+            {{ else }}
+                <span class="isr-tag tag-muted">No results</span>
             {{ end }}
-            <span class="alias-results-count">{{ .MatchCount }} valid / {{ len .Results }} total</span>
         </div>
     </div>
     {{ if .Results }}
@@ -737,41 +592,41 @@
         <div class="result-info">
             <div class="result-tags-row">
                 {{ if .IsBatch }}
-                    <span class="badge-batch" title="Season Pack / Batch Torrent">📦 BATCH{{ if gt .BatchEndEp 0 }} (E{{ printf "%02d" .BatchStartEp }}-E{{ printf "%02d" .BatchEndEp }}){{ else if gt .BatchSeason 0 }} (S{{ printf "%02d" .BatchSeason }}){{ end }}</span>
+                    <span class="isr-tag tag-warning" title="Season Pack / Batch Torrent">BATCH{{ if gt .BatchEndEp 0 }} (E{{ printf "%02d" .BatchStartEp }}-E{{ printf "%02d" .BatchEndEp }}){{ else if gt .BatchSeason 0 }} (S{{ printf "%02d" .BatchSeason }}){{ end }}</span>
                 {{ end }}
                 {{ if .Metadata.ReleaseGroup }}
-                    <span class="badge-group">🏷️ {{ .Metadata.ReleaseGroup }}</span>
+                    <span class="isr-tag tag-accent" title="Release group">{{ .Metadata.ReleaseGroup }}</span>
                 {{ end }}
                 {{ if .Metadata.Resolution }}
-                    <span class="badge-tech badge-res">{{ .Metadata.Resolution }}</span>
+                    <span class="isr-tag tag-info">{{ .Metadata.Resolution }}</span>
                 {{ end }}
                 {{ if .Metadata.Source }}
-                    <span class="badge-tech">{{ .Metadata.Source }}</span>
+                    <span class="isr-tag">{{ .Metadata.Source }}</span>
                 {{ end }}
                 {{ if .Metadata.Codec }}
-                    <span class="badge-tech">{{ .Metadata.Codec }}</span>
+                    <span class="isr-tag">{{ .Metadata.Codec }}</span>
                 {{ end }}
                 {{ if .Metadata.Audio }}
-                    <span class="badge-tech">{{ .Metadata.Audio }}</span>
+                    <span class="isr-tag">{{ .Metadata.Audio }}</span>
                 {{ end }}
                 {{ range .Metadata.Languages }}
-                    <span class="badge-lang">{{ . }}</span>
+                    <span class="isr-tag tag-warning">{{ . }}</span>
                 {{ end }}
             </div>
             <div class="result-title" title="{{ .Title }}">{{ .Title }}</div>
             <div class="result-meta">
-                <span class="indexer-badge">
-                    <svg width="10" height="10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"></path></svg>
+                <span class="indexer" title="Indexer">
+                    <svg width="11" height="11" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4"></path></svg>
                     {{ .Indexer }}
                 </span>
                 {{ if .PassedFilter }}
-                    <span class="badge-status badge-score">✓ Score: +{{ .Score }}</span>
+                    <span class="isr-tag tag-success badge-status">✓ score +{{ .Score }}</span>
                 {{ else if .Blacklisted }}
-                    <span class="badge-status badge-rejected" title="{{ .RejectionReason }}">🚫 {{ .RejectionReason }}</span>
+                    <span class="isr-tag tag-danger badge-status" title="{{ .RejectionReason }}">blacklisted: {{ .RejectionReason }}</span>
                 {{ else if not .EpisodeMatched }}
-                    <span class="badge-status badge-mismatch">✗ {{ .RejectionReason }}</span>
+                    <span class="isr-tag tag-muted badge-status" title="{{ .RejectionReason }}">✗ {{ .RejectionReason }}</span>
                 {{ else }}
-                    <span class="badge-status badge-rejected" title="{{ .RejectionReason }}">✗ Rejected: {{ .RejectionReason }}</span>
+                    <span class="isr-tag tag-danger badge-status" title="{{ .RejectionReason }}">✗ {{ .RejectionReason }}</span>
                 {{ end }}
                 <span class="size">{{ .FormatSize }}</span>
                 <span class="seeders">&#9650; {{ .Seeders }}</span>
@@ -780,7 +635,7 @@
             </div>
         </div>
         <div class="result-actions">
-            <a href="{{ .InfoUrl }}" target="_blank" class="btn btn-sm btn-outline" title="Open in Prowlarr">
+            <a href="{{ .InfoUrl }}" target="_blank" class="btn btn-sm btn-outline" title="Open in Prowlarr" aria-label="Open in Prowlarr" rel="noopener">
                 <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
             </a>
             <button class="btn btn-sm btn-primary download-btn"
@@ -792,8 +647,6 @@
     </div>
     {{ end }}
     </div>
-    {{ else }}
-    <div class="no-results">No results for this title</div>
     {{ end }}
 </div>
 {{ end }}
@@ -819,7 +672,7 @@
             </div>
         </div>
         <div class="result-actions">
-            <a href="{{ .InfoUrl }}" target="_blank" class="btn btn-sm btn-outline" title="Open in Prowlarr">
+            <a href="{{ .InfoUrl }}" target="_blank" class="btn btn-sm btn-outline" title="Open in Prowlarr" aria-label="Open in Prowlarr" rel="noopener">
                 <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
             </a>
             <button class="btn btn-sm btn-primary download-btn"
@@ -832,7 +685,7 @@
     {{ end }}
 {{ else }}
     <div class="no-results">
-        <svg width="48" height="48" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="margin: 0 auto 12px; opacity: 0.3;"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+        <svg width="40" height="40" fill="none" stroke="currentColor" viewBox="0 0 24 24" style="display: block; margin: 0 auto 0.75rem; opacity: 0.35;"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
         <p>No results found</p>
     </div>
 {{ end }}
