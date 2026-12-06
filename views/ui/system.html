@@ -75,7 +75,7 @@
             <div class="health-card">
                 <div class="health-card-header">
                     <span class="health-card-name">{{ .Name }}</span>
-                    <span class="health-badge badge-{{ .Status }}">{{ .Status }}</span>
+                    <span class="health-badge badge-{{ .Status }}">{{ statusLabel .Status }}</span>
                 </div>
                 <div class="health-card-message">{{ .Message }}</div>
                 {{ if gt .LatencyMs 0 }}
@@ -94,7 +94,7 @@
             <div class="health-card">
                 <div class="health-card-header">
                     <span class="health-card-name">{{ .Label }}</span>
-                    <span class="health-badge badge-{{ .Status }}">{{ .Status }}</span>
+                    <span class="health-badge badge-{{ .Status }}">{{ statusLabel .Status }}</span>
                 </div>
                 <div class="health-disk-path"><code>{{ .Path }}</code></div>
                 {{ if .Error }}
@@ -131,7 +131,7 @@
                     {{ range $h.Workers }}
                     <tr>
                         <td><strong>{{ .Label }}</strong></td>
-                        <td><span class="health-badge badge-{{ .Status }}">{{ .Status }}</span></td>
+                        <td><span class="health-badge badge-{{ .Status }}">{{ statusLabel .Status }}</span></td>
                         <td>
                             {{ if gt .LastRunAt 0 }}
                             <span>{{ formatAge .LastRunAt }}</span>

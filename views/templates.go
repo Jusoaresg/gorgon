@@ -38,6 +38,7 @@ func NewTemplate() *Template {
 		"toLower": func(text string) string {
 			return strings.ToLower(text)
 		},
+		"statusLabel": statusLabel,
 		"extractYear": func(dateStr string) string {
 			if len(dateStr) >= 4 {
 				return dateStr[:4]
@@ -609,7 +610,6 @@ func formatTimestamp(unixTime int64) string {
 	return time.Unix(unixTime, 0).In(config.GetAppLocation()).Format("2006-01-02 15:04:05")
 }
 
-
 func historyHumanSummary(eventType, showName, epCode, indexer string, score, oldScore, newScore int) string {
 	target := strings.TrimSpace(showName)
 	if epCode != "" {
@@ -653,4 +653,15 @@ func stripHTML(s string) string {
 	text := htmlTagPattern.ReplaceAllString(s, " ")
 	text = html.UnescapeString(text)
 	return strings.Join(strings.Fields(text), " ")
+}
+
+// statusLabel renders a lowercase health status ("ok", "pending", ...) in Title Case.
+func statusLabel(status string) string {
+	if strings.EqualFold(status, "ok") {
+		return "OK"
+	}
+	if status == "" {
+		return status
+	}
+	return strings.ToUpper(status[:1]) + strings.ToLower(status[1:])
 }

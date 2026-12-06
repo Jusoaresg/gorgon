@@ -186,8 +186,7 @@
     font-family: var(--font-mono);
     font-size: 0.68rem;
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.01em;
     padding: 0.14rem 0.45rem;
     border-radius: var(--radius-sm);
 }
