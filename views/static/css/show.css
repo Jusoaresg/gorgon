@@ -1,5 +1,5 @@
 .show-details-container {
-    padding-bottom: 4rem;
+    padding-bottom: 3.5rem;
 }
 
 /* ==========================================================================
@@ -8,20 +8,20 @@
 
 .show-hero {
     position: relative;
-    border-radius: 16px;
+    border-radius: var(--radius-lg);
     overflow: hidden;
-    background-color: var(--secondary-bg);
-    border: 1px solid var(--border-color);
-    margin-bottom: 2rem;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-top: 2px solid var(--accent);
+    margin-bottom: 1.5rem;
 }
 
 .hero-backdrop {
-    height: 240px;
+    height: 210px;
     background-size: cover;
     background-position: center 25%;
     position: relative;
-    filter: saturate(1.2);
+    filter: saturate(0.85) brightness(0.75);
 }
 
 .hero-backdrop::after {
@@ -29,24 +29,24 @@
     position: absolute;
     inset: 0;
     background: linear-gradient(to bottom,
-            rgba(15, 12, 24, 0.25) 0%,
-            rgba(15, 12, 24, 0.65) 45%,
-            var(--secondary-bg) 100%);
+            rgba(18, 17, 19, 0.35) 0%,
+            rgba(18, 17, 19, 0.75) 55%,
+            var(--surface) 100%);
 }
 
 .hero-content {
     position: relative;
-    padding: 0 2rem 2rem 2rem;
+    padding: 0 1.75rem 1.75rem 1.75rem;
     display: flex;
-    gap: 2rem;
-    margin-top: -120px;
+    gap: 1.75rem;
+    margin-top: -110px;
     align-items: flex-start;
 }
 
 /* Poster Column */
 .hero-poster-column {
     flex-shrink: 0;
-    width: 200px;
+    width: 184px;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -54,19 +54,13 @@
 
 .hero-poster {
     width: 100%;
-    border-radius: 12px;
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+    border-radius: var(--radius);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
     position: relative;
     z-index: 10;
     overflow: hidden;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    background: var(--tertiary-bg);
-    transition: transform 0.25s ease, box-shadow 0.25s ease;
-}
-
-.hero-poster:hover {
-    transform: translateY(-3px);
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-3);
 }
 
 .hero-poster img {
@@ -89,15 +83,16 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 3px 10px;
-    border-radius: 6px;
+    padding: 3px 8px;
+    border-radius: var(--radius-sm);
+    font-family: var(--font-mono);
     font-size: 0.72rem;
-    font-weight: 700;
+    font-weight: 500;
     text-transform: uppercase;
-    letter-spacing: 0.4px;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid var(--border-color);
-    color: var(--text-secondary);
+    letter-spacing: 0.04em;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text-2);
 }
 
 .poster-pill .status-dot {
@@ -108,51 +103,55 @@
 }
 
 .poster-pill.badge-status-running {
-    background: rgba(16, 185, 129, 0.15);
-    color: #10b981;
-    border-color: rgba(16, 185, 129, 0.35);
+    background: var(--surface-2);
+    color: var(--text);
+    border-color: var(--border-strong);
+}
+
+.poster-pill.badge-status-running .status-dot {
+    background-color: var(--accent);
 }
 
 .poster-pill.badge-status-ended {
-    background: rgba(107, 114, 128, 0.15);
-    color: #9ca3af;
-    border-color: rgba(107, 114, 128, 0.35);
+    background: var(--surface-2);
+    color: var(--text-2);
+    border-color: var(--border);
 }
 
 .poster-pill.badge-status-to-be-determined {
-    background: rgba(245, 158, 11, 0.15);
-    color: #fbbf24;
-    border-color: rgba(245, 158, 11, 0.35);
+    background: var(--warning-soft);
+    color: var(--warning);
+    border-color: var(--warning-border);
 }
 
 .poster-pill.badge-type-anime {
-    background: rgba(139, 92, 246, 0.15);
-    color: var(--accent-purple-light);
-    border-color: rgba(139, 92, 246, 0.35);
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent-border);
 }
 
 .poster-pill.badge-type-standard {
-    background: rgba(14, 165, 233, 0.15);
-    color: #38bdf8;
-    border-color: rgba(14, 165, 233, 0.35);
+    background: var(--surface-2);
+    color: var(--text-2);
+    border-color: var(--border);
 }
 
 /* Hero Info */
 .hero-info {
     flex: 1;
     min-width: 0;
-    padding-top: 1rem;
+    padding-top: 0.75rem;
     z-index: 5;
     display: flex;
     flex-direction: column;
-    gap: 1rem;
+    gap: 0.9rem;
 }
 
 .hero-header-row {
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 1.5rem;
+    gap: 1.25rem;
     flex-wrap: wrap;
 }
 
@@ -162,81 +161,78 @@
 }
 
 .hero-title {
-    font-size: 2.1rem;
-    line-height: 1.2;
-    font-weight: 800;
-    color: var(--text-primary);
-    margin: 0 0 0.5rem 0;
-    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+    font-family: var(--font-display);
+    font-size: 2.15rem;
+    line-height: 1.15;
+    font-weight: 700;
+    color: var(--text);
+    margin: 0 0 0.45rem 0;
+    letter-spacing: 0.01em;
 }
 
 .hero-subline {
     display: flex;
     gap: 0.5rem;
-    color: var(--text-secondary);
-    font-size: 0.88rem;
+    color: var(--text-2);
+    font-size: 0.875rem;
     align-items: center;
     flex-wrap: wrap;
-    margin-bottom: 0.6rem;
+    margin-bottom: 0.55rem;
     font-weight: 500;
 }
 
 .meta-text {
-    color: var(--text-secondary);
+    color: var(--text-2);
     font-weight: 500;
-    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
 }
 
 .meta-dot {
-    color: rgba(255, 255, 255, 0.45);
+    color: var(--border-strong);
     font-size: 0.75rem;
     user-select: none;
-    text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
 }
 
 .meta-rating {
     display: inline-flex;
     align-items: center;
     gap: 0.3rem;
-    color: #fbbf24;
+    font-family: var(--font-mono);
+    color: var(--accent);
     font-weight: 600;
 }
 
 .rating-star-icon {
     width: 14px;
     height: 14px;
-    color: #fbbf24;
+    color: var(--accent);
 }
 
 .external-links {
     display: inline-flex;
-    gap: 0.45rem;
+    gap: 0.4rem;
     align-items: center;
-    margin-left: 0.15rem;
+    margin-left: 0.1rem;
 }
 
 .meta-ext-link {
     display: inline-flex;
     align-items: center;
-    gap: 0.4rem;
-    padding: 0.2rem 0.6rem;
-    border-radius: 6px;
-    background-color: rgba(255, 255, 255, 0.07);
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    color: var(--text-secondary);
-    font-size: 0.76rem;
-    font-weight: 600;
+    gap: 0.35rem;
+    padding: 0.18rem 0.55rem;
+    border-radius: var(--radius-sm);
+    background-color: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text-2);
+    font-size: 0.78rem;
+    font-weight: 500;
     text-decoration: none;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
-    transition: all 0.2s ease;
+    transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
 }
 
 .meta-ext-link:hover {
-    background-color: rgba(255, 255, 255, 0.14);
-    border-color: rgba(255, 255, 255, 0.25);
-    color: var(--text-primary);
-    transform: translateY(-1px);
-    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.3);
+    background-color: var(--surface-3);
+    border-color: var(--accent-border);
+    color: var(--text);
 }
 
 .ext-favicon {
@@ -249,43 +245,45 @@
 .hero-tags-row {
     display: flex;
     align-items: center;
-    gap: 0.6rem;
+    gap: 0.55rem;
     flex-wrap: wrap;
-    margin-top: 0.35rem;
+    margin-top: 0.25rem;
 }
 
 .genres-list {
     display: inline-flex;
-    gap: 0.4rem;
+    gap: 0.35rem;
     flex-wrap: wrap;
     align-items: center;
+    font-size: 0.8125rem;
+    color: var(--text-2);
 }
 
 .genre-tag {
-    font-size: 0.7rem;
-    padding: 0.25rem 0.6rem;
-    border-radius: 6px;
-    background-color: rgba(139, 92, 246, 0.12);
-    color: var(--accent-purple-light);
-    border: 1px solid rgba(139, 92, 246, 0.25);
-    font-weight: 600;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    padding: 0.18rem 0.5rem;
+    border-radius: var(--radius-sm);
+    background-color: var(--surface-2);
+    color: var(--text-2);
+    border: 1px solid var(--border);
+    font-weight: 500;
     text-transform: uppercase;
-    letter-spacing: 0.3px;
+    letter-spacing: 0.03em;
 }
 
 .tags-divider {
     display: inline-block;
     width: 1px;
     height: 14px;
-    background-color: var(--border-color);
-    opacity: 0.8;
+    background-color: var(--border-strong);
     margin: 0 0.15rem;
 }
 
-/* Hero Action Bar (Proposal 1) */
+/* Hero Action Bar */
 .hero-action-bar {
     display: flex;
-    gap: 0.65rem;
+    gap: 0.5rem;
     align-items: center;
     flex-wrap: wrap;
     margin-top: 0;
@@ -294,58 +292,45 @@
 .btn-action-primary {
     display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0 1.15rem;
-    height: 36px;
-    border-radius: 8px;
+    gap: 0.45rem;
+    padding: 0 1rem;
+    height: 34px;
+    border-radius: var(--radius);
     font-size: 0.84rem;
     font-weight: 600;
-    color: #ffffff;
-    background: linear-gradient(135deg, #8b5cf6, #7c3aed);
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    box-shadow: 0 4px 14px rgba(139, 92, 246, 0.35);
+    color: var(--on-accent);
+    background-color: var(--accent);
+    border: 1px solid var(--accent);
     cursor: pointer;
-    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .btn-action-primary:hover {
-    background: linear-gradient(135deg, #9333ea, #6d28d9);
-    transform: translateY(-1px);
-    box-shadow: 0 6px 18px rgba(139, 92, 246, 0.5);
-    color: #ffffff;
-}
-
-.btn-action-primary:active {
-    transform: translateY(0);
+    background-color: var(--accent-hover);
+    border-color: var(--accent-hover);
+    color: var(--on-accent);
 }
 
 .btn-action-secondary {
     display: inline-flex;
     align-items: center;
     gap: 0.45rem;
-    padding: 0 0.95rem;
-    height: 36px;
-    border-radius: 8px;
+    padding: 0 0.85rem;
+    height: 34px;
+    border-radius: var(--radius);
     font-size: 0.82rem;
-    font-weight: 600;
-    color: var(--text-secondary);
-    background-color: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    font-weight: 500;
+    color: var(--text);
+    background-color: var(--surface-2);
+    border: 1px solid var(--border);
     cursor: pointer;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
-    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .btn-action-secondary:hover {
-    background-color: rgba(255, 255, 255, 0.12);
-    border-color: rgba(255, 255, 255, 0.22);
-    color: var(--text-primary);
-    transform: translateY(-1px);
-    box-shadow: 0 3px 8px rgba(0, 0, 0, 0.3);
-}
-
-.btn-action-secondary:active {
-    transform: translateY(0);
+    background-color: var(--surface-3);
+    border-color: var(--accent-border);
+    color: var(--accent);
 }
 
 .action-icon {
@@ -354,109 +339,106 @@
     flex-shrink: 0;
 }
 
-/* Download Progress Pill (Option 2) */
+/* Download Progress Pill */
 .show-download-pill {
     display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.2rem 0.65rem;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid var(--border-color);
-    color: var(--text-secondary);
+    gap: 0.45rem;
+    padding: 0.2rem 0.6rem;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text-2);
     font-size: 0.78rem;
     line-height: 1.2;
     width: fit-content;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
-    transition: all 0.2s ease;
-}
-
-.show-download-pill:hover {
-    background: rgba(255, 255, 255, 0.07);
-    border-color: rgba(255, 255, 255, 0.15);
 }
 
 .show-download-pill .pill-icon {
-    width: 14px;
-    height: 14px;
-    color: var(--accent-purple-light);
+    width: 13px;
+    height: 13px;
+    color: var(--accent);
     flex-shrink: 0;
 }
 
 .show-download-pill .pill-title {
     font-weight: 500;
-    color: var(--text-secondary);
+    color: var(--text-2);
 }
 
 .show-download-pill .pill-number {
-    font-weight: 700;
-    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-weight: 600;
+    color: var(--text);
 }
 
 .show-download-pill .pill-badge {
-    font-size: 0.68rem;
-    font-weight: 700;
-    padding: 0.1rem 0.45rem;
-    border-radius: 20px;
-    background: rgba(139, 92, 246, 0.15);
-    color: var(--accent-purple-light);
-    border: 1px solid rgba(139, 92, 246, 0.3);
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.08rem 0.4rem;
+    border-radius: var(--radius-sm);
+    background: var(--accent-soft);
+    color: var(--accent);
+    border: 1px solid var(--accent-border);
 }
 
+/* Calm complete state: accent bar/badge, no green noise */
 .show-download-pill.pill-complete {
-    border-color: rgba(16, 185, 129, 0.3);
-    background: rgba(16, 185, 129, 0.06);
+    border-color: var(--accent-border);
+    background: var(--accent-soft);
 }
 
 .show-download-pill.pill-complete .pill-icon {
-    color: #10b981;
+    color: var(--accent);
 }
 
 .show-download-pill.pill-complete .pill-badge {
-    background: rgba(16, 185, 129, 0.15);
-    color: #10b981;
-    border-color: rgba(16, 185, 129, 0.3);
+    background: var(--accent);
+    color: var(--on-accent);
+    border-color: var(--accent);
 }
 
 /* Aliases */
 .alias-section {
     display: flex;
     flex-direction: column;
-    gap: 0.4rem;
+    gap: 0.35rem;
 }
 
 .alias-label {
-    font-size: 0.7rem;
+    font-family: var(--font-mono);
+    font-size: 0.72rem;
     text-transform: uppercase;
-    color: var(--text-muted);
-    font-weight: 700;
-    letter-spacing: 0.5px;
+    color: var(--text-2);
+    font-weight: 500;
+    letter-spacing: 0.05em;
 }
 
 .aliases-list {
     display: flex;
-    gap: 0.4rem;
+    gap: 0.35rem;
     flex-wrap: wrap;
 }
 
 .alias-tag {
-    background-color: var(--tertiary-bg);
-    padding: 0.2rem 0.55rem;
-    border-radius: 6px;
-    border: 1px solid var(--border-color);
-    color: var(--text-secondary);
-    font-size: 0.75rem;
+    background-color: var(--surface-2);
+    padding: 0.18rem 0.5rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    color: var(--text-2);
+    font-size: 0.78rem;
 }
 
 /* Synopsis */
 .show-synopsis {
-    color: var(--text-secondary);
+    color: var(--text-2);
     line-height: 1.6;
-    font-size: 0.88rem;
-    background: rgba(255, 255, 255, 0.02);
-    border-radius: 8px;
-    padding: 0.75rem 1rem;
-    border: 1px solid rgba(255, 255, 255, 0.04);
+    font-size: 0.875rem;
+    background: var(--bg);
+    border-radius: var(--radius);
+    padding: 0.75rem 0.95rem;
+    border: 1px solid var(--border);
 }
 
 /* ==========================================================================
@@ -466,101 +448,100 @@
 .seasons-list {
     display: flex;
     flex-direction: column-reverse;
-    gap: 1.25rem;
+    gap: 1rem;
 }
 
 .season-container {
-    background-color: var(--secondary-bg);
-    border: 1px solid var(--border-color);
-    border-radius: 14px;
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
     overflow: hidden;
-    transition: all 0.2s ease;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
 }
 
 .season-header {
-    padding: 1.1rem 1.5rem;
-    background-color: var(--tertiary-bg);
+    padding: 0.85rem 1.25rem;
+    background-color: var(--surface-2);
     display: flex;
     justify-content: space-between;
     align-items: center;
     cursor: pointer;
     user-select: none;
-    transition: background-color 0.2s;
+    transition: background-color 0.14s ease;
     gap: 1rem;
 }
 
 .season-header:hover {
-    background-color: rgba(255, 255, 255, 0.04);
+    background-color: var(--surface-3);
 }
 
 .season-info {
     display: flex;
     align-items: center;
-    gap: 1rem;
+    gap: 0.85rem;
     flex: 1;
     min-width: 0;
 }
 
 .season-toggle-icon {
-    width: 20px;
-    height: 20px;
-    color: var(--text-muted);
-    transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    width: 18px;
+    height: 18px;
+    color: var(--text-2);
+    transition: transform 0.2s ease, color 0.14s ease;
     flex-shrink: 0;
 }
 
 .season-container.active .season-toggle-icon {
     transform: rotate(180deg);
-    color: var(--accent-purple);
+    color: var(--accent);
 }
 
 .season-title-wrap {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
+    gap: 0.65rem;
     flex-shrink: 0;
 }
 
 .season-title {
-    font-size: 1.15rem;
-    font-weight: 700;
-    color: var(--text-primary);
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--text);
 }
 
 .season-badge-stat {
-    padding: 2px 8px;
-    background: rgba(255, 255, 255, 0.08);
-    border-radius: 999px;
+    padding: 2px 7px;
+    background: var(--surface-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    font-family: var(--font-mono);
     font-size: 0.75rem;
-    font-weight: 600;
-    color: var(--text-secondary);
+    font-weight: 500;
+    color: var(--text-2);
 }
 
 .season-badge-stat.season-complete {
-    background: rgba(16, 185, 129, 0.18);
-    color: #10b981;
-    border: 1px solid rgba(16, 185, 129, 0.35);
+    background: var(--accent-soft);
+    color: var(--accent);
+    border-color: var(--accent-border);
 }
 
 .season-mini-progress {
-    width: 90px;
-    height: 4px;
-    background: rgba(255, 255, 255, 0.08);
-    border-radius: 999px;
+    width: 88px;
+    height: 3px;
+    background: var(--surface-3);
+    border-radius: 1px;
     overflow: hidden;
 }
 
 .season-mini-bar {
     height: 100%;
-    background: #10b981;
-    border-radius: 999px;
-    transition: width 0.4s ease;
+    background: var(--accent);
+    transition: width 0.3s ease;
 }
 
 .season-actions {
     display: flex;
-    gap: 0.5rem;
+    gap: 0.4rem;
     align-items: center;
     flex-shrink: 0;
 }
@@ -569,31 +550,31 @@
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
-    padding: 0.35rem 0.75rem;
-    font-size: 0.75rem;
-    font-weight: 600;
-    border-radius: 6px;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid var(--border-color);
-    color: var(--text-secondary);
-    transition: all 0.2s ease;
+    padding: 0.3rem 0.65rem;
+    font-size: 0.78rem;
+    font-weight: 500;
+    border-radius: var(--radius);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text-2);
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .btn-season-action:hover {
-    background: rgba(255, 255, 255, 0.08);
-    color: var(--text-primary);
-    border-color: var(--accent-purple);
+    background: var(--surface-3);
+    color: var(--accent);
+    border-color: var(--accent-border);
 }
 
 .season-content {
     max-height: 0;
     overflow: hidden;
-    transition: max-height 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: max-height 0.35s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .season-container.active .season-content {
     max-height: 6000px;
-    border-top: 1px solid var(--border-color);
+    border-top: 1px solid var(--border);
 }
 
 /* ==========================================================================
@@ -606,8 +587,8 @@
 }
 
 .episode-card {
-    border-bottom: 1px solid var(--border-color);
-    transition: background-color 0.15s ease;
+    border-bottom: 1px solid var(--border);
+    transition: background-color 0.12s ease;
     background: transparent;
 }
 
@@ -616,11 +597,11 @@
 }
 
 .episode-card:hover {
-    background-color: rgba(255, 255, 255, 0.02);
+    background-color: var(--surface-2);
 }
 
 .episode-header {
-    padding: 1rem 1.5rem;
+    padding: 0.75rem 1.25rem;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -631,49 +612,50 @@
 
 .episode-main-info {
     display: flex;
-    gap: 1rem;
+    gap: 0.85rem;
     align-items: center;
     flex: 1;
     min-width: 0;
 }
 
 .episode-toggle-icon {
-    width: 16px;
-    height: 16px;
-    color: var(--text-muted);
-    transition: transform 0.25s ease;
+    width: 15px;
+    height: 15px;
+    color: var(--text-2);
+    transition: transform 0.2s ease, color 0.14s ease;
     flex-shrink: 0;
 }
 
 .episode-card.active .episode-toggle-icon {
     transform: rotate(90deg);
-    color: var(--text-primary);
+    color: var(--accent);
 }
 
 .episode-number {
-    font-size: 0.95rem;
-    font-weight: 700;
-    color: var(--text-muted);
-    min-width: 1.8rem;
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text-2);
+    min-width: 2.1rem;
     text-align: center;
     flex-shrink: 0;
-    background: rgba(255, 255, 255, 0.03);
+    background: var(--bg);
     padding: 2px 6px;
-    border-radius: 4px;
-    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
 }
 
 .episode-title-block {
     display: flex;
     flex-direction: column;
-    gap: 0.2rem;
+    gap: 0.15rem;
     min-width: 0;
 }
 
 .episode-title {
-    font-size: 0.98rem;
+    font-size: 0.92rem;
     font-weight: 600;
-    color: var(--text-primary);
+    color: var(--text);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -681,151 +663,151 @@
 
 .episode-meta-row {
     display: flex;
-    gap: 0.5rem;
+    gap: 0.45rem;
     align-items: center;
-    font-size: 0.78rem;
-    color: var(--text-muted);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    color: var(--text-2);
 }
 
 .episode-meta-row .ep-code {
     font-weight: 600;
-    color: var(--text-secondary);
+    color: var(--accent);
 }
 
 .episode-meta-row .meta-dot {
-    opacity: 0.5;
+    color: var(--border-strong);
 }
 
 .episode-status-block {
     display: flex;
     align-items: center;
-    gap: 1rem;
+    gap: 0.75rem;
     flex-shrink: 0;
 }
 
 /* Status Badges */
 .status-badge {
-    padding: 0.25rem 0.7rem;
-    border-radius: 6px;
-    font-size: 0.68rem;
-    font-weight: 700;
+    padding: 0.2rem 0.55rem;
+    border-radius: var(--radius-sm);
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    font-weight: 600;
     text-transform: uppercase;
     white-space: nowrap;
-    letter-spacing: 0.5px;
+    letter-spacing: 0.04em;
     cursor: pointer;
-    transition: transform 0.15s ease, opacity 0.15s ease;
+    transition: opacity 0.14s ease;
     user-select: none;
 }
 
 .status-badge:hover {
-    transform: translateY(-1px);
-    opacity: 0.9;
+    opacity: 0.88;
 }
 
 .status-badge.downloaded,
 .status-badge.success {
-    background-color: rgba(16, 185, 129, 0.15);
-    color: #10b981;
-    border: 1px solid rgba(16, 185, 129, 0.3);
+    background-color: var(--surface-3);
+    color: var(--text-2);
+    border: 1px solid var(--border-strong);
 }
 
 .status-badge.missing,
 .status-badge.danger {
-    background-color: rgba(239, 68, 68, 0.15);
-    color: #ef4444;
-    border: 1px solid rgba(239, 68, 68, 0.3);
+    background-color: var(--danger-soft);
+    color: var(--danger);
+    border: 1px solid var(--danger-border);
 }
 
 .status-badge.wanted,
 .status-badge.warning {
-    background-color: rgba(245, 158, 11, 0.15);
-    color: #fbbf24;
-    border: 1px solid rgba(245, 158, 11, 0.3);
+    background-color: var(--accent-soft);
+    color: var(--accent);
+    border: 1px solid var(--accent-border);
 }
 
 .status-badge.snatched {
-    background-color: rgba(139, 92, 246, 0.18);
-    color: var(--accent-purple-light);
-    border: 1px solid rgba(139, 92, 246, 0.35);
+    background-color: var(--info-soft);
+    color: var(--info);
+    border: 1px solid var(--info-border);
 }
 
 .status-badge.skipped {
-    background-color: var(--tertiary-bg);
-    color: var(--text-muted);
-    border: 1px solid var(--border-color);
+    background-color: var(--bg);
+    color: var(--text-2);
+    border: 1px solid var(--border);
 }
 
 /* Action Buttons */
 .action-buttons {
     display: flex;
-    gap: 0.4rem;
+    gap: 0.35rem;
     align-items: center;
 }
 
 .btn-icon-sm {
-    width: 32px;
-    height: 32px;
+    width: 30px;
+    height: 30px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    border-radius: 6px;
-    background-color: rgba(255, 255, 255, 0.03);
-    border: 1px solid var(--border-color);
-    color: var(--text-secondary);
+    border-radius: var(--radius);
+    background-color: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text-2);
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
     padding: 0;
 }
 
 .btn-icon-sm:hover {
-    background-color: rgba(255, 255, 255, 0.1);
-    color: var(--text-primary);
-    border-color: var(--accent-purple);
-    transform: translateY(-1px);
+    background-color: var(--surface-3);
+    color: var(--accent);
+    border-color: var(--accent-border);
 }
 
 .btn-icon-sm.btn-delete:hover {
-    background-color: rgba(239, 68, 68, 0.18);
-    border-color: #ef4444;
-    color: #ef4444;
+    background-color: var(--danger-soft);
+    border-color: var(--danger-border);
+    color: var(--danger);
 }
 
 .btn-icon-sm.btn-interactive:hover {
-    background-color: rgba(139, 92, 246, 0.18);
-    border-color: var(--accent-purple);
-    color: var(--accent-purple-light);
+    background-color: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: var(--accent);
 }
 
 .btn-icon-sm.btn-release {
-    background-color: rgba(139, 92, 246, 0.12);
-    border: 1px solid rgba(139, 92, 246, 0.3);
-    color: var(--accent-purple-light);
+    background-color: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    color: var(--accent);
     text-decoration: none;
 }
 
 .btn-icon-sm.btn-release:hover {
-    background-color: rgba(139, 92, 246, 0.22);
-    border-color: var(--accent-purple);
-    color: #ffffff;
+    background-color: var(--accent);
+    border-color: var(--accent);
+    color: var(--on-accent);
 }
 
 .episode-details {
     max-height: 0;
     overflow: hidden;
-    transition: max-height 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    background-color: rgba(0, 0, 0, 0.2);
+    transition: max-height 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+    background-color: var(--bg);
 }
 
 .episode-card.active .episode-details {
     max-height: 500px;
-    border-top: 1px solid var(--border-color);
+    border-top: 1px solid var(--border);
 }
 
 .episode-details-content {
-    padding: 1.25rem 1.5rem 1.25rem 4rem;
-    font-size: 0.88rem;
+    padding: 1rem 1.25rem 1rem 3.5rem;
+    font-size: 0.875rem;
     line-height: 1.6;
-    color: var(--text-secondary);
+    color: var(--text-2);
 }
 
 /* ==========================================================================
@@ -834,13 +816,13 @@
 
 @media (max-width: 1024px) {
     .hero-content {
-        gap: 1.5rem;
-        margin-top: -100px;
-        padding: 0 1.5rem 1.5rem 1.5rem;
+        gap: 1.25rem;
+        margin-top: -90px;
+        padding: 0 1.25rem 1.25rem 1.25rem;
     }
 
-    .hero-poster {
-        width: 160px;
+    .hero-poster-column {
+        width: 155px;
     }
 
     .hero-title {
@@ -850,25 +832,24 @@
 
 @media (max-width: 768px) {
     .show-hero {
-        border-radius: 12px;
-        margin-bottom: 1.5rem;
+        margin-bottom: 1.25rem;
     }
 
     .hero-backdrop {
-        height: 160px;
+        height: 150px;
     }
 
     .hero-content {
         flex-direction: column;
         align-items: center;
         text-align: center;
-        margin-top: -80px;
-        padding: 0 1.25rem 1.5rem 1.25rem;
-        gap: 1.25rem;
+        margin-top: -75px;
+        padding: 0 1rem 1.25rem 1rem;
+        gap: 1rem;
     }
 
-    .hero-poster {
-        width: 140px;
+    .hero-poster-column {
+        width: 135px;
         margin: 0 auto;
     }
 
@@ -882,7 +863,7 @@
         flex-direction: column;
         align-items: center;
         width: 100%;
-        gap: 1rem;
+        gap: 0.85rem;
     }
 
     .hero-title-block {
@@ -894,24 +875,14 @@
     }
 
     .hero-title {
-        font-size: 1.5rem;
+        font-size: 1.55rem;
     }
 
-    .hero-subline {
+    .hero-subline,
+    .genres-list,
+    .hero-action-bar,
+    .aliases-list {
         justify-content: center;
-    }
-
-    .genres-list {
-        justify-content: center;
-    }
-
-    .hero-actions {
-        width: 100%;
-        justify-content: center;
-    }
-
-    .show-progress-widget {
-        width: 100%;
     }
 
     .alias-section {
@@ -919,24 +890,19 @@
         align-items: center;
     }
 
-    .aliases-list {
-        justify-content: center;
-    }
-
     .season-header {
-        padding: 1rem 1.25rem;
+        padding: 0.85rem 1rem;
     }
 
     .season-mini-progress {
         display: none;
     }
 
-    /* Episode Row Mobile Optimization */
     .episode-header {
-        padding: 0.9rem 1rem;
+        padding: 0.85rem 1rem;
         flex-direction: column;
         align-items: flex-start;
-        gap: 0.75rem;
+        gap: 0.65rem;
     }
 
     .episode-main-info {
@@ -946,16 +912,16 @@
     .episode-status-block {
         width: 100%;
         justify-content: space-between;
-        padding-left: 2.8rem;
+        padding-left: 2.2rem;
     }
 
     .episode-details-content {
-        padding: 1rem 1.25rem;
+        padding: 0.9rem 1rem;
     }
 }
 
 @media (max-width: 480px) {
-    .hero-poster {
+    .hero-poster-column {
         width: 120px;
     }
 
@@ -963,22 +929,12 @@
         font-size: 1.35rem;
     }
 
-    .btn-search-wanted span {
-        display: none;
-    }
-
-    .btn-search-wanted {
-        padding: 0;
-        width: 38px;
-        justify-content: center;
-    }
-
     .episode-status-block {
         padding-left: 0;
     }
 
     .season-title {
-        font-size: 1rem;
+        font-size: 0.95rem;
     }
 
     .btn-season-action span {
@@ -992,66 +948,68 @@
 
 /* Show Page Blacklist Section */
 .show-blacklist-section {
-    margin-top: 1.75rem;
+    margin-top: 1.5rem;
 }
 
 .show-blacklist-card {
-    background: var(--secondary-bg);
-    border: 1px solid var(--border-color);
-    border-radius: 12px;
-    padding: 1.25rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 1.15rem;
 }
 
 .show-blacklist-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 1rem;
+    margin-bottom: 0.85rem;
 }
 
 .show-blacklist-title-group {
     display: flex;
     align-items: center;
-    gap: 0.6rem;
+    gap: 0.55rem;
 }
 
 .show-blacklist-title-group h3 {
     margin: 0;
-    font-size: 1rem;
+    font-size: 0.95rem;
     font-weight: 600;
-    color: var(--text-primary);
+    color: var(--text);
 }
 
 .show-blacklist-count {
+    font-family: var(--font-mono);
     font-size: 0.75rem;
-    font-weight: 700;
-    padding: 0.12rem 0.5rem;
-    border-radius: 999px;
-    background: rgba(239, 68, 68, 0.15);
-    color: #fca5a5;
+    font-weight: 600;
+    padding: 0.1rem 0.45rem;
+    border-radius: var(--radius-sm);
+    background: var(--danger-soft);
+    color: var(--danger);
+    border: 1px solid var(--danger-border);
 }
 
 .btn-show-blacklist-clear {
-    padding: 0.4rem 0.85rem;
-    border-radius: 8px;
-    border: 1px solid rgba(239, 68, 68, 0.35);
-    background: rgba(239, 68, 68, 0.1);
-    color: #fca5a5;
+    padding: 0.35rem 0.75rem;
+    border-radius: var(--radius);
+    border: 1px solid var(--danger-border);
+    background: var(--danger-soft);
+    color: var(--danger);
     font-size: 0.8rem;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.18s ease;
+    transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .btn-show-blacklist-clear:hover {
-    background: rgba(239, 68, 68, 0.25);
-    color: #fff;
+    background: var(--danger);
+    color: var(--on-accent);
 }
 
 .show-blacklist-list {
     display: flex;
     flex-direction: column;
-    gap: 0.65rem;
+    gap: 0.5rem;
 }
 
 .show-blacklist-item {
@@ -1059,10 +1017,10 @@
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
-    padding: 0.75rem 0.9rem;
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.025);
-    border: 1px solid rgba(255, 255, 255, 0.06);
+    padding: 0.65rem 0.85rem;
+    border-radius: var(--radius);
+    background: var(--bg);
+    border: 1px solid var(--border);
 }
 
 .show-blacklist-item-main {
@@ -1074,13 +1032,14 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    margin-bottom: 0.35rem;
+    margin-bottom: 0.3rem;
 }
 
 .show-blacklist-release {
-    font-size: 0.88rem;
+    font-family: var(--font-mono);
+    font-size: 0.84rem;
     font-weight: 500;
-    color: var(--text-primary);
+    color: var(--text);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1090,7 +1049,123 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.65rem;
+    gap: 0.6rem;
     font-size: 0.78rem;
-    color: var(--text-muted);
+    color: var(--text-2);
+}
+
+/* Signature 1: Unified Gaze Chip & Petrified Season/Episode */
+.status-badge.gaze-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.22rem 0.58rem;
+    line-height: 1.2;
+}
+
+.gaze-chip-icon {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.episode-card.is-petrified {
+    opacity: 0.56;
+}
+
+.episode-card.is-petrified:hover {
+    opacity: 0.86;
+}
+
+.season-container.season-petrified {
+    border-color: var(--off);
+}
+
+.season-container.season-petrified .season-title {
+    color: var(--text-2);
+}
+
+.btn-season-action.monitor-all {
+    color: var(--accent);
+    border-color: var(--accent-border);
+}
+
+.btn-season-action.monitor-none {
+    color: var(--text-2);
+    border-color: var(--off);
+}
+
+/* Signature 3: Episode Timeline ("Why didn't it download?") */
+.ep-summary-text {
+    margin-bottom: 0.85rem;
+}
+
+.ep-timeline {
+    padding-top: 0.65rem;
+    border-top: 1px solid var(--border);
+}
+
+.ep-timeline-label {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-2);
+    margin-bottom: 0.5rem;
+}
+
+.ep-timeline-empty,
+.ep-timeline-loading {
+    font-size: 0.8125rem;
+    color: var(--text-2);
+}
+
+.ep-timeline-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+.ep-timeline-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    font-size: 0.84rem;
+}
+
+.ep-timeline-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    margin-top: 0.42rem;
+    flex-shrink: 0;
+    background-color: var(--text-2);
+}
+
+.ep-timeline-item.kind-imported .ep-timeline-dot { background-color: var(--success); }
+.ep-timeline-item.kind-upgraded .ep-timeline-dot { background-color: var(--accent); }
+.ep-timeline-item.kind-snatched .ep-timeline-dot { background-color: var(--info-bar); }
+.ep-timeline-item.kind-failed .ep-timeline-dot { background-color: var(--danger-bar); }
+.ep-timeline-item.kind-blacklisted .ep-timeline-dot { background-color: var(--warning); }
+
+.ep-timeline-sentence {
+    color: var(--text);
+    line-height: 1.45;
+}
+
+.ep-timeline-detail {
+    font-size: 0.76rem;
+    color: var(--text-2);
+    margin-top: 0.1rem;
+    word-break: break-all;
+}
+
+/* Poster-tinted Show Hero atmosphere */
+.show-hero::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse at top left, var(--hero-tint, rgba(226, 173, 78, 0.08)) 0%, transparent 62%);
+    pointer-events: none;
+    z-index: 1;
 }

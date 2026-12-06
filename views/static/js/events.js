@@ -35,7 +35,36 @@
                 var badge = target.querySelector('.status-badge');
                 if (badge) {
                     applyTracking(badge, tracking);
-                    badge.textContent = tracking;
+                    badge.setAttribute('data-tracking', tracking);
+                    var labelEl = badge.querySelector('.gaze-chip-label');
+                    if (labelEl) {
+                        labelEl.textContent = tracking;
+                    } else {
+                        badge.textContent = tracking;
+                    }
+                    var iconEl = badge.querySelector('.gaze-chip-icon');
+                    if (iconEl) {
+                        iconEl.innerHTML = tracking === 'skipped' ? EYE_CLOSED_SVG : EYE_OPEN_SVG;
+                    }
+                    if (tracking === 'skipped') {
+                        badge.title = 'Click to watch (Wanted)';
+                    } else if (tracking === 'downloaded' || tracking === 'snatched') {
+                        badge.title = 'Click to manage tracking';
+                    } else {
+                        badge.title = 'Click to skip (petrify)';
+                    }
+                }
+
+                target.classList.toggle('is-petrified', tracking === 'skipped');
+
+                if (tracking === 'downloaded') {
+                    var seasonContainer = target.closest('.season-container');
+                    var miniBar = seasonContainer ? seasonContainer.querySelector('.season-mini-bar') : null;
+                    if (miniBar) {
+                        miniBar.classList.remove('gorgon-gold-shimmer');
+                        void miniBar.offsetWidth;
+                        miniBar.classList.add('gorgon-gold-shimmer');
+                    }
                 }
 
                 var deleteBtn = target.querySelector('.btn-delete');
@@ -87,6 +116,43 @@
     var CLOSE_ICON = '<svg class="toast-close" width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>';
 
     var RELEASE_ICON = '<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>';
+    var EYE_OPEN_SVG = '<svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/></svg>';
+    var EYE_CLOSED_SVG = '<svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M3 3l18 18"/></svg>';
+
+    window.handleGorgonGazeClick = function (btn) {
+        if (!btn) return;
+        var epId = parseInt(btn.getAttribute('data-episode-id'), 10);
+        var current = (btn.getAttribute('data-tracking') || '').toLowerCase();
+        if (!epId) return;
+
+        // Safety guard: downloaded/snatched open the confirmation modal
+        if (current === 'downloaded' || current === 'snatched') {
+            if (window.htmx) {
+                window.htmx.ajax('GET', '/front/episode/' + epId + '/modal/tracking', {
+                    target: 'body',
+                    swap: 'beforeend'
+                });
+            }
+            return;
+        }
+
+        // 1-click direct toggle: skipped <-> wanted
+        var next = current === 'skipped' ? 'wanted' : 'skipped';
+        btn.disabled = true;
+        fetch('/api/v1/database/show/episode/status', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ episode_ids: [epId], tracking: next })
+        })
+            .then(function (resp) {
+                if (resp.ok) {
+                    updateEpisode(epId, next, '');
+                }
+            })
+            .finally(function () {
+                btn.disabled = false;
+            });
+    };
 
     function toastContainer() {
         var container = document.getElementById('toast-container');
@@ -1116,4 +1182,243 @@
     window.copyTorrentHash = copyTorrentHash;
     window.handleAliasAdded = handleAliasAdded;
     window.addShowSearchPatternRow = addShowSearchPatternRow;
+})();
+
+/* ==========================================================================
+   Gorgon UX: Ctrl+K Command Palette & Poster-Tinted Show Hero
+   ========================================================================== */
+(function () {
+    'use strict';
+
+    var NAV_ITEMS = [
+        { label: 'Today', meta: 'Overview', href: '/today' },
+        { label: 'TV Series', meta: 'Library', href: '/shows' },
+        { label: 'Calendar', meta: 'Schedule', href: '/calendar' },
+        { label: 'Downloads', meta: 'Queue', href: '/downloads' },
+        { label: 'History', meta: 'Activity', href: '/history' },
+        { label: 'Add Show', meta: 'Search TVMaze', href: '/add-show' },
+        { label: 'Health', meta: 'System', href: '/system' },
+        { label: 'Logs', meta: 'System', href: '/logs' },
+        { label: 'Settings', meta: 'Config', href: '/settings' }
+    ];
+
+    var backdrop = document.getElementById('cmdk-backdrop');
+    var input = document.getElementById('cmdk-input');
+    var listEl = document.getElementById('cmdk-list');
+    var activeIdx = 0;
+    var currentEntries = [];
+    var fetchTimer = null;
+
+    function openPalette() {
+        if (!backdrop || !input) return;
+        backdrop.classList.add('open');
+        input.value = '';
+        activeIdx = 0;
+        renderResults('', []);
+        fetchShows('');
+        setTimeout(function () { input.focus(); }, 10);
+    }
+
+    function closePalette() {
+        if (!backdrop) return;
+        backdrop.classList.remove('open');
+    }
+
+    window.openGorgonCommandPalette = openPalette;
+
+    function fetchShows(query) {
+        fetch('/front/command-palette/search?q=' + encodeURIComponent(query))
+            .then(function (r) { return r.ok ? r.json() : { shows: [] }; })
+            .then(function (data) {
+                renderResults(query, (data && data.shows) || []);
+            })
+            .catch(function () {});
+    }
+
+    function escapeHtml(str) {
+        return String(str || '').replace(/[&<>"']/g, function (c) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+        });
+    }
+
+    function renderResults(query, shows) {
+        if (!listEl) return;
+        var q = (query || '').trim().toLowerCase();
+        var entries = [];
+        var html = '';
+
+        if (shows.length > 0) {
+            html += '<div class="cmdk-group-label">Series</div>';
+            shows.forEach(function (s) {
+                var idx = entries.length;
+                entries.push({ type: 'link', href: '/show/' + s.id });
+                html += '<button type="button" class="cmdk-item" data-cmdk-idx="' + idx + '">' +
+                    '<span>' + escapeHtml(s.name) + '</span>' +
+                    '<span class="cmdk-item-meta">Open · ' + escapeHtml(s.status || '') + '</span>' +
+                    '</button>';
+
+                if (q.length >= 2) {
+                    var actIdx = entries.length;
+                    entries.push({ type: 'search-wanted', showId: s.id, showName: s.name });
+                    html += '<button type="button" class="cmdk-item" data-cmdk-idx="' + actIdx + '">' +
+                        '<span>Search wanted in ' + escapeHtml(s.name) + '</span>' +
+                        '<span class="cmdk-item-meta">Action</span>' +
+                        '</button>';
+                }
+            });
+        }
+
+        var matchedNav = NAV_ITEMS.filter(function (item) {
+            return !q || item.label.toLowerCase().indexOf(q) !== -1 || item.meta.toLowerCase().indexOf(q) !== -1;
+        });
+        if (matchedNav.length > 0) {
+            html += '<div class="cmdk-group-label">Navigation</div>';
+            matchedNav.forEach(function (item) {
+                var idx = entries.length;
+                entries.push({ type: 'link', href: item.href });
+                html += '<button type="button" class="cmdk-item" data-cmdk-idx="' + idx + '">' +
+                    '<span>' + escapeHtml(item.label) + '</span>' +
+                    '<span class="cmdk-item-meta">' + escapeHtml(item.meta) + '</span>' +
+                    '</button>';
+            });
+        }
+
+        if (q.length >= 2) {
+            var addIdx = entries.length;
+            entries.push({ type: 'link', href: '/add-show' });
+            html += '<div class="cmdk-group-label">Discover</div>';
+            html += '<button type="button" class="cmdk-item" data-cmdk-idx="' + addIdx + '">' +
+                '<span>Find "' + escapeHtml(query.trim()) + '" on TVMaze...</span>' +
+                '<span class="cmdk-item-meta">Add Show</span>' +
+                '</button>';
+        }
+
+        currentEntries = entries;
+        if (activeIdx >= entries.length) activeIdx = 0;
+        listEl.innerHTML = html || '<div class="cmdk-group-label">No matches</div>';
+        updateActiveHighlight();
+
+        listEl.querySelectorAll('.cmdk-item').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                executeEntry(parseInt(btn.getAttribute('data-cmdk-idx'), 10));
+            });
+        });
+    }
+
+    function updateActiveHighlight() {
+        if (!listEl) return;
+        listEl.querySelectorAll('.cmdk-item').forEach(function (btn, i) {
+            btn.classList.toggle('active', i === activeIdx);
+            if (i === activeIdx) btn.scrollIntoView({ block: 'nearest' });
+        });
+    }
+
+    function executeEntry(idx) {
+        var entry = currentEntries[idx];
+        if (!entry) return;
+        closePalette();
+        if (entry.type === 'link') {
+            window.location.href = entry.href;
+        } else if (entry.type === 'search-wanted') {
+            fetch('/api/v1/database/show/episode/search/all', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id: entry.showId })
+            });
+        }
+    }
+
+    document.addEventListener('keydown', function (e) {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+            e.preventDefault();
+            if (backdrop && backdrop.classList.contains('open')) {
+                closePalette();
+            } else {
+                openPalette();
+            }
+            return;
+        }
+        if (!backdrop || !backdrop.classList.contains('open')) return;
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            closePalette();
+        } else if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (currentEntries.length > 0) {
+                activeIdx = (activeIdx + 1) % currentEntries.length;
+                updateActiveHighlight();
+            }
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (currentEntries.length > 0) {
+                activeIdx = (activeIdx - 1 + currentEntries.length) % currentEntries.length;
+                updateActiveHighlight();
+            }
+        } else if (e.key === 'Enter') {
+            e.preventDefault();
+            executeEntry(activeIdx);
+        }
+    });
+
+    if (backdrop) {
+        backdrop.addEventListener('click', function (e) {
+            if (e.target === backdrop) closePalette();
+        });
+    }
+
+    if (input) {
+        input.addEventListener('input', function () {
+            var q = input.value;
+            activeIdx = 0;
+            clearTimeout(fetchTimer);
+            fetchTimer = setTimeout(function () { fetchShows(q); }, 120);
+        });
+    }
+
+    // Poster-tinted Show Hero: sample dominant hue softly when poster loads
+    function applyPosterHeroTint() {
+        var hero = document.querySelector('.show-hero');
+        var img = document.querySelector('.hero-poster img');
+        if (!hero || !img) return;
+
+        function sample() {
+            try {
+                var canvas = document.createElement('canvas');
+                canvas.width = 16;
+                canvas.height = 24;
+                var ctx = canvas.getContext('2d');
+                if (!ctx) return;
+                ctx.drawImage(img, 0, 0, 16, 24);
+                var data = ctx.getImageData(0, 0, 16, 24).data;
+                var r = 0, g = 0, b = 0, count = 0;
+                for (var i = 0; i < data.length; i += 4) {
+                    var pr = data[i], pg = data[i + 1], pb = data[i + 2];
+                    var lum = (pr + pg + pb) / 3;
+                    if (lum > 35 && lum < 220) {
+                        r += pr; g += pg; b += pb; count++;
+                    }
+                }
+                if (count > 0) {
+                    hero.style.setProperty('--hero-tint', 'rgba(' +
+                        Math.round(r / count) + ',' +
+                        Math.round(g / count) + ',' +
+                        Math.round(b / count) + ',0.16)');
+                }
+            } catch (_) {
+                // Cross-origin poster: keep subtle gold fallback
+            }
+        }
+
+        if (img.complete && img.naturalWidth > 0) {
+            sample();
+        } else {
+            img.addEventListener('load', sample, { once: true });
+        }
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', applyPosterHeroTint);
+    } else {
+        applyPosterHeroTint();
+    }
 })();

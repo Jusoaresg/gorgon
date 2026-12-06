@@ -6,8 +6,9 @@
 {{ $sDownloaded := seasonDownloadedCount $season.Number $episodes }}
 {{ $sTotal := seasonTotalCount $season.Number $episodes }}
 {{ $sPct := calcPercentage $sDownloaded $sTotal }}
+{{ $sMonitor := seasonMonitorState $season.Number $episodes }}
 
-<div class="season-container js-season" data-season="{{ $season.Number }}">
+<div class="season-container js-season{{ if eq $sMonitor "none" }} season-petrified{{ end }}" data-season="{{ $season.Number }}">
     <div class="season-header" onclick="toggleSeason(this)">
         <div class="season-info">
             <svg class="season-toggle-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
@@ -20,13 +21,21 @@
             </div>
         </div>
         <div class="season-actions">
-            <button class="btn btn-sm btn-outline btn-season-action" onclick="event.stopPropagation()"
-                    title="Change Season Monitoring"
+            <button class="btn btn-sm btn-outline btn-season-action monitor-{{ $sMonitor }}" onclick="event.stopPropagation()"
+                    title="{{ if eq $sMonitor "all" }}All episodes watched — click to change{{ else if eq $sMonitor "partial" }}Partially watched — click to change{{ else }}Season petrified (all skipped) — click to watch{{ end }}"
                     hx-get="/front/season/{{ $season.ID }}/modal/tracking"
                     hx-target="body"
                     hx-swap="beforeend">
-                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
-                <span>Monitor</span>
+                {{ if eq $sMonitor "none" }}
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M3 3l18 18"/></svg>
+                <span>Skipped</span>
+                {{ else if eq $sMonitor "partial" }}
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><path stroke-linecap="round" d="M12 9.5a2.5 2.5 0 000 5z" fill="currentColor"/></svg>
+                <span>Partial</span>
+                {{ else }}
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/></svg>
+                <span>Watching</span>
+                {{ end }}
             </button>
             <button class="btn btn-sm btn-outline btn-season-action" onclick="event.stopPropagation()"
                     title="Search Season Episodes"
@@ -44,7 +53,7 @@
             {{ range $episodes }}
                 {{ if eq .Season $season.Number }}
                 {{ $torrent := index $torrents .ID }}
-                <div class="episode-card {{ .Tracking }} js-episode" data-episode-id="{{ .ID }}">
+                <div class="episode-card {{ .Tracking }}{{ if eq .Tracking "skipped" }} is-petrified{{ end }} js-episode" data-episode-id="{{ .ID }}">
                     <div class="episode-header" onclick="toggleEpisode(this)">
                         <div class="episode-main-info">
                             <svg class="episode-toggle-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
@@ -62,14 +71,21 @@
                         </div>
 
                         <div class="episode-status-block">
-                            <span class="status-badge {{ .Tracking }}" 
-                                  title="Click to Change Status"
-                                  hx-get="/front/episode/{{ .ID }}/modal/tracking" 
-                                  hx-target="body" 
-                                  hx-swap="beforeend" 
-                                  onclick="event.stopPropagation()">
-                                {{ .Tracking }}
-                            </span>
+                            <button type="button"
+                                    class="status-badge gaze-chip {{ .Tracking }}"
+                                    data-episode-id="{{ .ID }}"
+                                    data-tracking="{{ .Tracking }}"
+                                    title="{{ if eq .Tracking "skipped" }}Click to watch (Wanted){{ else if or (eq .Tracking "downloaded") (eq .Tracking "snatched") }}Click to manage tracking{{ else }}Click to skip (petrify){{ end }}"
+                                    onclick="event.stopPropagation(); window.handleGorgonGazeClick && window.handleGorgonGazeClick(this)">
+                                <span class="gaze-chip-icon" aria-hidden="true">
+                                    {{ if eq .Tracking "skipped" }}
+                                    <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M3 3l18 18"/></svg>
+                                    {{ else }}
+                                    <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/></svg>
+                                    {{ end }}
+                                </span>
+                                <span class="gaze-chip-label">{{ .Tracking }}</span>
+                            </button>
                             
                             <div class="action-buttons">
                                 <button 
@@ -116,13 +132,19 @@
                         </div>
                     </div>
                     
-                    {{ if .Summary }}
                     <div class="episode-details">
-                        <div class="episode-details-content js-summary">
-                            {{ .Summary }}
+                        <div class="episode-details-content">
+                            {{ if .Summary }}
+                            <div class="js-summary ep-summary-text">{{ .Summary }}</div>
+                            {{ end }}
+                            <div class="ep-timeline-slot"
+                                 hx-get="/front/episodes/{{ .ID }}/timeline"
+                                 hx-trigger="intersect once"
+                                 hx-swap="innerHTML">
+                                <span class="ep-timeline-loading mono">Loading timeline...</span>
+                            </div>
                         </div>
                     </div>
-                    {{ end }}
                 </div>
                 {{ end }}
             {{ end }}

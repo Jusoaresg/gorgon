@@ -107,6 +107,27 @@ func NewTemplate() *Template {
 			}
 			return count
 		},
+		"countSnatched": func(episodes []episodeModel.Episode) int {
+			count := 0
+			for _, ep := range episodes {
+				if ep.Tracking == episodeModel.TrackingSnatched {
+					count++
+				}
+			}
+			return count
+		},
+		"countMissing": func(episodes []episodeModel.Episode) int {
+			now := time.Now().Unix()
+			count := 0
+			for _, ep := range episodes {
+				if ep.Tracking == episodeModel.TrackingMissing {
+					count++
+				} else if ep.Tracking == episodeModel.TrackingWanted && ep.AirStamp > 0 && ep.AirStamp <= now {
+					count++
+				}
+			}
+			return count
+		},
 		"calcPercentage": func(part, total int) int {
 			if total == 0 {
 				return 0
@@ -130,6 +151,25 @@ func NewTemplate() *Template {
 				}
 			}
 			return count
+		},
+		"seasonMonitorState": func(seasonNumber int, episodes []episodeModel.Episode) string {
+			total := 0
+			monitored := 0
+			for _, ep := range episodes {
+				if ep.Season == seasonNumber {
+					total++
+					if ep.Tracking != episodeModel.TrackingSkipped {
+						monitored++
+					}
+				}
+			}
+			if total == 0 || monitored == 0 {
+				return "none"
+			}
+			if monitored == total {
+				return "all"
+			}
+			return "partial"
 		},
 		"dict": func(values ...any) (map[string]any, error) {
 			if len(values)%2 != 0 {
@@ -235,6 +275,7 @@ func NewTemplate() *Template {
 		"shortHash":               shortHash,
 		"historyEventLabel":       historyEventLabel,
 		"historyEventClass":       historyEventClass,
+		"historyHumanSummary":     historyHumanSummary,
 		"formatTimestamp":         formatTimestamp,
 		"torrentStateClass": func(state string) string {
 			switch state {
@@ -565,3 +606,39 @@ func formatTimestamp(unixTime int64) string {
 	return time.Unix(unixTime, 0).In(config.GetAppLocation()).Format("2006-01-02 15:04:05")
 }
 
+
+func historyHumanSummary(eventType, showName, epCode, indexer string, score, oldScore, newScore int) string {
+	target := strings.TrimSpace(showName)
+	if epCode != "" {
+		if target != "" {
+			target += " " + epCode
+		} else {
+			target = epCode
+		}
+	}
+	if target == "" {
+		target = "an episode"
+	}
+	switch eventType {
+	case "imported":
+		return "Imported " + target
+	case "snatched":
+		if indexer != "" {
+			return "Snatched " + target + " from " + indexer
+		}
+		return "Snatched " + target
+	case "upgraded":
+		if oldScore > 0 || newScore > 0 {
+			return fmt.Sprintf("Upgraded %s (score %d → %d)", target, oldScore, newScore)
+		}
+		return "Upgraded " + target
+	case "blacklisted":
+		return "Blacklisted a release for " + target
+	case "import_failed":
+		return "Failed to import " + target
+	case "deleted":
+		return "Removed " + target
+	default:
+		return target
+	}
+}

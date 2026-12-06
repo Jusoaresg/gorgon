@@ -1,53 +1,78 @@
 {{ define "show-card" }}
 {{ $downloaded := countDownloaded .Episodes }}
 {{ $monitored := countMonitored .Episodes }}
+{{ $snatched := countSnatched .Episodes }}
+{{ $missing := countMissing .Episodes }}
 {{ $percentage := calcPercentage $downloaded $monitored }}
 {{ $nextInfo := nextEpisodeInfo .Episodes .Show.Status }}
 {{ $year := extractYear .Show.Premiered }}
 {{ $genre := primaryGenre .Show.Genres .Show.Type }}
 
+{{ $isUnmonitored := eq $monitored 0 }}
+{{ $isEnded := eq (toLower .Show.Status) "ended" }}
+{{ $isPetrified := and $isUnmonitored $isEnded }}
+{{ $isDownloading := gt $snatched 0 }}
+{{ $isMissing := and (not $isDownloading) (gt $missing 0) }}
+{{ $isComplete := and (not $isUnmonitored) (not $isDownloading) (not $isMissing) (eq $downloaded $monitored) }}
+
 <a href="/show/{{ .Show.ID }}" class="show-card-link">
-    <div class="show-card concept-dashboard">
+    <div class="show-card{{ if $isPetrified }} is-petrified{{ end }}">
         <!-- Poster Top -->
         <div class="show-poster-wrapper">
             <img src="{{ .Show.ImageMedium }}" alt="{{ .Show.Name }}" loading="lazy" class="show-poster-img">
 
-            <!-- Hover Overlay -->
-            <div class="poster-overlay">
-                <span class="view-btn">View Show</span>
+            <!-- Slim progress rail anchored to bottom of poster -->
+            <div class="poster-progress-track">
+                {{ if $isUnmonitored }}
+                <div class="poster-progress-bar bar-off" style="width: 100%;"></div>
+                {{ else if $isDownloading }}
+                <div class="poster-progress-bar bar-info" style="width: {{ if gt $percentage 0 }}{{ $percentage }}%{{ else }}100%{{ end }};"></div>
+                {{ else if $isMissing }}
+                <div class="poster-progress-bar bar-danger" style="width: {{ if gt $percentage 0 }}{{ $percentage }}%{{ else }}100%{{ end }};"></div>
+                {{ else }}
+                <div class="poster-progress-bar bar-accent" style="width: {{ $percentage }}%;"></div>
+                {{ end }}
             </div>
         </div>
 
         <!-- Info Body -->
         <div class="show-info-body">
-            <!-- Header: Title + Status Pulse Dot -->
             <div class="show-main-header">
                 <h3 class="show-title" title="{{ .Show.Name }}">{{ .Show.Name }}</h3>
-                <div class="status-pulse status-{{ .Show.Status }}" title="{{ .Show.Status }}"></div>
             </div>
 
-            <!-- Subtitle: Year • Primary Genre • Eps Count -->
-            <div class="show-meta-tags">
-                {{ if $year }}<span class="meta-year">{{ $year }}</span><span class="separator">•</span>{{ end }}
-                <span class="meta-genre" title="{{ $genre }}">{{ $genre }}</span>
-                <span class="separator">•</span>
-                {{ if gt $monitored 0 }}
-                    <span class="eps-count {{ if eq $percentage 100 }}all-downloaded{{ end }}">{{ $downloaded }}/{{ $monitored }} Eps</span>
+            <!-- Subtitle: Year • Genre & Monospace Episode Ratio -->
+            <div class="show-meta-row">
+                <div class="show-meta-tags">
+                    {{ if $year }}<span class="meta-year mono">{{ $year }}</span><span class="separator">·</span>{{ end }}
+                    <span class="meta-genre" title="{{ $genre }}">{{ $genre }}</span>
+                </div>
+                {{ if not $isUnmonitored }}
+                    <span class="eps-count mono">{{ $downloaded }}/{{ $monitored }}</span>
                 {{ else }}
-                    <span class="eps-count">Skipped</span>
+                    <span class="eps-count mono">—</span>
                 {{ end }}
             </div>
 
-            <!-- Next Episode / Status Footer Banner -->
-            <div class="show-card-footer-banner badge-{{ toLower $nextInfo }}">
-                {{ if and (ne $nextInfo "Ended") (ne $nextInfo "TBD") }}
-                <svg class="calendar-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                        d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2-2v12a2 2 0 002 2z">
-                    </path>
-                </svg>
+            <!-- Calm Status Footer: only downloading/missing pull attention -->
+            <div class="show-card-footer">
+                {{ if $isDownloading }}
+                    <span class="card-status status-downloading">Snatched · {{ $snatched }}</span>
+                {{ else if $isMissing }}
+                    <span class="card-status status-missing">Missing · {{ $missing }}</span>
+                {{ else if $isPetrified }}
+                    <span class="card-status status-calm">Skipped</span>
+                {{ else if $isUnmonitored }}
+                    <span class="card-status status-calm">Waiting for new episodes</span>
+                {{ else if $isComplete }}
+                    <span class="card-status status-calm">Complete</span>
+                {{ else }}
+                    <span class="card-status status-calm">{{ $nextInfo }}</span>
                 {{ end }}
-                <span class="footer-banner-text">{{ $nextInfo }}</span>
+
+                {{ if and (ne $nextInfo "Ended") (ne $nextInfo "TBD") (or $isComplete $isMissing $isDownloading) }}
+                    <span class="card-next-date mono">{{ $nextInfo }}</span>
+                {{ end }}
             </div>
         </div>
     </div>
