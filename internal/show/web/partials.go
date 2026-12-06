@@ -210,11 +210,12 @@ func (h *Handler) AddShowHTMX(c echo.Context) error {
 	}
 
 	scanExisting := strings.EqualFold(c.FormValue("scan_existing"), "true") || strings.EqualFold(c.FormValue("scan_existing"), "on")
-	if _, err := h.addShowToLibrary(int64(request.Id), request.TrackingType, scanExisting); err != nil {
+	showID, err := h.addShowToLibrary(int64(request.Id), request.TrackingType, scanExisting)
+	if err != nil {
 		return err
 	}
 
-	c.Response().Header().Set("HX-Redirect", "/")
+	c.Response().Header().Set("HX-Redirect", fmt.Sprintf("/show/%d", showID))
 	return c.NoContent(http.StatusOK)
 }
 

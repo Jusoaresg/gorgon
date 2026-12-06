@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -38,11 +39,11 @@ func TestAddShowHTMX_Success_StandardShow(t *testing.T) {
 	err := h.AddShowHTMX(c)
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusOK, rec.Result().StatusCode)
-	assert.Equal(t, "/", rec.Header().Get("HX-Redirect"))
 
 	showRepo := showRepository.NewShowRepository(db)
 	showModel, err := showRepo.GetByTvMazeID(10)
 	require.NoError(t, err)
+	assert.Equal(t, fmt.Sprintf("/show/%d", showModel.ID), rec.Header().Get("HX-Redirect"))
 
 	showSettingsRepo := showSettingsRepository.NewShowSettingsRepository(db)
 	settings, err := showSettingsRepo.GetByShowID(showModel.ID)
@@ -72,11 +73,11 @@ func TestAddShowHTMX_Success_AnimeAutoDetect(t *testing.T) {
 	err := h.AddShowHTMX(c)
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusOK, rec.Result().StatusCode)
-	assert.Equal(t, "/", rec.Header().Get("HX-Redirect"))
 
 	showRepo := showRepository.NewShowRepository(db)
 	showModel, err := showRepo.GetByTvMazeID(495)
 	require.NoError(t, err)
+	assert.Equal(t, fmt.Sprintf("/show/%d", showModel.ID), rec.Header().Get("HX-Redirect"))
 
 	showSettingsRepo := showSettingsRepository.NewShowSettingsRepository(db)
 	settings, err := showSettingsRepo.GetByShowID(showModel.ID)
