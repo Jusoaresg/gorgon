@@ -61,55 +61,27 @@ func (h *Handler) SearchShowHTMX(c echo.Context) error {
 	return c.Render(http.StatusOK, "add-show-card", data)
 }
 
-func (h *Handler) AddShowHTMX(c echo.Context) error {
-	id, err := strconv.Atoi(c.FormValue("id"))
-	if err != nil {
-		return err
-	}
-
-	trackingType := c.FormValue("monitor")
-
-	request := showSchema.AddShowToListRequest{
-		Id:           id,
-		TrackingType: trackingType,
-	}
-
-	validTrackings := map[string]bool{
-		"all":    true,
-		"future": true,
-		"none":   true,
-	}
-
-	if !validTrackings[request.TrackingType] {
-		return echo.NewHTTPError(400, "Invalid tracking type")
-	}
-
+func (h *Handler) addShowToLibrary(id64 int64, trackingType string, scanExisting bool) (int64, error) {
 	logger := config.GetLogger()
 
 	tvMazeSvc := tvMazeService.NewTvMazeSearchService(logger)
 	showManagerSvc := showManager.NewShowManagerService(logger, h.DB)
 
-	idString := strconv.Itoa(request.Id)
-	id64, err := strconv.ParseInt(idString, 10, 64)
-	if err != nil {
-		return err
-	}
-
 	showDto, err := tvMazeSvc.SearchByTvMazeId(id64)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	episodesDto, err := showManagerSvc.GetEpisodes(showDto.TvMazeID)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
-	services.ApplyTrackingToEpisodes(episodesDto, request.TrackingType)
+	services.ApplyTrackingToEpisodes(episodesDto, trackingType)
 
 	seasonsDto, err := showManagerSvc.GetSeasons(showDto.TvMazeID)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	show := showDto.ToModel()
@@ -122,7 +94,7 @@ func (h *Handler) AddShowHTMX(c echo.Context) error {
 
 	tx, err := h.DB.Beginx()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer tx.Rollback()
 
@@ -130,7 +102,7 @@ func (h *Handler) AddShowHTMX(c echo.Context) error {
 	showID, err := showRepo.CreateTx(tx, show)
 	if err != nil {
 		logger.Error("Failed to add show to database", slog.String("error", err.Error()))
-		return err
+		return 0, err
 	}
 	show.ID = showID
 
@@ -144,7 +116,7 @@ func (h *Handler) AddShowHTMX(c echo.Context) error {
 	}
 	if err := showSettingsRepo.UpsertTx(tx, showSettings); err != nil {
 		logger.Error("Failed to add show settings to database", slog.String("error", err.Error()))
-		return err
+		return 0, err
 	}
 
 	aliases := showDto.ToAliasModel()
@@ -171,7 +143,7 @@ func (h *Handler) AddShowHTMX(c echo.Context) error {
 		seasonID, err := seasonRepo.CreateTx(tx, season)
 		if err != nil {
 			logger.Error("Failed to add season to database", slog.String("error", err.Error()))
-			return err
+			return 0, err
 		}
 
 		tempEpisodesDTO := *episodesDto
@@ -187,16 +159,15 @@ func (h *Handler) AddShowHTMX(c echo.Context) error {
 		episodeRepo := episodeRepository.NewEpisodeRepository(h.DB)
 		if _, err := episodeRepo.CreateTx(tx, episode); err != nil {
 			logger.Error("Failed to add episode to database", slog.String("error", err.Error()))
-			return err
+			return 0, err
 		}
 	}
 
 	if err := tx.Commit(); err != nil {
 		logger.Error("Failed to commit transaction", slog.String("error", err.Error()))
-		return err
+		return 0, err
 	}
 
-	scanExisting := strings.EqualFold(c.FormValue("scan_existing"), "true") || strings.EqualFold(c.FormValue("scan_existing"), "on")
 	if scanExisting {
 		scanner := library.NewScanner(h.DB, logger)
 		if scanRes, scanErr := scanner.ScanShow(showID, "", false); scanErr != nil {
@@ -212,8 +183,85 @@ func (h *Handler) AddShowHTMX(c echo.Context) error {
 		}
 	}
 
+	return showID, nil
+}
+
+func (h *Handler) AddShowHTMX(c echo.Context) error {
+	id, err := strconv.Atoi(c.FormValue("id"))
+	if err != nil {
+		return err
+	}
+
+	trackingType := c.FormValue("monitor")
+
+	request := showSchema.AddShowToListRequest{
+		Id:           id,
+		TrackingType: trackingType,
+	}
+
+	validTrackings := map[string]bool{
+		"all":    true,
+		"future": true,
+		"none":   true,
+	}
+
+	if !validTrackings[request.TrackingType] {
+		return echo.NewHTTPError(400, "Invalid tracking type")
+	}
+
+	scanExisting := strings.EqualFold(c.FormValue("scan_existing"), "true") || strings.EqualFold(c.FormValue("scan_existing"), "on")
+	if _, err := h.addShowToLibrary(int64(request.Id), request.TrackingType, scanExisting); err != nil {
+		return err
+	}
+
 	c.Response().Header().Set("HX-Redirect", "/")
 	return c.NoContent(http.StatusOK)
+}
+
+// QuickAddShowHTMX adds a show in one click using smart defaults (monitor all + scan existing).
+func (h *Handler) QuickAddShowHTMX(c echo.Context) error {
+	id64, err := strconv.ParseInt(strings.TrimSpace(c.FormValue("id")), 10, 64)
+	if err != nil || id64 <= 0 {
+		return echo.NewHTTPError(http.StatusBadRequest, "Invalid show ID")
+	}
+
+	showID, err := h.addShowToLibrary(id64, "all", true)
+	if err != nil {
+		return err
+	}
+
+	return c.HTML(http.StatusOK, fmt.Sprintf(
+		`<a href="/show/%d" class="btn-add-small is-added">In Library →</a>`,
+		showID,
+	))
+}
+
+type CommandPaletteShow struct {
+	ID     int64  `json:"id"`
+	Name   string `json:"name"`
+	Status string `json:"status"`
+}
+
+func (h *Handler) CommandPaletteSearch(c echo.Context) error {
+	q := strings.TrimSpace(c.QueryParam("q"))
+	shows, err := h.AggregatorService.ListFullShowsFiltered(q, "")
+	if err != nil {
+		return c.JSON(http.StatusInternalServerError, map[string]any{"shows": []CommandPaletteShow{}})
+	}
+
+	limit := 8
+	if len(shows) < limit {
+		limit = len(shows)
+	}
+	out := make([]CommandPaletteShow, 0, limit)
+	for i := 0; i < limit; i++ {
+		out = append(out, CommandPaletteShow{
+			ID:     shows[i].Show.ID,
+			Name:   shows[i].Show.Name,
+			Status: shows[i].Show.Status,
+		})
+	}
+	return c.JSON(http.StatusOK, map[string]any{"shows": out})
 }
 
 func (h *Handler) ScanShowLibraryHTMX(c echo.Context) error {

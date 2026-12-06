@@ -11,7 +11,7 @@ func RegisterShowRoutes(e *echo.Echo, deps *show.Dependencies) {
 	handler := NewHandler(deps)
 
 	e.GET("/", func(c echo.Context) error {
-		return c.Redirect(http.StatusMovedPermanently, "/shows")
+		return c.Redirect(http.StatusFound, "/today")
 	})
 
 	// Pages
@@ -28,6 +28,8 @@ func RegisterShowRoutes(e *echo.Echo, deps *show.Dependencies) {
 	front := e.Group("/front/")
 	front.POST("search-show", handler.SearchShowHTMX)
 	front.POST("add-show", handler.AddShowHTMX)
+	front.POST("add-show/quick", handler.QuickAddShowHTMX)
+	front.GET("command-palette/search", handler.CommandPaletteSearch)
 	front.GET("show/:id/modal/edit", handler.EditShowModalHTMX)
 	front.GET("show/:id/modal/magnet", handler.AddMagnetModalHTMX)
 	front.POST("show/:id/magnet/parse", handler.ParseMagnetHTMX)
