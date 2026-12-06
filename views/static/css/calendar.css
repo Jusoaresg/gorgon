@@ -186,7 +186,7 @@
     flex-direction: row;
     align-items: stretch;
     overflow: hidden;
-    min-height: 80px;
+    min-height: 96px;
 }
 
 .cal-card:hover {
@@ -196,7 +196,7 @@
 
 .cal-card-poster {
     position: relative;
-    width: 58px;
+    width: 64px;
     aspect-ratio: 2 / 3;
     flex-shrink: 0;
     overflow: hidden;
@@ -211,7 +211,7 @@
 }
 
 .cal-card-body {
-    padding: 0.4rem 0.55rem;
+    padding: 0.5rem 0.65rem;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -288,57 +288,53 @@
     flex-shrink: 0;
 }
 
+/* Status lives in the card's left edge; the footer keeps only a compact,
+   clickable dot so episode code and air time always fit. */
+.cal-card {
+    border-left: 2px solid var(--border-strong);
+}
+
+.cal-card.status-wanted     { border-left-color: var(--accent); }
+.cal-card.status-downloaded { border-left-color: var(--success); }
+.cal-card.status-snatched   { border-left-color: var(--info-bar); }
+.cal-card.status-missing    { border-left-color: var(--danger-bar); }
+.cal-card.status-skipped    { border-left-color: var(--off); }
+
 .cal-card-track {
-    font-family: var(--font-mono);
-    font-size: 0.64rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
-    padding: 0.1rem 0.35rem;
-    text-align: center;
-    cursor: pointer;
-    border-radius: var(--radius-sm);
-    transition: opacity 0.14s ease;
-    display: inline-block;
-    line-height: 1.25;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     flex-shrink: 0;
-    white-space: nowrap;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
-.cal-card-track:hover {
-    opacity: 0.85;
-}
-
-/* Calm downloaded state */
-.cal-card-track.downloaded {
-    background-color: var(--surface-3);
+.cal-card-track {
     color: var(--text-2);
-    border: 1px solid var(--border-strong);
 }
 
-.cal-card-track.wanted {
-    background-color: var(--accent-soft);
-    color: var(--accent);
-    border: 1px solid var(--accent-border);
+.cal-card-track:hover,
+.cal-card-track:focus-visible {
+    background: var(--surface-3);
+    border-color: var(--border-strong);
 }
 
-.cal-card-track.missing {
-    background-color: var(--danger-soft);
-    color: var(--danger);
-    border: 1px solid var(--danger-border);
+/* Gorgon's gaze: open eye = watched, closed eye = skipped (same icon as the show page) */
+.cal-track-eye {
+    display: inline-flex;
 }
 
-.cal-card-track.snatched {
-    background-color: var(--info-soft);
-    color: var(--info);
-    border: 1px solid var(--info-border);
-}
-
-.cal-card-track.skipped {
-    background-color: var(--surface);
-    color: var(--text-2);
-    border: 1px solid var(--border);
-}
+.cal-card-track.wanted     { color: var(--accent); }
+.cal-card-track.downloaded { color: var(--success); }
+.cal-card-track.snatched   { color: var(--info); }
+.cal-card-track.missing    { color: var(--danger); }
+.cal-card-track.skipped    { color: var(--text-muted); }
 
 @media (min-width: 1600px) {
     .cal-grid {

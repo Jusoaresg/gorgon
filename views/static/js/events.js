@@ -102,7 +102,17 @@
 
             if (target.classList.contains('cal-card-track')) {
                 applyTracking(target, tracking);
-                target.textContent = TRACKING_LABELS[tracking] || tracking || 'Unknown';
+                var calLabel = TRACKING_LABELS[tracking] || tracking || 'Unknown';
+                target.title = calLabel + ' — click to change status';
+                target.setAttribute('aria-label', 'Status: ' + calLabel + '. Change status');
+                var calEye = target.querySelector('.cal-track-eye');
+                if (calEye) {
+                    calEye.innerHTML = tracking === 'skipped' ? EYE_CLOSED_SVG : EYE_OPEN_SVG;
+                }
+                var calCard = target.closest('.cal-card');
+                if (calCard) {
+                    calCard.className = calCard.className.replace(/\bstatus-\S+/g, '').trim() + ' status-' + tracking;
+                }
             }
         });
     }
@@ -1422,3 +1432,4 @@
         applyPosterHeroTint();
     }
 })();
+

@@ -48,7 +48,7 @@
             <div class="cal-day-eps">
                 {{ range $ep := $day.Episodes }}
                 <a href="/show/{{ $ep.ShowID }}" class="cal-card-link">
-                    <div class="cal-card">
+                    <div class="cal-card status-{{ $ep.Tracking }}">
                         <div class="cal-card-poster">
                             <img src="{{ $ep.ShowImage }}" alt="{{ $ep.ShowName }}" loading="lazy">
                         </div>
@@ -63,18 +63,20 @@
                                     <span class="cal-card-dot">•</span>
                                     <span class="cal-card-airtime">{{ airTimeUnix $ep.AirStamp }}</span>
                                 </div>
-                                <span class="cal-card-track {{ $ep.Tracking }}" data-episode-id="{{ $ep.ID }}"
-                                      title="Change Status"
+                                {{ $label := "Unknown" }}
+                                {{ if eq $ep.Tracking "downloaded" }}{{ $label = "Downloaded" }}
+                                {{ else if eq $ep.Tracking "wanted" }}{{ $label = "Wanted" }}
+                                {{ else if eq $ep.Tracking "missing" }}{{ $label = "Missing" }}
+                                {{ else if eq $ep.Tracking "snatched" }}{{ $label = "Snatched" }}
+                                {{ else if eq $ep.Tracking "skipped" }}{{ $label = "Skipped" }}{{ end }}
+                                <span role="button" tabindex="0" class="cal-card-track {{ $ep.Tracking }}" data-episode-id="{{ $ep.ID }}"
+                                      title="{{ $label }} — click to change status"
+                                      aria-label="Status: {{ $label }}. Change status"
                                       hx-get="/front/episode/{{ $ep.ID }}/modal/tracking"
                                       hx-target="body"
                                       hx-swap="beforeend"
                                       onclick="event.preventDefault(); event.stopPropagation();">
-                                    {{ if eq $ep.Tracking "downloaded" }}Downloaded
-                                    {{ else if eq $ep.Tracking "wanted" }}Wanted
-                                    {{ else if eq $ep.Tracking "missing" }}Missing
-                                    {{ else if eq $ep.Tracking "snatched" }}Snatched
-                                    {{ else if eq $ep.Tracking "skipped" }}Skipped
-                                    {{ else }}Unknown{{ end }}
+                                    <span class="cal-track-eye" aria-hidden="true">{{ if eq $ep.Tracking "skipped" }}<svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M3 3l18 18"/></svg>{{ else }}<svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/></svg>{{ end }}</span>
                                 </span>
                             </div>
                         </div>
