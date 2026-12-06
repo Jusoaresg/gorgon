@@ -11,13 +11,17 @@ type CalendarEpisode struct {
 	Season     int    `db:"season"`
 	AirStamp   int64  `db:"airstamp"`
 	Tracking   string `db:"tracking"`
+	// Aired is true once the airstamp is in the past (computed, not stored).
+	Aired bool `db:"-"`
 }
 
 type CalendarDay struct {
 	Date        string
 	DayName     string
 	DisplayDate string
-	Episodes    []CalendarEpisode
+	// IsPast marks days before today, rendered quieter.
+	IsPast   bool
+	Episodes []CalendarEpisode
 }
 
 type CalendarData struct {

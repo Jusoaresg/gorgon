@@ -200,11 +200,14 @@ func (h *Handler) computeCalendarData(weekParam string) (CalendarData, error) {
 			Date:        day.Format("2006-01-02"),
 			DayName:     day.Format("Monday"),
 			DisplayDate: day.Format("2 Jan"),
+			IsPast:      day.Format("2006-01-02") < today,
 			Episodes:    []CalendarEpisode{},
 		}
 	}
 
+	now := time.Now().Unix()
 	for _, ep := range episodes {
+		ep.Aired = ep.AirStamp > 0 && ep.AirStamp <= now
 		t := time.Unix(ep.AirStamp, 0).In(loc)
 		epDay := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc)
 		dayIdx := int(math.Round(epDay.Sub(weekStart).Hours() / 24.0))

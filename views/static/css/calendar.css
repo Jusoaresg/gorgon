@@ -336,6 +336,21 @@
 .cal-card-track.missing    { color: var(--danger); }
 .cal-card-track.skipped    { color: var(--text-muted); }
 
+/* Already aired and settled: step back. Aired but still wanted/missing stays loud. */
+.cal-card.is-aired.status-downloaded,
+.cal-card.is-aired.status-skipped {
+    opacity: 0.55;
+}
+
+.cal-card.is-aired.status-downloaded:hover,
+.cal-card.is-aired.status-skipped:hover {
+    opacity: 1;
+}
+
+.cal-day-col-past .cal-day-header {
+    opacity: 0.6;
+}
+
 @media (min-width: 1600px) {
     .cal-grid {
         grid-template-columns: repeat(7, 1fr);

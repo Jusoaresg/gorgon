@@ -37,7 +37,7 @@
 
     <div class="cal-grid">
         {{ range $day := $data.Days }}
-        <div class="cal-day-col{{ if eq $day.Date $data.Today }} cal-day-col-today{{ end }}">
+        <div class="cal-day-col{{ if eq $day.Date $data.Today }} cal-day-col-today{{ end }}{{ if $day.IsPast }} cal-day-col-past{{ end }}">
             <div class="cal-day-header{{ if eq $day.Date $data.Today }} cal-day-today{{ end }}">
                 <div class="cal-day-header-info">
                     <span class="cal-day-name">{{ $day.DayName }}</span>
@@ -48,7 +48,7 @@
             <div class="cal-day-eps">
                 {{ range $ep := $day.Episodes }}
                 <a href="/show/{{ $ep.ShowID }}" class="cal-card-link">
-                    <div class="cal-card status-{{ $ep.Tracking }}">
+                    <div class="cal-card status-{{ $ep.Tracking }}{{ if $ep.Aired }} is-aired{{ end }}">
                         <div class="cal-card-poster">
                             <img src="{{ $ep.ShowImage }}" alt="{{ $ep.ShowName }}" loading="lazy">
                         </div>
