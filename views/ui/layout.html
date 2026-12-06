@@ -15,12 +15,11 @@
         <link href="/static/css/{{ . }}" rel="stylesheet">
     {{ end }}
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght,FLAR,VOLM@100..900,0..100,0..100&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.8/dist/htmx.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/idiomorph@0.3.0/dist/idiomorph-ext.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/gh/Emtyloc/json-enc-custom@main/jec.min.js"></script>
+    <link rel="preload" href="/static/fonts/commissioner-latin.woff2" as="font" type="font/woff2" crossorigin>
+    <link href="/static/css/fonts.css" rel="stylesheet">
+    <script src="/static/vendor/htmx-2.0.8.min.js"></script>
+    <script src="/static/vendor/idiomorph-ext-0.3.0.min.js"></script>
+    <script src="/static/vendor/json-enc-custom-0.1.8.min.js"></script>
 </head>
 <body>
     {{ template "sidebar" . }}

@@ -33,7 +33,7 @@ func InitializeRoutes(e *echo.Echo, deps *app.Dependencies) {
 	if err != nil {
 		panic(fmt.Errorf("error loading static files"))
 	}
-	e.StaticFS("/static", staticFS)
+	e.Group("/static", staticCacheHeaders(), staticGzip()).StaticFS("/", staticFS)
 	e.FileFS("/favicon.ico", "brand/favicon.ico", staticFS)
 
 	e.Use(gorgonMiddleware.AuthMiddleware(config.GetAppConfig))
