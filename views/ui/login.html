@@ -5,6 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Sign In - Gorgon</title>
+    {{ template "brand-head" }}
     <link href="/static/css/style.css" rel="stylesheet">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -38,19 +39,14 @@
             margin-bottom: 1.25rem;
         }
         .login-logo-box {
-            width: 34px;
-            height: 34px;
-            border-radius: var(--radius);
-            background-color: var(--accent-soft);
-            border: 1px solid var(--accent-border);
+            width: 44px;
+            height: 44px;
             color: var(--accent);
-            display: flex;
-            align-items: center;
-            justify-content: center;
+            --brand-eye: var(--surface);
         }
-        .login-logo {
-            width: 20px;
-            height: 20px;
+        .login-logo-box svg {
+            width: 100%;
+            height: 100%;
         }
         .login-brand h1 {
             margin: 0;
@@ -127,11 +123,7 @@
     <div class="login-card">
         <div class="login-brand">
             <div class="login-logo-box">
-                <svg class="login-logo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"></path>
-                    <path d="M12 8.2L14.2 12 12 15.8 9.8 12 12 8.2z" fill="currentColor" stroke="none"></path>
-                    <path d="M5 4.5L7.5 6.5M19 4.5L16.5 6.5"></path>
-                </svg>
+                {{ template "brand-mark" }}
             </div>
             <h1>GORGON</h1>
         </div>

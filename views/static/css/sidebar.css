@@ -26,21 +26,19 @@
 }
 
 .sidebar-logo {
-	width: 30px;
-	height: 30px;
-	border-radius: var(--radius);
-	background-color: var(--accent-soft);
-	border: 1px solid var(--accent-border);
+	width: 40px;
+	height: 40px;
 	color: var(--accent);
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	flex-shrink: 0;
+	--brand-eye: var(--sidebar);
 }
 
 .sidebar-logo svg {
-	width: 18px;
-	height: 18px;
+	width: 100%;
+	height: 100%;
 }
 
 .brand-text {
@@ -256,8 +254,8 @@
 	}
 
 	.mobile-topbar-brand .sidebar-logo {
-		width: 26px;
-		height: 26px;
+		width: 30px;
+		height: 30px;
 	}
 
 	.mobile-brand-title {

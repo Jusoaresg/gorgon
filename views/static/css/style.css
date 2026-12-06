@@ -473,3 +473,12 @@ textarea:focus {
 	font-size: 0.74rem;
 	color: var(--text-2);
 }
+
+/* Brand mark (inline SVG from components/brand.html) */
+.brand-mark {
+	display: block;
+}
+
+.brand-mark-eye {
+	fill: var(--brand-eye, var(--bg));
+}
