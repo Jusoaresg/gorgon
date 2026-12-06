@@ -78,7 +78,7 @@ func TestRenderOpsTemplates(t *testing.T) {
 		var buf bytes.Buffer
 		require.NoError(t, tmpl.templates.ExecuteTemplate(&buf, "securitySettings", cfg))
 		out := buf.String()
-		assert.Contains(t, out, "Enable Authentication")
+		assert.Contains(t, out, "Enable authentication")
 		assert.Contains(t, out, "Password configured")
 		assert.Contains(t, out, "test-api-key-abc")
 		assert.Contains(t, out, "Rotate API Key")

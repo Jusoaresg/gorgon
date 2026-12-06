@@ -244,13 +244,8 @@
     background: var(--accent-soft);
 }
 
-.scan-existing-option input[type="checkbox"] {
-    margin-top: 0.15rem;
-    accent-color: var(--accent);
-    width: 16px;
-    height: 16px;
-    cursor: pointer;
-    flex-shrink: 0;
+.scan-existing-option .checkbox-box {
+    margin-top: 2px;
 }
 
 .scan-existing-box {

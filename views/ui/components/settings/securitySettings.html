@@ -24,7 +24,7 @@
                 hx-on::after-request="showToast(event)"
             >
                 <div class="form-group">
-                    <label class="checkbox-label">
+                    <label class="checkbox">
                         <input
                             type="checkbox"
                             id="authEnabled"
@@ -32,11 +32,10 @@
                             value="true"
                             {{ if .AuthEnabled }}checked{{ end }}
                         >
-                        <span>Enable Authentication</span>
+                        <span class="checkbox-box"></span>
+                        <span class="checkbox-title">Enable authentication</span>
+                        <small>When enabled, all Web UI pages require signing in via <code>/login</code> and <code>/api/v1/*</code> requires a session cookie or API key.</small>
                     </label>
-                    <small class="text-secondary" style="display: block; margin-top: 0.35rem; font-size: 0.825rem;">
-                        When enabled, all Web UI pages require signing in via <code>/login</code> and <code>/api/v1/*</code> requires a session cookie or API key.
-                    </small>
                 </div>
 
                 <div class="form-group">
@@ -71,7 +70,7 @@
                 </div>
 
                 <div class="form-group">
-                    <label class="checkbox-label">
+                    <label class="checkbox">
                         <input
                             type="checkbox"
                             id="authPublicHealth"
@@ -79,11 +78,10 @@
                             value="true"
                             {{ if .AuthPublicHealth }}checked{{ end }}
                         >
-                        <span>Allow Public Healthcheck Endpoint (<code>/health</code>)</span>
+                        <span class="checkbox-box"></span>
+                        <span class="checkbox-title">Allow public healthcheck endpoint (<code>/health</code>)</span>
+                        <small>Keep enabled for Docker <code>HEALTHCHECK</code> and uptime monitors without credentials.</small>
                     </label>
-                    <small class="text-secondary" style="display: block; margin-top: 0.35rem; font-size: 0.825rem;">
-                        Keep enabled for Docker <code>HEALTHCHECK</code> and uptime monitors without credentials.
-                    </small>
                 </div>
 
                 <div class="form-actions">

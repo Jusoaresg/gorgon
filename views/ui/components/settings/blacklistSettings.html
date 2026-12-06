@@ -43,14 +43,15 @@
                         </select>
                     </div>
                     <div class="form-group blacklist-filter-toggle">
-                        <label class="checkbox-label">
+                        <label class="checkbox">
                             <input
                                 type="checkbox"
                                 name="include_expired"
                                 value="true"
                                 {{ if .IncludeExpired }}checked{{ end }}
                             >
-                            <span>Include Expired</span>
+                            <span class="checkbox-box"></span>
+                            <span class="checkbox-title">Include expired</span>
                         </label>
                     </div>
                     <div class="blacklist-filter-actions">

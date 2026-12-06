@@ -79,7 +79,7 @@
                 hx-on::after-request="showToast(event)"
             >
                 <div class="form-group">
-                    <label class="checkbox-label">
+                    <label class="checkbox">
                         <input
                             type="checkbox"
                             id="autoBackupEnabled"
@@ -87,7 +87,8 @@
                             value="true"
                             {{ if .Config.AutoBackupEnabled }}checked{{ end }}
                         >
-                        <span>Enable Automatic Scheduled Backups</span>
+                        <span class="checkbox-box"></span>
+                        <span class="checkbox-title">Enable automatic scheduled backups</span>
                     </label>
                 </div>
 
