@@ -198,10 +198,10 @@
 }
 
 .clean-select {
-    background: var(--bg);
+    background-color: var(--bg);
     border: 1px solid var(--border);
     color: var(--text);
-    padding: 0.6rem 0.75rem;
+    padding: 0.6rem 2.1rem 0.6rem 0.75rem;
     border-radius: var(--radius);
     font-size: 0.875rem;
 }

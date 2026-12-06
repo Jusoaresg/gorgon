@@ -235,6 +235,19 @@ textarea {
 	transition: border-color 0.14s ease, background-color 0.14s ease;
 }
 
+/* Native selects: custom chevron inset from the edge (pages override colors, not the arrow) */
+select:not([multiple]) {
+	appearance: none;
+	-webkit-appearance: none;
+	-moz-appearance: none;
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%23A9A4A0'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E");
+	background-repeat: no-repeat;
+	background-position: right 0.7rem center;
+	background-size: 13px;
+	padding-right: 2.1rem;
+	cursor: pointer;
+}
+
 input::placeholder,
 textarea::placeholder {
 	color: var(--text-muted);
