@@ -38,6 +38,18 @@
     gap: 0.55rem;
 }
 
+/* Same box for both header actions, whatever their label length */
+.today-header-actions .btn {
+    height: 2.25rem;
+    min-width: 8.5rem;
+    padding: 0 0.9rem;
+}
+
+.today-lib-count {
+    font-size: 0.75rem;
+    color: var(--text-2);
+}
+
 .today-band {
     display: flex;
     flex-direction: column;
