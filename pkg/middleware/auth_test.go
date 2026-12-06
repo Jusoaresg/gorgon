@@ -22,6 +22,7 @@ func setupEchoWithAuth(cfg *schemas.ConfigFile) *echo.Echo {
 	e.GET("/login", okHandler)
 	e.GET("/health", okHandler)
 	e.GET("/static/css/style.css", okHandler)
+	e.GET("/favicon.ico", okHandler)
 	e.GET("/api/v1/health/ping", okHandler)
 	e.GET("/api/v1/database/show", okHandler)
 	return e
@@ -50,7 +51,7 @@ func TestAuthMiddleware_EnabledEnforcesSessionAndAPIKey(t *testing.T) {
 	e := setupEchoWithAuth(&cfg)
 
 	// 1. Public routes allowed without credentials
-	for _, path := range []string{"/login", "/static/css/style.css", "/health", "/api/v1/health/ping"} {
+	for _, path := range []string{"/login", "/favicon.ico", "/static/css/style.css", "/health", "/api/v1/health/ping"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		rec := httptest.NewRecorder()
 		e.ServeHTTP(rec, req)

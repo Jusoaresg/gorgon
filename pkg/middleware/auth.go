@@ -20,8 +20,8 @@ func AuthMiddleware(cfgProvider func() schemas.ConfigFile) echo.MiddlewareFunc {
 
 			path := c.Request().URL.Path
 
-			// Always allow login/logout and static assets
-			if path == "/login" || path == "/logout" || strings.HasPrefix(path, "/static/") {
+			// Always allow login/logout, favicon and static assets
+			if path == "/login" || path == "/logout" || path == "/favicon.ico" || strings.HasPrefix(path, "/static/") {
 				return next(c)
 			}
 
