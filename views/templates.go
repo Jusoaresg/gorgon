@@ -3,9 +3,11 @@ package views
 import (
 	"bytes"
 	"fmt"
+	"html"
 	"html/template"
 	"io"
 	"math"
+	"regexp"
 	"strings"
 	"time"
 
@@ -47,6 +49,7 @@ func NewTemplate() *Template {
 			err := tmpl.ExecuteTemplate(&buf, name, data)
 			return template.HTML(buf.String()), err
 		},
+		"stripHtml": stripHTML,
 		"safeHtml": func(s string) template.HTML {
 			return template.HTML(s)
 		},
@@ -641,4 +644,13 @@ func historyHumanSummary(eventType, showName, epCode, indexer string, score, old
 	default:
 		return target
 	}
+}
+
+var htmlTagPattern = regexp.MustCompile(`<[^>]*>`)
+
+// stripHTML turns TVMaze-style HTML summaries ("<p>...</p>") into plain text.
+func stripHTML(s string) string {
+	text := htmlTagPattern.ReplaceAllString(s, " ")
+	text = html.UnescapeString(text)
+	return strings.Join(strings.Fields(text), " ")
 }

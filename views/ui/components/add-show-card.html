@@ -19,7 +19,7 @@
                     <span>·</span>
                     <span>{{ .Show.Status }}</span>
                 </div>
-                <p class="result-summary">{{ .Show.Summary }}</p>
+                <p class="result-summary">{{ stripHtml .Show.Summary }}</p>
                 <div class="result-actions">
                     {{ if .IsAdded }}
                         <span class="btn-add-small is-added">In Library</span>

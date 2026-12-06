@@ -40,9 +40,12 @@
         <div class="details-column">
             <header class="details-header">
                 <h1 class="show-title">{{ $show.Name }}</h1>
-                <div class="show-summary">
-                    {{ safeHtml $show.Summary }}
-                </div>
+                {{ if $show.Summary }}
+                <section class="synopsis-section show-summary" aria-label="Synopsis">
+                    <span class="synopsis-label">Synopsis</span>
+                    <p class="show-synopsis">{{ stripHtml $show.Summary }}</p>
+                </section>
+                {{ end }}
             </header>
 
             <form id="add-show-form" class="config-form" hx-post="/front/add-show">
