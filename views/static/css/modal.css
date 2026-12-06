@@ -106,12 +106,18 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 0.75rem;
+}
+
+.modal-footer .btn {
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 
 .footer-actions-right {
     display: flex;
     gap: 0.6rem;
-    width: 100%;
+    flex: 1;
     justify-content: flex-end;
 }
 
@@ -472,6 +478,7 @@ body:has(.modal-overlay) {
 .modal-section-item {
     display: flex;
     align-items: center;
+    justify-content: flex-start;
     gap: 0.55rem;
     width: 100%;
     text-align: left;
@@ -485,6 +492,23 @@ body:has(.modal-overlay) {
     cursor: pointer;
     box-sizing: border-box;
     transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.modal-section-item svg {
+    flex-shrink: 0;
+}
+
+.modal-section-count {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: var(--text-2);
+}
+
+.modal-section-item.active .modal-section-count {
+    color: var(--accent);
 }
 
 .modal-section-item:hover {
