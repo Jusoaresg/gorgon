@@ -85,11 +85,8 @@
     gap: 5px;
     padding: 3px 8px;
     border-radius: var(--radius-sm);
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
+    font-size: 0.78rem;
     font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
     background: var(--surface-2);
     border: 1px solid var(--border);
     color: var(--text-2);
@@ -261,16 +258,13 @@
 }
 
 .genre-tag {
-    font-family: var(--font-mono);
-    font-size: 0.72rem;
+    font-size: 0.78rem;
     padding: 0.18rem 0.5rem;
     border-radius: var(--radius-sm);
     background-color: var(--surface-2);
     color: var(--text-2);
     border: 1px solid var(--border);
     font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
 }
 
 .tags-divider {
@@ -373,6 +367,10 @@
     color: var(--text);
 }
 
+.show-download-pill .pill-label {
+    margin-left: 0.4rem;
+}
+
 .show-download-pill .pill-badge {
     font-family: var(--font-mono);
     font-size: 0.72rem;
@@ -432,16 +430,6 @@
 }
 
 /* Synopsis */
-.show-synopsis {
-    color: var(--text-2);
-    line-height: 1.6;
-    font-size: 0.875rem;
-    background: var(--bg);
-    border-radius: var(--radius);
-    padding: 0.75rem 0.95rem;
-    border: 1px solid var(--border);
-}
-
 /* ==========================================================================
    Seasons List & Accordions
    ========================================================================== */
@@ -889,6 +877,10 @@
     .alias-section {
         width: 100%;
         align-items: center;
+    }
+
+    .synopsis-section {
+        width: 100%;
     }
 
     .season-header {

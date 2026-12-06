@@ -367,6 +367,36 @@ label.checkbox:hover .checkbox-box {
 	margin-top: 0.1rem;
 }
 
+/* Synopsis: editorial copy, no card (show page, add-show config) */
+.synopsis-section {
+	display: flex;
+	flex-direction: column;
+	gap: 0.45rem;
+}
+
+/* Reads as quoted editorial copy: no card, a quiet rule and a looser measure */
+.show-synopsis {
+	margin: 0;
+	max-width: 72ch;
+	padding-left: 0.9rem;
+	border-left: 2px solid var(--accent-border);
+	color: var(--text);
+	font-size: 0.95rem;
+	font-weight: 300;
+	line-height: 1.7;
+	letter-spacing: 0.005em;
+	text-wrap: pretty;
+}
+
+.synopsis-label {
+	font-family: var(--font-mono);
+	font-size: 0.72rem;
+	font-weight: 500;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	color: var(--text-2);
+}
+
 .badge {
 	padding: 0.15rem 0.5rem;
 	border-radius: var(--radius-sm);
