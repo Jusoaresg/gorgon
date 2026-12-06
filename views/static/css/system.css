@@ -298,3 +298,18 @@
 .health-table tbody tr:last-child td {
     border-bottom: none;
 }
+
+.system-version {
+	display: inline-block;
+	vertical-align: middle;
+	margin-left: 0.5rem;
+	padding: 0.1rem 0.45rem;
+	font-size: 0.72rem;
+	font-weight: 500;
+	font-variation-settings: normal;
+	letter-spacing: 0.02em;
+	color: var(--text-2);
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+}

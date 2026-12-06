@@ -23,6 +23,23 @@
 	display: flex;
 	align-items: center;
 	gap: 0.7rem;
+	text-decoration: none;
+	border-radius: var(--radius);
+}
+
+/* Brand colors stay fixed; hover only dims the lockup */
+.brand-wrapper {
+	transition: opacity 0.14s ease;
+}
+
+.brand-wrapper:hover {
+	opacity: 0.8;
+}
+
+.brand-wrapper:focus-visible,
+.mobile-topbar-brand:focus-visible {
+	outline: 1px solid var(--accent-border);
+	outline-offset: 4px;
 }
 
 .sidebar-logo {
@@ -47,17 +64,9 @@
 	gap: 0.15rem;
 }
 
-.brand-text h1 {
+.brand-text .logo-name {
 	font-size: 1.25rem;
 	color: var(--text);
-	line-height: 1;
-}
-
-.version-tag {
-	font-family: var(--font-mono);
-	font-size: 0.6875rem;
-	color: var(--text-2);
-	letter-spacing: 0.03em;
 	line-height: 1;
 }
 
@@ -93,7 +102,7 @@
 }
 
 .sidebar-menu li:first-child {
-	margin-top: 0.15rem;
+	margin-top: 0.4rem;
 }
 
 .sidebar-menu a {
@@ -384,7 +393,7 @@
 	align-items: center;
 	gap: 0.55rem;
 	padding: 0.45rem 0.65rem;
-	margin-bottom: 0.55rem;
+	margin-bottom: 0.75rem;
 	background-color: var(--bg);
 	border: 1px solid var(--border);
 	border-radius: var(--radius);

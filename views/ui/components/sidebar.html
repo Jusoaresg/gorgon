@@ -1,12 +1,11 @@
 {{ define "sidebar" }}
 <header class="mobile-topbar">
-    <div class="mobile-topbar-brand">
+    <a href="/shows" class="mobile-topbar-brand" title="TV Series">
         <div class="sidebar-logo">
             {{ template "brand-mark" }}
         </div>
         <span class="mobile-brand-title logo-name">GORGON</span>
-        <span class="version-tag">v0.3.0</span>
-    </div>
+    </a>
     <button type="button" class="mobile-menu-toggle" id="mobile-menu-toggle" aria-label="Toggle navigation menu" aria-expanded="false">
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" width="22" height="22">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7"></path>
@@ -16,15 +15,14 @@
 
 <nav class="sidebar" id="sidebar">
     <div class="sidebar-header">
-        <div class="brand-wrapper">
+        <a href="/shows" class="brand-wrapper" title="TV Series">
             <div class="sidebar-logo">
                 {{ template "brand-mark" }}
             </div>
             <div class="brand-text">
-                <h1 class="logo-name">GORGON</h1>
-                <span class="version-tag">v0.3.0</span>
+                <span class="logo-name">GORGON</span>
             </div>
-        </div>
+        </a>
         <button type="button" class="sidebar-close-btn" id="sidebar-close-btn" aria-label="Close menu">
             <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" width="18" height="18">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
