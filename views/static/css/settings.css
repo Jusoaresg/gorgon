@@ -741,7 +741,8 @@
 .blacklist-row-expired { opacity: 0.6; }
 
 .blacklist-show-link {
-    font-family: var(--font-display);
+    font-family: var(--font);
+    font-variation-settings: var(--type-title);
     color: var(--text);
     font-weight: 700;
     font-size: 0.95rem;

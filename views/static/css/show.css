@@ -161,7 +161,8 @@
 }
 
 .hero-title {
-    font-family: var(--font-display);
+    font-family: var(--font);
+    font-variation-settings: var(--type-title);
     font-size: 2.15rem;
     line-height: 1.15;
     font-weight: 700;

@@ -18,7 +18,8 @@
 }
 
 .today-header h1 {
-    font-family: var(--font-display);
+    font-family: var(--font);
+    font-variation-settings: var(--type-title);
     font-size: 1.75rem;
     font-weight: 700;
     color: var(--text);
@@ -234,7 +235,8 @@
 }
 
 .arrived-show-title {
-    font-family: var(--font-display);
+    font-family: var(--font);
+    font-variation-settings: var(--type-title);
     font-size: 1.05rem;
     font-weight: 700;
     color: var(--text);
@@ -393,7 +395,8 @@
 }
 
 .upcoming-show {
-    font-family: var(--font-display);
+    font-family: var(--font);
+    font-variation-settings: var(--type-title);
     font-weight: 700;
     font-size: 0.96rem;
     color: var(--text);
@@ -426,7 +429,8 @@
 }
 
 .today-empty-calm h3 {
-    font-family: var(--font-display);
+    font-family: var(--font);
+    font-variation-settings: var(--type-title);
     font-size: 1.1rem;
     font-weight: 700;
     color: var(--text);

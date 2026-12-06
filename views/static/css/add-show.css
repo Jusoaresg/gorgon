@@ -211,7 +211,8 @@
 }
 
 .result-title {
-    font-family: var(--font-display);
+    font-family: var(--font);
+    font-variation-settings: var(--type-title);
     font-size: 1rem;
     font-weight: 700;
     white-space: nowrap;
@@ -257,7 +258,8 @@
 }
 
 .search-empty-state h3 {
-    font-family: var(--font-display);
+    font-family: var(--font);
+    font-variation-settings: var(--type-title);
     color: var(--text);
     font-size: 1.15rem;
 }

@@ -256,7 +256,8 @@
 }
 
 .history-show-link {
-    font-family: var(--font-display);
+    font-family: var(--font);
+    font-variation-settings: var(--type-title);
     color: var(--text);
     text-decoration: none;
     font-weight: 700;
@@ -269,7 +270,8 @@
 }
 
 .history-show-name {
-    font-family: var(--font-display);
+    font-family: var(--font);
+    font-variation-settings: var(--type-title);
     color: var(--text);
     font-weight: 700;
     font-size: 1rem;

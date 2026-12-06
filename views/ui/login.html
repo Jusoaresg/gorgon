@@ -9,7 +9,7 @@
     <link href="/static/css/style.css" rel="stylesheet">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;500;600;700&family=GFS+Neohellenic:wght@400;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Commissioner:wght,FLAR,VOLM@100..900,0..100,0..100&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <style>
         body {
             display: flex;
@@ -18,7 +18,7 @@
             min-height: 100vh;
             margin: 0;
             background-color: var(--bg);
-            font-family: var(--font-sans);
+            font-family: var(--font);
             color: var(--text);
         }
         .login-card {
@@ -50,10 +50,7 @@
         }
         .login-brand h1 {
             margin: 0;
-            font-family: var(--font-display);
             font-size: 1.55rem;
-            font-weight: 700;
-            letter-spacing: 0.16em;
             color: var(--text);
         }
         .login-subtitle {
@@ -125,7 +122,7 @@
             <div class="login-logo-box">
                 {{ template "brand-mark" }}
             </div>
-            <h1>GORGON</h1>
+            <h1 class="logo-name">GORGON</h1>
         </div>
         <p class="login-subtitle">Sign in to manage your TV series library</p>
 

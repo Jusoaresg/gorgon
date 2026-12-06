@@ -48,10 +48,7 @@
 }
 
 .brand-text h1 {
-	font-family: var(--font-display);
 	font-size: 1.25rem;
-	font-weight: 700;
-	letter-spacing: 0.16em;
 	color: var(--text);
 	line-height: 1;
 }
@@ -259,10 +256,7 @@
 	}
 
 	.mobile-brand-title {
-		font-family: var(--font-display);
 		font-size: 1.15rem;
-		font-weight: 700;
-		letter-spacing: 0.16em;
 		color: var(--text);
 		line-height: 1;
 	}

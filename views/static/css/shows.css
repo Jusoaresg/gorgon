@@ -228,7 +228,8 @@
 }
 
 .show-title {
-    font-family: var(--font-display);
+    font-family: var(--font);
+    font-variation-settings: var(--type-title);
     font-size: 1rem;
     font-weight: 700;
     color: var(--text);
@@ -355,7 +356,8 @@
 }
 
 .shows-empty h3 {
-    font-family: var(--font-display);
+    font-family: var(--font);
+    font-variation-settings: var(--type-title);
     font-size: 1.25rem;
     font-weight: 700;
     color: var(--text);

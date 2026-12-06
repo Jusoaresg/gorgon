@@ -221,7 +221,8 @@
 }
 
 .cal-card-name {
-    font-family: var(--font-display);
+    font-family: var(--font);
+    font-variation-settings: var(--type-title);
     font-size: 0.9rem;
     font-weight: 700;
     color: var(--text);

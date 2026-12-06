@@ -141,7 +141,8 @@
 }
 
 .download-show-name {
-    font-family: var(--font-display);
+    font-family: var(--font);
+    font-variation-settings: var(--type-title);
     font-size: 1.05rem;
     font-weight: 700;
     color: var(--text);
@@ -408,7 +409,8 @@
 }
 
 .downloads-empty h3 {
-    font-family: var(--font-display);
+    font-family: var(--font);
+    font-variation-settings: var(--type-title);
     font-size: 1.2rem;
     font-weight: 700;
     color: var(--text);

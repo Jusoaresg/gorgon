@@ -45,9 +45,13 @@
 	--radius-lg: 4px;
 
 	/* Typography */
-	--font-display: 'GFS Neohellenic', Georgia, serif;
-	--font-sans: 'Atkinson Hyperlegible Next', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+	--font: 'Commissioner', system-ui, sans-serif;
 	--font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+	/* Commissioner type tiers — always use one of these three, never ad-hoc values */
+	--type-ui: 'FLAR' 0, 'VOLM' 0;       /* interface text: clean and legible */
+	--type-title: 'FLAR' 60, 'VOLM' 0;   /* page and show titles: a touch of inscription */
+	--type-logo: 'FLAR' 100, 'VOLM' 40;  /* logo name: full inscription */
 
 	/* Legacy token aliases for seamless compatibility across stylesheets */
 	--primary-bg: var(--bg);
@@ -73,7 +77,8 @@
 body {
 	background-color: var(--bg);
 	color: var(--text);
-	font-family: var(--font-sans);
+	font-family: var(--font);
+	font-variation-settings: var(--type-ui);
 	font-size: 14px;
 	line-height: 1.5;
 	overflow-x: hidden;
@@ -96,6 +101,23 @@ h6 {
 	color: var(--text);
 	font-weight: 600;
 	letter-spacing: -0.01em;
+}
+
+/* Title tier: page headings and show names */
+h1,
+h2,
+.show-title {
+	font-variation-settings: var(--type-title);
+	font-weight: 600;
+}
+
+/* Logo tier: the GORGON wordmark */
+.logo-name {
+	font-family: var(--font);
+	font-variation-settings: var(--type-logo);
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.14em;
 }
 
 .mono {
