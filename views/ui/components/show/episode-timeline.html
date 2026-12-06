@@ -1,22 +1,20 @@
 {{ define "episode-timeline" }}
+{{ if .Entries }}
 <div class="ep-timeline">
     <div class="ep-timeline-label mono">Episode Timeline</div>
-    {{ if not .Entries }}
-        <p class="ep-timeline-empty">No search or download activity recorded for this episode yet.</p>
-    {{ else }}
-        <ul class="ep-timeline-list">
-            {{ range .Entries }}
-            <li class="ep-timeline-item kind-{{ .Kind }}">
-                <span class="ep-timeline-dot" aria-hidden="true"></span>
-                <div class="ep-timeline-body">
-                    <div class="ep-timeline-sentence">{{ .Sentence }}</div>
-                    {{ if .Detail }}
-                    <div class="ep-timeline-detail mono">{{ .Detail }}</div>
-                    {{ end }}
-                </div>
-            </li>
-            {{ end }}
-        </ul>
-    {{ end }}
+    <ul class="ep-timeline-list">
+        {{ range .Entries }}
+        <li class="ep-timeline-item kind-{{ .Kind }}">
+            <span class="ep-timeline-dot" aria-hidden="true"></span>
+            <div class="ep-timeline-body">
+                <div class="ep-timeline-sentence">{{ .Sentence }}</div>
+                {{ if .Detail }}
+                <div class="ep-timeline-detail mono">{{ .Detail }}</div>
+                {{ end }}
+            </div>
+        </li>
+        {{ end }}
+    </ul>
 </div>
+{{ end }}
 {{ end }}

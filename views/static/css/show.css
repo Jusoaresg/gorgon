@@ -1093,9 +1093,17 @@
     margin-bottom: 0.85rem;
 }
 
+.ep-timeline-slot {
+    min-height: 1px;
+}
+
 .ep-timeline {
     padding-top: 0.65rem;
     border-top: 1px solid var(--border);
+}
+
+.ep-summary-text + .ep-timeline-slot .ep-timeline {
+    margin-top: 0.75rem;
 }
 
 .ep-timeline-label {
@@ -1104,12 +1112,6 @@
     letter-spacing: 0.06em;
     color: var(--text-2);
     margin-bottom: 0.5rem;
-}
-
-.ep-timeline-empty,
-.ep-timeline-loading {
-    font-size: 0.8125rem;
-    color: var(--text-2);
 }
 
 .ep-timeline-list {
