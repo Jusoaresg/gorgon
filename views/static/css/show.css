@@ -549,6 +549,12 @@
     transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
+.btn-season-action svg {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+}
+
 .btn-season-action:hover {
     background: var(--surface-3);
     color: var(--accent);
@@ -680,11 +686,9 @@
     padding: 0.2rem 0.55rem;
     border-radius: var(--radius-sm);
     font-family: var(--font-mono);
-    font-size: 0.7rem;
+    font-size: 0.72rem;
     font-weight: 600;
-    text-transform: uppercase;
     white-space: nowrap;
-    letter-spacing: 0.04em;
     cursor: pointer;
     transition: opacity 0.14s ease;
     user-select: none;
@@ -1054,6 +1058,15 @@
     gap: 0.35rem;
     padding: 0.22rem 0.58rem;
     line-height: 1.2;
+}
+
+/* Data comes lowercase ("skipped"); present it as a label ("Skipped") */
+.gaze-chip-label {
+    display: inline-block;
+}
+
+.gaze-chip-label::first-letter {
+    text-transform: uppercase;
 }
 
 .gaze-chip-icon {
