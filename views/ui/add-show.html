@@ -73,4 +73,20 @@
         </div>
     </div>
 </div>
+<script>
+(function () {
+    var q = new URLSearchParams(window.location.search).get('q');
+    if (!q || !q.trim()) return;
+    var input = document.getElementById('search-input');
+    var form = document.querySelector('.search-main');
+    if (!input || !form) return;
+    input.value = q.trim();
+    function run() { htmx.trigger(form, 'submit'); }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', run);
+    } else {
+        run();
+    }
+})();
+</script>
 {{ end }}

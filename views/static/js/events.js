@@ -1285,7 +1285,7 @@
 
         if (q.length >= 2) {
             var addIdx = entries.length;
-            entries.push({ type: 'link', href: '/add-show' });
+            entries.push({ type: 'link', href: '/add-show?q=' + encodeURIComponent(query.trim()) });
             html += '<div class="cmdk-group-label">Discover</div>';
             html += '<button type="button" class="cmdk-item" data-cmdk-idx="' + addIdx + '">' +
                 '<span>Find "' + escapeHtml(query.trim()) + '" on TVMaze...</span>' +
