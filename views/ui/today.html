@@ -1,0 +1,170 @@
+{{ define "today" }}
+{{ $data := .Data }}
+
+<div class="today-page">
+    <header class="today-header">
+        <div>
+            <h1>Today</h1>
+            <p class="today-date mono">{{ $data.GreetingDate }}</p>
+        </div>
+        <div class="today-header-actions">
+            <a href="/shows" class="btn btn-outline">Library ({{ $data.TotalShows }})</a>
+            <a href="/add-show" class="btn btn-primary">+ Add Series</a>
+        </div>
+    </header>
+
+    {{ if $data.ShowSetup }}
+    <section class="today-band setup-checklist" aria-label="Setup checklist">
+        <div class="band-header">
+            <div>
+                <h2 class="band-title">Finish setting up Gorgon</h2>
+                <p class="band-subtitle">Complete these steps to start watching your library automatically.</p>
+            </div>
+            <span class="setup-progress-pill mono">{{ $data.SetupDone }} / {{ $data.SetupTotal }}</span>
+        </div>
+        <div class="setup-steps-grid">
+            {{ range $data.SetupSteps }}
+            <div class="setup-step-card {{ if .Done }}is-done{{ end }}">
+                <div class="setup-step-head">
+                    <span class="setup-step-check" aria-hidden="true">
+                        {{ if .Done }}
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                        {{ end }}
+                    </span>
+                    <span class="setup-step-title">{{ .Title }}</span>
+                </div>
+                <p class="setup-step-desc">{{ .Subtitle }}</p>
+                {{ if not .Done }}
+                <a href="{{ .ActionURL }}" class="setup-step-action">{{ .ActionText }} →</a>
+                {{ else }}
+                <span class="setup-step-done-label mono">Ready</span>
+                {{ end }}
+            </div>
+            {{ end }}
+        </div>
+    </section>
+    {{ end }}
+
+    <!-- Band 1: Arrived (Chegou) -->
+    <section class="today-band" aria-label="Arrived">
+        <div class="band-header">
+            <div>
+                <h2 class="band-title">Arrived</h2>
+                <p class="band-subtitle">New episodes ready to watch from the past 7 days</p>
+            </div>
+            <a href="/history?event_type=imported" class="band-link">Full history →</a>
+        </div>
+
+        {{ if $data.Arrived }}
+        <div class="arrived-grid">
+            {{ range $data.Arrived }}
+            <a href="/show/{{ .ShowID }}" class="arrived-card">
+                <div class="arrived-art">
+                    {{ if .BackdropURL }}
+                    <img src="{{ .BackdropURL }}" alt="{{ .ShowName }}" loading="lazy">
+                    {{ end }}
+                    <div class="arrived-art-fade"></div>
+                    <span class="arrived-ep-badge mono">{{ .EpisodeCode }}</span>
+                </div>
+                <div class="arrived-body">
+                    <h3 class="arrived-show-title">{{ .ShowName }}</h3>
+                    {{ if .EpisodeName }}
+                    <p class="arrived-ep-title">{{ .EpisodeName }}</p>
+                    {{ end }}
+                    <div class="arrived-meta mono">
+                        <span>{{ .ArrivedAtText }}</span>
+                        {{ if eq .EventType "upgraded" }}
+                        <span class="arrived-upgraded">Upgraded</span>
+                        {{ end }}
+                    </div>
+                </div>
+            </a>
+            {{ end }}
+        </div>
+        {{ else }}
+        <div class="today-empty-calm">
+            <h3>Quiet for now</h3>
+            <p>Nothing new has arrived in the past 7 days.</p>
+        </div>
+        {{ end }}
+    </section>
+
+    <!-- Band 2: Needs You (Precisa de você) — ONLY shown when there is something actionable -->
+    {{ if $data.NeedsYou }}
+    <section class="today-band needs-you-band" aria-label="Needs you">
+        <div class="band-header">
+            <div>
+                <h2 class="band-title">Needs you</h2>
+                <p class="band-subtitle">Only items that require attention or a retry</p>
+            </div>
+            <span class="needs-count mono">{{ len $data.NeedsYou }}</span>
+        </div>
+
+        <div class="needs-list">
+            {{ range $data.NeedsYou }}
+            <div class="needs-row severity-{{ .Severity }}">
+                <div class="needs-row-main">
+                    <div class="needs-row-title">{{ .Title }}</div>
+                    {{ if .Detail }}
+                    <div class="needs-row-detail">{{ .Detail }}</div>
+                    {{ end }}
+                </div>
+                <div class="needs-row-actions">
+                    {{ if gt .EpisodeID 0 }}
+                    <button type="button"
+                            class="btn btn-outline needs-action-btn"
+                            hx-post="/api/v1/database/show/episode/search"
+                            hx-vals='{"id": {{ .EpisodeID }}}'
+                            parse-types="true"
+                            hx-swap="none"
+                            hx-on::after-request="showToast(event)">
+                        {{ .ActionText }}
+                    </button>
+                    <a href="{{ .ActionURL }}" class="btn btn-outline needs-action-btn">Open</a>
+                    {{ else }}
+                    <a href="{{ .ActionURL }}" class="btn btn-primary needs-action-btn">{{ .ActionText }}</a>
+                    {{ end }}
+                </div>
+            </div>
+            {{ end }}
+        </div>
+    </section>
+    {{ end }}
+
+    <!-- Band 3: Coming Up (Vem aí) -->
+    <section class="today-band" aria-label="Coming up">
+        <div class="band-header">
+            <div>
+                <h2 class="band-title">Coming up</h2>
+                <p class="band-subtitle">Monitored episodes airing over the next 7 days</p>
+            </div>
+            <a href="/calendar" class="band-link">Full calendar →</a>
+        </div>
+
+        {{ if $data.UpcomingDays }}
+        <div class="upcoming-days-list">
+            {{ range $data.UpcomingDays }}
+            <div class="upcoming-day-group {{ if .IsToday }}is-today{{ end }}">
+                <div class="upcoming-day-label mono">{{ .DateLabel }}</div>
+                <div class="upcoming-day-items">
+                    {{ range .Episodes }}
+                    <a href="/show/{{ .ShowID }}" class="upcoming-row">
+                        <span class="upcoming-time mono">{{ .AirTime }}</span>
+                        <span class="upcoming-show">{{ .ShowName }}</span>
+                        <span class="upcoming-code mono">{{ .EpisodeCode }}</span>
+                        <span class="upcoming-ep">{{ .EpisodeName }}</span>
+                    </a>
+                    {{ end }}
+                </div>
+            </div>
+            {{ end }}
+        </div>
+        {{ else }}
+        <div class="today-empty-calm">
+            <h3>A quiet week ahead</h3>
+            <p>No monitored episodes are scheduled to air in the next 7 days.</p>
+        </div>
+        {{ end }}
+    </section>
+</div>
+{{ end }}

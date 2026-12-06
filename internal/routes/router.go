@@ -16,6 +16,7 @@ import (
 	healthRouter "github.com/jusoaresg/gorgon/internal/health/web"
 	historyRouter "github.com/jusoaresg/gorgon/internal/history/web"
 	showRouter "github.com/jusoaresg/gorgon/internal/show/web"
+	todayRouter "github.com/jusoaresg/gorgon/internal/today/web"
 	gorgonMiddleware "github.com/jusoaresg/gorgon/pkg/middleware"
 	"github.com/jusoaresg/gorgon/views"
 	"github.com/labstack/echo/v4"
@@ -41,6 +42,13 @@ func InitializeRoutes(e *echo.Echo, deps *app.Dependencies) {
 
 	showRouter.RegisterShowRoutes(e, deps.Show)
 	logger.Debug("Show web routes initialized successfully")
+
+	if deps.Show != nil {
+		var histSvc = deps.History.Service
+		var healthSvc = deps.Health.Service
+		todayRouter.RegisterTodayRoutes(e, deps.DB, &deps.Show.AggregatorService, histSvc, healthSvc)
+		logger.Debug("Today web routes initialized successfully")
+	}
 
 	episodeRouter.RegisterEpisodeRoutes(e, deps.Episode)
 	logger.Debug("Show web routes initialized successfully")
