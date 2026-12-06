@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="views/static/brand/gorgon-mark.svg" alt="Gorgon logo" width="120">
+</p>
+
 # Gorgon
 
 **Gorgon** is a self-hosted media automation tool for tracking and managing TV shows.
