@@ -158,5 +158,37 @@
         {{ else if eq $status "degraded" }}System Degraded
         {{ else }}System Unhealthy{{ end }}
     </span>
+    {{ if ne $status "healthy" }}
+    <div class="health-tooltip" role="tooltip">
+        {{ if .Data.Alerts }}
+        <div class="health-tooltip-title">{{ len .Data.Alerts }} {{ if eq (len .Data.Alerts) 1 }}issue{{ else }}issues{{ end }}</div>
+        <ul class="health-tooltip-list">
+            {{ range .Data.Alerts }}
+            <li class="health-tooltip-item">
+                <div class="system-status-dot {{ if eq .Severity "error" }}unhealthy{{ else }}degraded{{ end }}"></div>
+                <div><strong>{{ .Title }}</strong>{{ if .Detail }}<span>{{ .Detail }}</span>{{ end }}</div>
+            </li>
+            {{ end }}
+        </ul>
+        {{ else }}
+        <div class="health-tooltip-title">Issues</div>
+        <ul class="health-tooltip-list">
+            {{ range .Data.Services }}{{ if or (eq .Status "unhealthy") (eq .Status "degraded") }}
+            <li class="health-tooltip-item">
+                <div class="system-status-dot {{ .Status }}"></div>
+                <div><strong>{{ .Name }}</strong>{{ if .Message }}<span>{{ .Message }}</span>{{ end }}</div>
+            </li>
+            {{ end }}{{ end }}
+            {{ range .Data.Disks }}{{ if or (eq .Status "unhealthy") (eq .Status "degraded") }}
+            <li class="health-tooltip-item">
+                <div class="system-status-dot {{ .Status }}"></div>
+                <div><strong>{{ .Label }} volume</strong><span>{{ printf "%.1f" .UsedPercent }}% used</span></div>
+            </li>
+            {{ end }}{{ end }}
+        </ul>
+        {{ end }}
+        <div class="health-tooltip-foot">Click for full health report</div>
+    </div>
+    {{ end }}
 </a>
 {{ end }}
