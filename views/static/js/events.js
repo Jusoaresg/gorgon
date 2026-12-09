@@ -530,6 +530,143 @@
         return patterns;
     }
 
+    function parsePositiveInt(value) {
+        var n = parseInt(String(value || '').trim(), 10);
+        return (!isNaN(n) && n > 0) ? n : 0;
+    }
+
+    function updateSeasonMappingsCount() {
+        var badge = document.getElementById('mappings-section-count');
+        if (!badge) return;
+        badge.textContent = String(document.querySelectorAll('#show-season-mapping-rows .season-mapping-row').length);
+    }
+
+    function updateSeasonMappingPreview(row) {
+        if (!row) return;
+        var preview = row.querySelector('.season-mapping-preview');
+        if (!preview) return;
+
+        var tvSeason = parsePositiveInt(row.querySelector('.mapping-tvmaze-season').value);
+        var startEp = parsePositiveInt(row.querySelector('.mapping-start-ep').value) || 1;
+        var endEp = parsePositiveInt(row.querySelector('.mapping-end-ep').value);
+        var relSeason = parsePositiveInt(row.querySelector('.mapping-release-season').value) || tvSeason;
+        var relPart = parsePositiveInt(row.querySelector('.mapping-release-part').value);
+        var relStart = parsePositiveInt(row.querySelector('.mapping-release-start-ep').value) || startEp;
+
+        if (!tvSeason) {
+            preview.textContent = 'Set TVMaze Season to preview mapping';
+            return;
+        }
+
+        var leftRange = endEp > 0 ? ('E' + padEpisodeNumber(startEp) + '–' + padEpisodeNumber(endEp)) : ('E' + padEpisodeNumber(startEp) + '+');
+        var offset = relStart - startEp;
+        var rightEnd = endEp > 0 ? Math.max(relStart, endEp + offset) : 0;
+        var rightRange = rightEnd > 0 ? ('Ep ' + padEpisodeNumber(relStart) + '–' + padEpisodeNumber(rightEnd)) : ('Ep ' + padEpisodeNumber(relStart) + '+');
+        var partLabel = relPart > 0 ? (' Part ' + relPart) : '';
+
+        preview.textContent = 'TVMaze S' + padEpisodeNumber(tvSeason) + leftRange + ' → Release S' + relSeason + partLabel + ' ' + rightRange;
+    }
+
+    function refreshSeasonMappingPreviews() {
+        document.querySelectorAll('#show-season-mapping-rows .season-mapping-row').forEach(function (row) {
+            updateSeasonMappingPreview(row);
+        });
+        updateSeasonMappingsCount();
+    }
+
+    function removeShowSeasonMappingRow(btn) {
+        var row = btn && btn.closest('.season-mapping-row');
+        if (row) row.remove();
+        updateSeasonMappingsCount();
+    }
+
+    function addShowSeasonMappingRow(mapping) {
+        var container = document.getElementById('show-season-mapping-rows');
+        if (!container) return;
+
+        var m = mapping || {};
+        var row = document.createElement('div');
+        row.className = 'season-mapping-row';
+
+        var header = document.createElement('div');
+        header.className = 'season-mapping-header';
+
+        var preview = document.createElement('span');
+        preview.className = 'season-mapping-preview';
+
+        var removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'btn-icon-sm btn-delete';
+        removeBtn.title = 'Remove mapping';
+        removeBtn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-trash" viewBox="0 0 16 16"><path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0z"/><path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4zM2.5 3h11V2h-11z"/></svg>';
+        removeBtn.addEventListener('click', function () { removeShowSeasonMappingRow(removeBtn); });
+
+        header.appendChild(preview);
+        header.appendChild(removeBtn);
+
+        var grid = document.createElement('div');
+        grid.className = 'season-mapping-grid';
+
+        function makeField(labelText, cls, val, placeholder, minVal) {
+            var label = document.createElement('label');
+            label.className = 'mapping-field';
+            var span = document.createElement('span');
+            span.textContent = labelText;
+            var inp = document.createElement('input');
+            inp.type = 'number';
+            inp.min = String(minVal);
+            inp.className = cls;
+            if (placeholder) inp.placeholder = placeholder;
+            if (val !== undefined && val !== null && val !== '' && val !== 0) inp.value = String(val);
+            inp.addEventListener('input', function () { updateSeasonMappingPreview(row); });
+            label.appendChild(span);
+            label.appendChild(inp);
+            return label;
+        }
+
+        grid.appendChild(makeField('TVMaze Season', 'mapping-tvmaze-season', m.tvmaze_season || 2, '2', 1));
+        grid.appendChild(makeField('From Ep', 'mapping-start-ep', m.start_episode || 13, '1', 1));
+        grid.appendChild(makeField('To Ep (opt)', 'mapping-end-ep', m.end_episode || '', '∞', 1));
+        grid.appendChild(makeField('Release Season', 'mapping-release-season', m.release_season || '', 'same', 1));
+        grid.appendChild(makeField('Release Part', 'mapping-release-part', m.release_part || 2, 'none', 0));
+        grid.appendChild(makeField('Release Start Ep', 'mapping-release-start-ep', m.release_start_episode || 1, 'same', 1));
+
+        var patternWrap = document.createElement('div');
+        patternWrap.className = 'season-mapping-pattern';
+        var patternInput = document.createElement('input');
+        patternInput.type = 'text';
+        patternInput.className = 'mapping-search-pattern';
+        patternInput.placeholder = 'Optional custom query (e.g. {alias} {season:ord} Season Part {part} - {episode:00})';
+        patternInput.value = m.search_pattern || '';
+        patternWrap.appendChild(patternInput);
+
+        row.appendChild(header);
+        row.appendChild(grid);
+        row.appendChild(patternWrap);
+        container.appendChild(row);
+
+        updateSeasonMappingPreview(row);
+        updateSeasonMappingsCount();
+    }
+
+    function collectShowSeasonMappings() {
+        var mappings = [];
+        document.querySelectorAll('#show-season-mapping-rows .season-mapping-row').forEach(function (row) {
+            var tvSeason = parsePositiveInt(row.querySelector('.mapping-tvmaze-season').value);
+            if (!tvSeason) return;
+            mappings.push({
+                tvmaze_season: tvSeason,
+                start_episode: parsePositiveInt(row.querySelector('.mapping-start-ep').value) || 1,
+                end_episode: parsePositiveInt(row.querySelector('.mapping-end-ep').value),
+                release_season: parsePositiveInt(row.querySelector('.mapping-release-season').value),
+                release_part: parsePositiveInt(row.querySelector('.mapping-release-part').value),
+                release_start_episode: parsePositiveInt(row.querySelector('.mapping-release-start-ep').value),
+                search_pattern: (row.querySelector('.mapping-search-pattern').value || '').trim()
+            });
+        });
+        return mappings;
+    }
+
     function saveShowSettings(form) {
         var showId = form.dataset.showId;
         if (!showId) return;
@@ -542,7 +679,8 @@
             show_type: showType,
             use_aliases: form.querySelector('[name=use_aliases]').checked,
             only_latin: form.querySelector('[name=only_latin]').checked,
-            search_patterns: collectShowSearchPatterns()
+            search_patterns: collectShowSearchPatterns(),
+            season_mappings: collectShowSeasonMappings()
         };
 
         fetch('/api/v1/database/show-settings/' + showId, {
@@ -1192,6 +1330,10 @@
     window.copyTorrentHash = copyTorrentHash;
     window.handleAliasAdded = handleAliasAdded;
     window.addShowSearchPatternRow = addShowSearchPatternRow;
+    window.addShowSeasonMappingRow = addShowSeasonMappingRow;
+    window.removeShowSeasonMappingRow = removeShowSeasonMappingRow;
+    window.updateSeasonMappingPreview = updateSeasonMappingPreview;
+    window.refreshSeasonMappingPreviews = refreshSeasonMappingPreviews;
 })();
 
 /* ==========================================================================

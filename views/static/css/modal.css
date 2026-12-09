@@ -634,6 +634,92 @@ body:has(.modal-overlay) {
     height: 0.95rem;
 }
 
+/* Season / Part Mappings in Modal */
+.modal-mappings-manager h4 {
+    margin: 0 0 0.5rem 0;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    text-transform: uppercase;
+    color: var(--text-2);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+}
+
+.season-mapping-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    margin-bottom: 0.75rem;
+}
+
+.season-mapping-row {
+    background-color: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 0.7rem 0.75rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+}
+
+.season-mapping-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.season-mapping-preview {
+    font-family: var(--font-mono);
+    font-size: 0.76rem;
+    color: var(--accent);
+    background-color: var(--accent-soft);
+    border: 1px solid var(--accent-border);
+    padding: 0.18rem 0.5rem;
+    border-radius: var(--radius-sm);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.season-mapping-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+}
+
+.mapping-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    margin: 0;
+}
+
+.mapping-field span {
+    font-size: 0.72rem;
+    color: var(--text-2);
+    font-weight: 500;
+}
+
+.mapping-field input,
+.season-mapping-pattern input {
+    width: 100%;
+    box-sizing: border-box;
+    background-color: var(--surface-1, var(--surface));
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    padding: 0.4rem 0.55rem;
+    font-size: 0.82rem;
+    font-family: var(--font-mono);
+}
+
+.mapping-field input:focus,
+.season-mapping-pattern input:focus {
+    border-color: var(--accent);
+    outline: none;
+}
+
 @media (max-width: 700px) {
     .modal-overlay { padding: 0.5rem; }
     .modal-content.modal-lg { max-width: 100%; }
@@ -648,4 +734,5 @@ body:has(.modal-overlay) {
     .modal-footer .footer-actions-right .btn,
     .modal-footer .btn-danger { width: 100%; justify-content: center; }
     .tracking-options { grid-template-columns: 1fr; }
+    .season-mapping-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

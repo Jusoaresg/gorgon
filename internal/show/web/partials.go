@@ -27,6 +27,8 @@ import (
 	showAliasModel "github.com/jusoaresg/gorgon/internal/show_aliases/model"
 	showModel "github.com/jusoaresg/gorgon/internal/show/model"
 	showSearchPatternsRepository "github.com/jusoaresg/gorgon/internal/show_search_patterns/repository"
+	showSeasonMappingsModel "github.com/jusoaresg/gorgon/internal/show_season_mappings/model"
+	showSeasonMappingsRepository "github.com/jusoaresg/gorgon/internal/show_season_mappings/repository"
 	showSettingsModel "github.com/jusoaresg/gorgon/internal/show_settings/model"
 	showSettingsRepository "github.com/jusoaresg/gorgon/internal/show_settings/repository"
 	"github.com/jusoaresg/gorgon/pkg/schemas"
@@ -312,6 +314,7 @@ type editShowModalData struct {
 	Profiles       []filterProfileModel.FilterProfile
 	Settings       showSettingsModel.ShowSettings
 	SearchPatterns []string
+	SeasonMappings []showSeasonMappingsModel.ShowSeasonMapping
 	Aliases        []showAliasModel.ShowAlias
 }
 
@@ -358,11 +361,18 @@ func (h *Handler) EditShowModalHTMX(c echo.Context) error {
 		return err
 	}
 
+	seasonMappingsRepo := showSeasonMappingsRepository.NewShowSeasonMappingsRepository(h.DB)
+	seasonMappings, err := seasonMappingsRepo.GetByShowID(id)
+	if err != nil {
+		return err
+	}
+
 	data := editShowModalData{
 		Show:           show.Show,
 		Profiles:       profiles,
 		Settings:       stored,
 		SearchPatterns: searchPatterns,
+		SeasonMappings: seasonMappings,
 		Aliases:        show.ShowAliases,
 	}
 

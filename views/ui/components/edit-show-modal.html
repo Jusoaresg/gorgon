@@ -22,6 +22,11 @@
                             <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"></path></svg>
                             <span>Filters & Search</span>
                         </button>
+                        <button type="button" class="modal-section-item" data-section="mappings" onclick="switchModalSection('mappings', this)">
+                            <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg>
+                            <span>Season Mappings</span>
+                            <span class="modal-section-count" id="mappings-section-count">{{ len .SeasonMappings }}</span>
+                        </button>
                         <button type="button" class="modal-section-item" data-section="aliases" onclick="switchModalSection('aliases', this)">
                             <svg width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z"></path></svg>
                             <span>Aliases</span>
@@ -95,9 +100,65 @@
                                     {{ end }}
                                 </div>
                                 <button type="button" class="btn btn-outline btn-sm" onclick="addShowSearchPatternRow()">+ Add Search Pattern</button>
-                                <small class="modal-input-help">Search queries specific to this show. Combined with the profile's search patterns; each becomes a Prowlarr query.</small>
+                                <small class="modal-input-help">Search queries specific to this show. Placeholders: <code>{alias}</code>, <code>{season}</code>, <code>{season:00}</code>, <code>{season:ord}</code> (2nd), <code>{part}</code>, <code>{episode:00}</code>.</small>
                             </div>
                         </form>
+                    </div>
+
+                    <!-- Season / Part Mappings Section Pane -->
+                    <div class="modal-section-pane" data-section="mappings" style="display: none;">
+                        <div class="modal-mappings-manager">
+                            <h4>Season &amp; Part Mappings</h4>
+                            <small class="modal-input-help" style="margin-bottom: 0.85rem;">
+                                Map TVMaze seasons/episode ranges to split-cour or remapped release numbering.
+                                Example: TVMaze <code>S2 Ep 13–24</code> → Release <code>S2 Part 2</code> starting at <code>Ep 1</code> matches <code>2nd Season Part 2 - 09</code> as <code>S02E21</code> and prevents collisions with <code>S02E09</code>.
+                            </small>
+
+                            <div id="show-season-mapping-rows" class="season-mapping-list">
+                                {{ range .SeasonMappings }}
+                                <div class="season-mapping-row">
+                                    <div class="season-mapping-header">
+                                        <span class="season-mapping-preview"></span>
+                                        <button type="button" class="btn-icon-sm btn-delete" title="Remove mapping" onclick="removeShowSeasonMappingRow(this)">
+                                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-trash" viewBox="0 0 16 16"><path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0z"/><path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4zM2.5 3h11V2h-11z"/></svg>
+                                        </button>
+                                    </div>
+                                    <div class="season-mapping-grid">
+                                        <label class="mapping-field">
+                                            <span>TVMaze Season</span>
+                                            <input type="number" min="1" class="mapping-tvmaze-season" value="{{ .TVMazeSeason }}" oninput="updateSeasonMappingPreview(this.closest('.season-mapping-row'))">
+                                        </label>
+                                        <label class="mapping-field">
+                                            <span>From Ep</span>
+                                            <input type="number" min="1" class="mapping-start-ep" value="{{ .StartEpisode }}" placeholder="1" oninput="updateSeasonMappingPreview(this.closest('.season-mapping-row'))">
+                                        </label>
+                                        <label class="mapping-field">
+                                            <span>To Ep (opt)</span>
+                                            <input type="number" min="1" class="mapping-end-ep" value="{{ if gt .EndEpisode 0 }}{{ .EndEpisode }}{{ end }}" placeholder="∞" oninput="updateSeasonMappingPreview(this.closest('.season-mapping-row'))">
+                                        </label>
+                                        <label class="mapping-field">
+                                            <span>Release Season</span>
+                                            <input type="number" min="1" class="mapping-release-season" value="{{ if gt .ReleaseSeason 0 }}{{ .ReleaseSeason }}{{ end }}" placeholder="same" oninput="updateSeasonMappingPreview(this.closest('.season-mapping-row'))">
+                                        </label>
+                                        <label class="mapping-field">
+                                            <span>Release Part</span>
+                                            <input type="number" min="0" class="mapping-release-part" value="{{ if gt .ReleasePart 0 }}{{ .ReleasePart }}{{ end }}" placeholder="none" oninput="updateSeasonMappingPreview(this.closest('.season-mapping-row'))">
+                                        </label>
+                                        <label class="mapping-field">
+                                            <span>Release Start Ep</span>
+                                            <input type="number" min="1" class="mapping-release-start-ep" value="{{ if gt .ReleaseStartEpisode 0 }}{{ .ReleaseStartEpisode }}{{ end }}" placeholder="same" oninput="updateSeasonMappingPreview(this.closest('.season-mapping-row'))">
+                                        </label>
+                                    </div>
+                                    <div class="season-mapping-pattern">
+                                        <input type="text" class="mapping-search-pattern" value="{{ .SearchPattern }}" placeholder="Optional custom query (e.g. {alias} {season:ord} Season Part {part} - {episode:00})">
+                                    </div>
+                                </div>
+                                {{ end }}
+                            </div>
+
+                            <button type="button" class="btn btn-outline btn-sm" onclick="addShowSeasonMappingRow()">+ Add Season Mapping</button>
+                            <small class="modal-input-help">Leave Release Season or Release Start Ep blank to keep the same values as TVMaze. Click <strong>Save Changes</strong> to persist.</small>
+                        </div>
                     </div>
 
                     <!-- Aliases Section Pane -->
@@ -181,6 +242,12 @@
                 pane.style.display = 'none';
             }
         });
+        if (sectionName === 'mappings' && window.refreshSeasonMappingPreviews) {
+            window.refreshSeasonMappingPreviews();
+        }
+    }
+    if (window.refreshSeasonMappingPreviews) {
+        window.refreshSeasonMappingPreviews();
     }
 </script>
 {{ end }}

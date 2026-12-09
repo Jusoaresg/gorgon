@@ -11,6 +11,7 @@ import (
 
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
 	showSearchPatternsRepository "github.com/jusoaresg/gorgon/internal/show_search_patterns/repository"
+	showSeasonMappingsRepository "github.com/jusoaresg/gorgon/internal/show_season_mappings/repository"
 	showSettingsModel "github.com/jusoaresg/gorgon/internal/show_settings/model"
 	showSettingsRepository "github.com/jusoaresg/gorgon/internal/show_settings/repository"
 	"github.com/jusoaresg/gorgon/testutils"
@@ -24,10 +25,12 @@ func newShowSettingsTestHandler() (*Handler, showSettingsRepository.ShowSettings
 	db := testutils.GetTestDB()
 	settingsRepo := showSettingsRepository.NewShowSettingsRepository(db)
 	searchPatternsRepo := showSearchPatternsRepository.NewShowSearchPatternsRepository(db)
+	seasonMappingsRepo := showSeasonMappingsRepository.NewShowSeasonMappingsRepository(db)
 	showRepo := showRepository.NewShowRepository(db)
 	h := &Handler{
 		ShowSettingsRepo:       &settingsRepo,
 		ShowSearchPatternsRepo: &searchPatternsRepo,
+		ShowSeasonMappingsRepo: &seasonMappingsRepo,
 		ShowRepo:               showRepo,
 		Logger:                 slog.Default(),
 	}
@@ -196,4 +199,85 @@ func TestUpdateShowSettings_ShowNotFound(t *testing.T) {
 	err := h.UpdateShowSettings(c)
 	assert.Error(t, err)
 	assert.Equal(t, http.StatusNotFound, rec.Result().StatusCode)
+}
+
+func TestUpdateAndGetShowSettings_SeasonMappings(t *testing.T) {
+	h, _, _, showRepo := newShowSettingsTestHandler()
+
+	show := testutils.MakeFakeShow()
+	showID, err := showRepo.Create(show)
+	require.NoError(t, err)
+
+	requestJSON := `{
+		"filter_profile_id": null,
+		"show_type": "anime",
+		"use_aliases": true,
+		"only_latin": true,
+		"search_patterns": [],
+		"season_mappings": [
+			{
+				"tvmaze_season": 2,
+				"start_episode": 13,
+				"end_episode": 24,
+				"release_season": 2,
+				"release_part": 2,
+				"release_start_episode": 1,
+				"search_pattern": "{alias} {season:ord} Season Part {part} - {episode:00}"
+			}
+		]
+	}`
+	req := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/v1/database/show-settings/%d", showID), bytes.NewReader([]byte(requestJSON)))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := echo.New().NewContext(req, rec)
+	c.SetParamNames("id")
+	c.SetParamValues(strconv.FormatInt(showID, 10))
+
+	require.NoError(t, h.UpdateShowSettings(c))
+	assert.Equal(t, http.StatusOK, rec.Result().StatusCode)
+
+	// GET returns persisted season_mappings
+	getReq := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/database/show-settings/%d", showID), nil)
+	getRec := httptest.NewRecorder()
+	getCtx := echo.New().NewContext(getReq, getRec)
+	getCtx.SetParamNames("id")
+	getCtx.SetParamValues(strconv.FormatInt(showID, 10))
+
+	require.NoError(t, h.GetShowSettings(getCtx))
+	assert.Equal(t, http.StatusOK, getRec.Result().StatusCode)
+	assert.Contains(t, getRec.Body.String(), `"season_mappings"`)
+	assert.Contains(t, getRec.Body.String(), `"release_part": 2`)
+
+	// PUT omitting season_mappings preserves existing mappings
+	omitJSON := `{"filter_profile_id": null, "show_type": "anime", "use_aliases": true, "only_latin": true, "search_patterns": []}`
+	omitReq := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/v1/database/show-settings/%d", showID), bytes.NewReader([]byte(omitJSON)))
+	omitReq.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	omitRec := httptest.NewRecorder()
+	omitCtx := echo.New().NewContext(omitReq, omitRec)
+	omitCtx.SetParamNames("id")
+	omitCtx.SetParamValues(strconv.FormatInt(showID, 10))
+
+	require.NoError(t, h.UpdateShowSettings(omitCtx))
+	assert.Equal(t, http.StatusOK, omitRec.Result().StatusCode)
+	stored, err := h.ShowSeasonMappingsRepo.GetByShowID(showID)
+	require.NoError(t, err)
+	assert.Len(t, stored, 1)
+
+	// PUT with overlapping mappings returns 400
+	badJSON := `{
+		"show_type": "anime",
+		"season_mappings": [
+			{"tvmaze_season": 2, "start_episode": 13, "end_episode": 24, "release_part": 2, "release_start_episode": 1},
+			{"tvmaze_season": 2, "start_episode": 20, "end_episode": 30, "release_part": 3, "release_start_episode": 1}
+		]
+	}`
+	badReq := httptest.NewRequest(http.MethodPut, fmt.Sprintf("/api/v1/database/show-settings/%d", showID), bytes.NewReader([]byte(badJSON)))
+	badReq.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	badRec := httptest.NewRecorder()
+	badCtx := echo.New().NewContext(badReq, badRec)
+	badCtx.SetParamNames("id")
+	badCtx.SetParamValues(strconv.FormatInt(showID, 10))
+
+	require.NoError(t, h.UpdateShowSettings(badCtx))
+	assert.Equal(t, http.StatusBadRequest, badRec.Result().StatusCode)
 }

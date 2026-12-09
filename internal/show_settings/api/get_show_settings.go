@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"strconv"
 
+	"github.com/jusoaresg/gorgon/internal/filter"
+	showSeasonMappingsModel "github.com/jusoaresg/gorgon/internal/show_season_mappings/model"
 	"github.com/jusoaresg/gorgon/internal/show_settings/schema"
 	"github.com/jusoaresg/gorgon/pkg/schemas"
 
@@ -41,6 +43,7 @@ func (h *Handler) GetShowSettings(c echo.Context) error {
 				UseAliases:      true,
 				OnlyLatin:       true,
 				SearchPatterns:  []string{},
+				SeasonMappings:  []filter.SeasonMapping{},
 			})
 			return nil
 		}
@@ -56,7 +59,20 @@ func (h *Handler) GetShowSettings(c echo.Context) error {
 		return err
 	}
 
+	seasonMappings := []filter.SeasonMapping{}
+	if h.ShowSeasonMappingsRepo != nil {
+		rows, err := h.ShowSeasonMappingsRepo.GetByShowID(id)
+		if err != nil {
+			h.Logger.Error("Error while fetching show season mappings", slog.String("error", err.Error()))
+			schemas.SendError(c, 500, "Error while fetching show season mappings")
+			return err
+		}
+		if converted := showSeasonMappingsModel.ToFilterMappings(rows); converted != nil {
+			seasonMappings = converted
+		}
+	}
+
 	h.Logger.Info("Successfully fetched show settings", slog.Int64("show_id", id))
-	schemas.SendSuccess(c, "Get Show Settings", schema.ToShowSettingsDto(settings, searchPatterns))
+	schemas.SendSuccess(c, "Get Show Settings", schema.ToShowSettingsDto(settings, searchPatterns, seasonMappings))
 	return nil
 }

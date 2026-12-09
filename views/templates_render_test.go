@@ -17,6 +17,7 @@ import (
 	seasonModel "github.com/jusoaresg/gorgon/internal/season/model"
 	showModel "github.com/jusoaresg/gorgon/internal/show/model"
 	showAliasModel "github.com/jusoaresg/gorgon/internal/show_aliases/model"
+	showSeasonMappingsModel "github.com/jusoaresg/gorgon/internal/show_season_mappings/model"
 	showSettingsModel "github.com/jusoaresg/gorgon/internal/show_settings/model"
 	"github.com/jusoaresg/gorgon/pkg/schemas"
 )
@@ -503,6 +504,7 @@ func TestRenderEditShowModal(t *testing.T) {
 		Profiles       []filterProfileModel.FilterProfile
 		Settings       showSettingsModel.ShowSettings
 		SearchPatterns []string
+		SeasonMappings []showSeasonMappingsModel.ShowSeasonMapping
 		Aliases        []showAliasModel.ShowAlias
 	}{
 		Show: showModel.Show{
@@ -521,6 +523,16 @@ func TestRenderEditShowModal(t *testing.T) {
 		SearchPatterns: []string{
 			"{alias} 4k",
 			"{alias} 1080p",
+		},
+		SeasonMappings: []showSeasonMappingsModel.ShowSeasonMapping{
+			{
+				TVMazeSeason:        2,
+				StartEpisode:        13,
+				EndEpisode:          24,
+				ReleaseSeason:       2,
+				ReleasePart:         2,
+				ReleaseStartEpisode: 1,
+			},
 		},
 		Aliases: []showAliasModel.ShowAlias{
 			{ID: 1, Alias: "DBZ", Source: "user"},
@@ -548,6 +560,10 @@ func TestRenderEditShowModal(t *testing.T) {
 		"Search Patterns",
 		"show-search-pattern-rows",
 		"addShowSearchPatternRow",
+		"data-section=\"mappings\"",
+		"Season Mappings",
+		"show-season-mapping-rows",
+		"addShowSeasonMappingRow",
 		"checkbox-box",
 		"handleAliasAdded",
 		"DBZ",

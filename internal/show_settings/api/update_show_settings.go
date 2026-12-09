@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jusoaresg/gorgon/internal/filter"
+	showSeasonMappingsModel "github.com/jusoaresg/gorgon/internal/show_season_mappings/model"
 	showSettingsModel "github.com/jusoaresg/gorgon/internal/show_settings/model"
 	"github.com/jusoaresg/gorgon/internal/show_settings/schema"
 	"github.com/jusoaresg/gorgon/pkg/schemas"
@@ -55,6 +57,14 @@ func (h *Handler) UpdateShowSettings(c echo.Context) error {
 		return err
 	}
 
+	if request.SeasonMappings != nil {
+		if err := filter.ValidateSeasonMappings(request.SeasonMappings); err != nil {
+			h.Logger.Warn("Invalid season mappings", slog.String("error", err.Error()))
+			schemas.SendError(c, 400, err.Error())
+			return nil
+		}
+	}
+
 	showType := request.ShowType
 	if showType == "" {
 		showType = showSettingsModel.ShowTypeStandard
@@ -78,6 +88,28 @@ func (h *Handler) UpdateShowSettings(c echo.Context) error {
 		h.Logger.Error("Error while updating show search patterns", slog.String("error", err.Error()))
 		schemas.SendError(c, 500, "Error while updating show search patterns")
 		return err
+	}
+
+	if request.SeasonMappings != nil && h.ShowSeasonMappingsRepo != nil {
+		rows := make([]showSeasonMappingsModel.ShowSeasonMapping, 0, len(request.SeasonMappings))
+		for _, raw := range request.SeasonMappings {
+			m := raw.Normalize()
+			rows = append(rows, showSeasonMappingsModel.ShowSeasonMapping{
+				ShowID:              id,
+				TVMazeSeason:        m.TVMazeSeason,
+				StartEpisode:        m.StartEpisode,
+				EndEpisode:          m.EndEpisode,
+				ReleaseSeason:       m.ReleaseSeason,
+				ReleasePart:         m.ReleasePart,
+				ReleaseStartEpisode: m.ReleaseStartEpisode,
+				SearchPattern:       m.SearchPattern,
+			})
+		}
+		if err := h.ShowSeasonMappingsRepo.Replace(id, rows); err != nil {
+			h.Logger.Error("Error while updating show season mappings", slog.String("error", err.Error()))
+			schemas.SendError(c, 500, "Error while updating show season mappings")
+			return err
+		}
 	}
 
 	h.Logger.Info("Successfully updated show settings", slog.Int64("show_id", id))
