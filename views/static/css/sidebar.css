@@ -92,7 +92,6 @@
 .menu-label {
 	font-family: var(--font-mono);
 	font-size: 0.6875rem;
-	text-transform: uppercase;
 	color: var(--text-2);
 	font-weight: 500;
 	padding: 0 0.6rem;
