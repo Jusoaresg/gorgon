@@ -107,7 +107,7 @@ func (rss *RssReleaseProcessor) MatchReleasesToEpisodes(episodes []model.Episode
 				if name == "" {
 					name = r.Title
 				}
-				if filter.MatchEpisode(name, ep.Season, ep.Number, showCtx.ShowType) {
+				if filter.MatchEpisodeWithMappings(name, ep.Season, ep.Number, showCtx.ShowType, showCtx.SeasonMappings) {
 					epResponses = append(epResponses, r)
 				}
 			}

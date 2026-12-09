@@ -108,7 +108,7 @@ func SummarizeRejections(responses []schema.SearchResponse, profile *filter.Prof
 			summary.RejectedBlacklist++
 			continue
 		}
-		if !MatchShowTitle(name, ctx) || !filter.MatchEpisode(name, ctx.Season, ctx.Episode, ctx.ShowType) {
+		if !MatchShowTitle(name, ctx) || !filter.MatchEpisodeWithMappings(name, ctx.Season, ctx.Episode, ctx.ShowType, ctx.SeasonMappings) {
 			summary.RejectedMismatch++
 			continue
 		}
@@ -142,7 +142,7 @@ func FilterAndScoreResponses(responses []schema.SearchResponse, profile *filter.
 			continue
 		}
 
-		if !MatchShowTitle(name, ctx) || !filter.MatchEpisode(name, ctx.Season, ctx.Episode, ctx.ShowType) {
+		if !MatchShowTitle(name, ctx) || !filter.MatchEpisodeWithMappings(name, ctx.Season, ctx.Episode, ctx.ShowType, ctx.SeasonMappings) {
 			logger.Debug(
 				"Release rejected by show or episode mismatch",
 				slog.String("filename", name),
@@ -193,7 +193,7 @@ func IsGoodResponse(response schema.SearchResponse, profile *filter.Profile, ctx
 		return false
 	}
 
-	if !MatchShowTitle(name, ctx) || !filter.MatchEpisode(name, ctx.Season, ctx.Episode, ctx.ShowType) {
+	if !MatchShowTitle(name, ctx) || !filter.MatchEpisodeWithMappings(name, ctx.Season, ctx.Episode, ctx.ShowType, ctx.SeasonMappings) {
 		return false
 	}
 
@@ -208,11 +208,20 @@ func IsGoodResponse(response schema.SearchResponse, profile *filter.Profile, ctx
 // EvaluateResponse computes episode matching, filter profile compliance, release metadata, and canonical score for a single release.
 func EvaluateResponse(response schema.SearchResponse, profile *filter.Profile, ctx filter.Context) EvaluatedResult {
 	name := releaseName(response)
-	epMatch := MatchShowTitle(name, ctx) && filter.MatchEpisode(name, ctx.Season, ctx.Episode, ctx.ShowType)
+	epMatch := MatchShowTitle(name, ctx) && filter.MatchEpisodeWithMappings(name, ctx.Season, ctx.Episode, ctx.ShowType, ctx.SeasonMappings)
 	eval := filter.Evaluate(profile, ctx, name)
 	score := CalculateScore(response, profile, ctx)
 	meta := filter.ParseReleaseMetadata(name)
 	isBatch, batchSeason, batchStartEp, batchEndEp := filter.IsBatchRelease(name)
+	if isBatch {
+		if _, batchPart := filter.ExtractExplicitPart(name); batchPart > 0 || len(ctx.SeasonMappings) > 0 {
+			if mappedS, mappedStart, mappedEnd, mapped := filter.MapBatchToEpisodes(ctx.SeasonMappings, batchSeason, batchPart, batchStartEp, batchEndEp); mapped {
+				batchSeason = mappedS
+				batchStartEp = mappedStart
+				batchEndEp = mappedEnd
+			}
+		}
+	}
 
 	item := EvaluatedResult{
 		SearchResponse: response,

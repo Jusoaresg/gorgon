@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/jmoiron/sqlx"
@@ -15,6 +16,8 @@ import (
 	showModel "github.com/jusoaresg/gorgon/internal/show/model"
 	showAliasRepository "github.com/jusoaresg/gorgon/internal/show_aliases/repository"
 	showSearchPatternsRepository "github.com/jusoaresg/gorgon/internal/show_search_patterns/repository"
+	showSeasonMappingsModel "github.com/jusoaresg/gorgon/internal/show_season_mappings/model"
+	showSeasonMappingsRepository "github.com/jusoaresg/gorgon/internal/show_season_mappings/repository"
 	showSettingsModel "github.com/jusoaresg/gorgon/internal/show_settings/model"
 	showSettingsRepository "github.com/jusoaresg/gorgon/internal/show_settings/repository"
 	"github.com/jusoaresg/gorgon/utils"
@@ -32,6 +35,7 @@ type EffectiveSettings struct {
 	UseAliases      bool
 	OnlyLatin       bool
 	SearchPatterns  []string
+	SeasonMappings  []filter.SeasonMapping
 }
 
 func ResolveSettings(db *sqlx.DB, showID int64) (EffectiveSettings, error) {
@@ -72,6 +76,13 @@ func ResolveSettings(db *sqlx.DB, showID int64) (EffectiveSettings, error) {
 		return EffectiveSettings{}, err
 	}
 	settings.SearchPatterns = searchPatterns
+
+	seasonMappingsRepo := showSeasonMappingsRepository.NewShowSeasonMappingsRepository(db)
+	seasonMappings, err := seasonMappingsRepo.GetByShowID(showID)
+	if err != nil {
+		return EffectiveSettings{}, err
+	}
+	settings.SeasonMappings = showSeasonMappingsModel.ToFilterMappings(seasonMappings)
 
 	return settings, nil
 }
@@ -140,10 +151,11 @@ func BuildContext(db *sqlx.DB, show showModel.Show, season, episode int, setting
 	}
 
 	ctx := filter.Context{
-		Show:     utils.NormalizeTitle(show.Name),
-		Season:   season,
-		Episode:  episode,
-		ShowType: showType,
+		Show:           utils.NormalizeTitle(show.Name),
+		Season:         season,
+		Episode:        episode,
+		ShowType:       showType,
+		SeasonMappings: settings.SeasonMappings,
 	}
 
 	if db != nil && show.ID > 0 {
@@ -232,6 +244,91 @@ func SearchPatterns(profile *filter.Profile, showType ...string) []string {
 		}
 	}
 	return append([]string{filter.DefaultSearchPattern}, patterns...)
+}
+
+// BuildSearchQueries expands all applicable Prowlarr queries for a single alias,
+// incorporating anime ordinal seasons ("2nd Season") and any matching SeasonMapping
+// (e.g. "2nd Season Part 2 - 09" plus a canonical "S02E21" fallback).
+func BuildSearchQueries(profile *filter.Profile, ctx filter.Context, alias string) []string {
+	var queries []string
+	seen := make(map[string]struct{})
+	addPattern := func(pattern string, qCtx filter.Context) {
+		q, err := filter.ExpandQuery(pattern, qCtx, alias)
+		if err != nil {
+			return
+		}
+		q = strings.TrimSpace(q)
+		if q == "" {
+			return
+		}
+		if _, exists := seen[q]; !exists {
+			seen[q] = struct{}{}
+			queries = append(queries, q)
+		}
+	}
+
+	isAnime := ctx.ShowType == showSettingsModel.ShowTypeAnime
+
+	if m, hasMapping := filter.FindMappingForEpisode(ctx.SeasonMappings, ctx.Season, ctx.Episode); hasMapping {
+		mappedSeason, mappedPart, mappedEp := m.MapEpisodeToRelease(ctx.Episode)
+		mappedCtx := ctx
+		mappedCtx.Season = mappedSeason
+		mappedCtx.Part = mappedPart
+		mappedCtx.Episode = mappedEp
+
+		// 1. Custom search pattern explicitly attached to the mapping rule takes highest priority.
+		if strings.TrimSpace(m.SearchPattern) != "" {
+			addPattern(m.SearchPattern, mappedCtx)
+		}
+
+		// 2. Smart part/season queries for mapped episodes.
+		if mappedPart > 0 {
+			if isAnime {
+				if mappedSeason >= 2 {
+					addPattern("{alias} {season:ord} Season Part {part} - {episode:00}", mappedCtx)
+					addPattern("{alias} S{season} Part {part} - {episode:00}", mappedCtx)
+				} else {
+					addPattern("{alias} Part {part} - {episode:00}", mappedCtx)
+				}
+			} else {
+				addPattern("{alias} S{season:00} Part {part} E{episode:00}", mappedCtx)
+				addPattern("{alias} S{season:00}E{episode:00}", mappedCtx)
+			}
+		} else {
+			for _, p := range SearchPatterns(profile, ctx.ShowType) {
+				addPattern(p, mappedCtx)
+			}
+			if isAnime && mappedSeason >= 2 {
+				addPattern(filter.DefaultAnimeOrdinalSeasonSearchPattern, mappedCtx)
+			}
+		}
+
+		// 3. Any custom profile/show search patterns expanded with mapped coordinates.
+		if profile != nil {
+			for _, p := range profile.Search {
+				addPattern(p, mappedCtx)
+			}
+		}
+
+		// 4. Canonical TVMaze fallback so scene releases using canonical SxxExx numbering are still found.
+		addPattern(filter.DefaultSearchPattern, ctx)
+	} else {
+		for _, p := range SearchPatterns(profile, ctx.ShowType) {
+			addPattern(p, ctx)
+		}
+		if isAnime && ctx.Season >= 2 {
+			addPattern(filter.DefaultAnimeOrdinalSeasonSearchPattern, ctx)
+		}
+	}
+
+	if len(queries) == 0 {
+		trimmed := strings.TrimSpace(alias)
+		if trimmed != "" {
+			queries = []string{trimmed}
+		}
+	}
+
+	return queries
 }
 
 // dedupeStrings removes duplicate strings while preserving first occurrence order.

@@ -302,3 +302,45 @@ func TestFilterAndEvaluate_RejectsBlacklistedByHashOrTitle(t *testing.T) {
 	assert.True(t, eval.Blacklisted)
 	assert.Contains(t, eval.RejectionReason, "Blacklisted")
 }
+
+func TestEvaluateAndFilter_YozakuraPart2Mapping(t *testing.T) {
+	mappings := []filter.SeasonMapping{
+		{
+			TVMazeSeason:        2,
+			StartEpisode:        13,
+			EndEpisode:          24,
+			ReleaseSeason:       2,
+			ReleasePart:         2,
+			ReleaseStartEpisode: 1,
+		},
+	}
+
+	part2Release := schema.SearchResponse{
+		Title:   "[Erai-raws] Yozakura-san Chi no Daisakusen 2nd Season Part 2 - 09 [720p DSNP WEB-DL AVC AAC][MultiSub][1C353429]",
+		Seeders: 40,
+	}
+	part1Release := schema.SearchResponse{
+		Title:   "[Erai-raws] Yozakura-san Chi no Daisakusen 2nd Season - 09 [720p DSNP WEB-DL AVC AAC][MultiSub][ABCD1234]",
+		Seeders: 30,
+	}
+
+	// Evaluating S02E21 accepts Part 2 - 09 and rejects Part 1 - 09
+	ctxEp21 := filter.Context{
+		Show:           "mission yozakura family",
+		Aliases:        []string{"yozakura san chi no daisakusen"},
+		Season:         2,
+		Episode:        21,
+		ShowType:       "anime",
+		SeasonMappings: mappings,
+	}
+	filtered21 := FilterAndScoreResponses([]schema.SearchResponse{part1Release, part2Release}, nil, ctxEp21)
+	assert.Len(t, filtered21, 1)
+	assert.Equal(t, part2Release.Title, filtered21[0].Title)
+
+	// Evaluating S02E09 accepts Part 1 - 09 and rejects Part 2 - 09
+	ctxEp09 := ctxEp21
+	ctxEp09.Episode = 9
+	filtered09 := FilterAndScoreResponses([]schema.SearchResponse{part1Release, part2Release}, nil, ctxEp09)
+	assert.Len(t, filtered09, 1)
+	assert.Equal(t, part1Release.Title, filtered09[0].Title)
+}

@@ -13,6 +13,8 @@ import (
 	showModel "github.com/jusoaresg/gorgon/internal/show/model"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
 	showSearchPatternsRepository "github.com/jusoaresg/gorgon/internal/show_search_patterns/repository"
+	showSeasonMappingsModel "github.com/jusoaresg/gorgon/internal/show_season_mappings/model"
+	showSeasonMappingsRepository "github.com/jusoaresg/gorgon/internal/show_season_mappings/repository"
 	showSettingsModel "github.com/jusoaresg/gorgon/internal/show_settings/model"
 	showSettingsRepository "github.com/jusoaresg/gorgon/internal/show_settings/repository"
 	"github.com/jusoaresg/gorgon/testutils"
@@ -291,4 +293,134 @@ func TestDedupeStrings(t *testing.T) {
 	assert.Equal(t, []string{"a", "b", "c"}, dedupeStrings([]string{"a", "b", "a", "c", "b"}))
 	assert.Equal(t, []string{"a"}, dedupeStrings([]string{"a", "a"}))
 	assert.Nil(t, dedupeStrings(nil))
+}
+
+func TestResolveSettings_LoadsSeasonMappings(t *testing.T) {
+	db := testutils.GetTestDB()
+	show := createResolverShow(t, db)
+
+	mappingsRepo := showSeasonMappingsRepository.NewShowSeasonMappingsRepository(db)
+	require.NoError(t, mappingsRepo.Replace(show.ID, []showSeasonMappingsModel.ShowSeasonMapping{
+		{
+			TVMazeSeason:        2,
+			StartEpisode:        13,
+			EndEpisode:          24,
+			ReleaseSeason:       2,
+			ReleasePart:         2,
+			ReleaseStartEpisode: 1,
+		},
+	}))
+
+	settings, err := ResolveSettings(db, show.ID)
+	require.NoError(t, err)
+	require.Len(t, settings.SeasonMappings, 1)
+	assert.Equal(t, 2, settings.SeasonMappings[0].TVMazeSeason)
+	assert.Equal(t, 13, settings.SeasonMappings[0].StartEpisode)
+	assert.Equal(t, 2, settings.SeasonMappings[0].ReleasePart)
+	assert.Equal(t, 1, settings.SeasonMappings[0].ReleaseStartEpisode)
+
+	ctx, err := BuildContext(db, show, 2, 21, settings)
+	require.NoError(t, err)
+	assert.Equal(t, settings.SeasonMappings, ctx.SeasonMappings)
+}
+
+func TestBuildSearchQueries_AnimeOrdinalAndPartMappings(t *testing.T) {
+	t.Run("anime season 2 without mapping includes ordinal season query", func(t *testing.T) {
+		ctx := filter.Context{
+			Show:     "jujutsu kaisen",
+			Season:   2,
+			Episode:  5,
+			ShowType: showSettingsModel.ShowTypeAnime,
+		}
+		queries := BuildSearchQueries(nil, ctx, "Jujutsu Kaisen")
+		assert.Contains(t, queries, "Jujutsu Kaisen - 05")
+		assert.Contains(t, queries, "Jujutsu Kaisen S2 - 05")
+		assert.Contains(t, queries, "Jujutsu Kaisen 2nd Season - 05")
+		assert.Contains(t, queries, "Jujutsu Kaisen S02E05")
+	})
+
+	t.Run("anime season 1 does not add 1st Season noise", func(t *testing.T) {
+		ctx := filter.Context{
+			Show:     "frieren",
+			Season:   1,
+			Episode:  5,
+			ShowType: showSettingsModel.ShowTypeAnime,
+		}
+		queries := BuildSearchQueries(nil, ctx, "Frieren")
+		assert.NotContains(t, queries, "Frieren 1st Season - 05")
+	})
+
+	t.Run("Yozakura Part 2 mapping generates 2nd Season Part 2 - 09 plus canonical S02E21", func(t *testing.T) {
+		ctx := filter.Context{
+			Show:     "mission yozakura family",
+			Season:   2,
+			Episode:  21,
+			ShowType: showSettingsModel.ShowTypeAnime,
+			SeasonMappings: []filter.SeasonMapping{
+				{
+					TVMazeSeason:        2,
+					StartEpisode:        13,
+					EndEpisode:          24,
+					ReleaseSeason:       2,
+					ReleasePart:         2,
+					ReleaseStartEpisode: 1,
+				},
+			},
+		}
+		queries := BuildSearchQueries(nil, ctx, "Yozakura-san Chi no Daisakusen")
+		assert.Equal(t, []string{
+			"Yozakura-san Chi no Daisakusen 2nd Season Part 2 - 09",
+			"Yozakura-san Chi no Daisakusen S2 Part 2 - 09",
+			"Yozakura-san Chi no Daisakusen S02E21",
+		}, queries)
+	})
+
+	t.Run("Bleach S2 mapped to Release S1 Part 2 generates Part 2 - 04 plus canonical S02E04", func(t *testing.T) {
+		ctx := filter.Context{
+			Show:     "bleach thousand year blood war",
+			Season:   2,
+			Episode:  4,
+			ShowType: showSettingsModel.ShowTypeAnime,
+			SeasonMappings: []filter.SeasonMapping{
+				{
+					TVMazeSeason:        2,
+					StartEpisode:        1,
+					EndEpisode:          13,
+					ReleaseSeason:       1,
+					ReleasePart:         2,
+					ReleaseStartEpisode: 1,
+				},
+			},
+		}
+		queries := BuildSearchQueries(nil, ctx, "Bleach - Thousand-Year Blood War")
+		assert.Equal(t, []string{
+			"Bleach - Thousand-Year Blood War Part 2 - 04",
+			"Bleach - Thousand-Year Blood War S02E04",
+		}, queries)
+	})
+
+	t.Run("custom mapping search pattern takes priority", func(t *testing.T) {
+		ctx := filter.Context{
+			Show:     "show",
+			Season:   2,
+			Episode:  21,
+			ShowType: showSettingsModel.ShowTypeAnime,
+			SeasonMappings: []filter.SeasonMapping{
+				{
+					TVMazeSeason:        2,
+					StartEpisode:        13,
+					EndEpisode:          24,
+					ReleaseSeason:       2,
+					ReleasePart:         2,
+					ReleaseStartEpisode: 1,
+					SearchPattern:       "{alias} Cour {part} - {episode:00}",
+				},
+			},
+		}
+		queries := BuildSearchQueries(nil, ctx, "Yozakura")
+		require.NotEmpty(t, queries)
+		assert.Equal(t, "Yozakura Cour 2 - 09", queries[0])
+		assert.Contains(t, queries, "Yozakura 2nd Season Part 2 - 09")
+		assert.Contains(t, queries, "Yozakura S02E21")
+	})
 }

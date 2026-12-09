@@ -296,10 +296,17 @@ func (h *Handler) DownloadEpisodeTorrent(c echo.Context) error {
 		endEp := request.BatchEndEp
 		if targetSeason == 0 && endEp == 0 {
 			_, detectedSeason, detectedStart, detectedEnd := filter.IsBatchRelease(request.Title)
+			if _, detectedPart := filter.ExtractExplicitPart(request.Title); len(settings.SeasonMappings) > 0 && (detectedPart > 0 || detectedSeason > 0) {
+				if mappedS, mappedStart, mappedEnd, mapped := filter.MapBatchToEpisodes(settings.SeasonMappings, detectedSeason, detectedPart, detectedStart, detectedEnd); mapped {
+					detectedSeason = mappedS
+					detectedStart = mappedStart
+					detectedEnd = mappedEnd
+				}
+			}
 			if detectedSeason > 0 {
 				targetSeason = detectedSeason
 			}
-			if detectedEnd > 0 {
+			if detectedEnd > 0 || detectedStart > 1 {
 				startEp = detectedStart
 				endEp = detectedEnd
 			}
@@ -320,7 +327,10 @@ func (h *Handler) DownloadEpisodeTorrent(c echo.Context) error {
 			if candidate.Season != targetSeason {
 				continue
 			}
-			if endEp > 0 && (candidate.Number < startEp || candidate.Number > endEp) {
+			if startEp > 0 && candidate.Number < startEp {
+				continue
+			}
+			if endEp > 0 && candidate.Number > endEp {
 				continue
 			}
 			targetEpisodes = append(targetEpisodes, candidate)

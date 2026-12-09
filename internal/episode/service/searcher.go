@@ -169,25 +169,7 @@ func (s *EpisodeSearcher) SearchAliasForEpisode(episode episodeModel.Episode, sh
 		searchCtx = context.Background()
 	}
 
-	patterns := filterService.SearchPatterns(profile, settings.ShowType)
-
-	var queries []string
-	seenQueries := make(map[string]struct{})
-	for _, pattern := range patterns {
-		q, err := filter.ExpandQuery(pattern, ctx, alias)
-		if err == nil {
-			q = strings.TrimSpace(q)
-			if q != "" {
-				if _, seen := seenQueries[q]; !seen {
-					seenQueries[q] = struct{}{}
-					queries = append(queries, q)
-				}
-			}
-		}
-	}
-	if len(queries) == 0 {
-		queries = []string{alias}
-	}
+	queries := filterService.BuildSearchQueries(profile, ctx, alias)
 
 	const cooldownDuration = 5 * time.Minute
 	var activeQueries []string
