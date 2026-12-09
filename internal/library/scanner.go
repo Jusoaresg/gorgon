@@ -19,6 +19,8 @@ import (
 	"github.com/jusoaresg/gorgon/internal/filter"
 	showService "github.com/jusoaresg/gorgon/internal/show/service"
 	showAliasModel "github.com/jusoaresg/gorgon/internal/show_aliases/model"
+	showSeasonMappingsModel "github.com/jusoaresg/gorgon/internal/show_season_mappings/model"
+	showSeasonMappingsRepository "github.com/jusoaresg/gorgon/internal/show_season_mappings/repository"
 	showSettingsModel "github.com/jusoaresg/gorgon/internal/show_settings/model"
 	"github.com/jusoaresg/gorgon/utils"
 )
@@ -114,6 +116,14 @@ func (s *Scanner) ScanShow(showID int64, showsFolder string, dryRun bool) (ScanR
 		showType = showSettingsModel.ShowTypeStandard
 	}
 
+	var seasonMappings []filter.SeasonMapping
+	if s.db != nil {
+		mappingsRepo := showSeasonMappingsRepository.NewShowSeasonMappingsRepository(s.db)
+		if rows, mErr := mappingsRepo.GetByShowID(agg.Show.ID); mErr == nil {
+			seasonMappings = showSeasonMappingsModel.ToFilterMappings(rows)
+		}
+	}
+
 	episodes := make([]episodeModel.Episode, len(agg.Episodes))
 	copy(episodes, agg.Episodes)
 	sort.Slice(episodes, func(i, j int) bool {
@@ -136,7 +146,7 @@ func (s *Scanner) ScanShow(showID int64, showsFolder string, dryRun bool) (ScanR
 
 	filesByEpisode := make(map[int64][]discoveredFile)
 	for _, f := range discovered {
-		matchedEps := matchFileToEpisodes(f, episodes, absMap, showType)
+		matchedEps := matchFileToEpisodes(f, episodes, absMap, showType, seasonMappings)
 		if len(matchedEps) == 0 {
 			result.UnmatchedFiles = append(result.UnmatchedFiles, f.relPath)
 			continue
@@ -340,6 +350,7 @@ type discoveredFile struct {
 	baseName     string
 	size         int64
 	folderSeason int
+	folderPart   int
 }
 
 func walkMediaFiles(showFolder string) ([]discoveredFile, error) {
@@ -384,10 +395,14 @@ func walkMediaFiles(showFolder string) ([]discoveredFile, error) {
 		}
 
 		folderSeason := 0
+		folderPart := 0
 		relDir := filepath.Dir(relPath)
 		if relDir != "." && relDir != "" {
 			if s, ok := filter.ExtractExplicitSeasonFromPath(relDir); ok {
 				folderSeason = s
+			}
+			if p, ok := filter.ExtractExplicitPartFromPath(relDir); ok {
+				folderPart = p
 			}
 		}
 
@@ -397,6 +412,7 @@ func walkMediaFiles(showFolder string) ([]discoveredFile, error) {
 			baseName:     baseName,
 			size:         info.Size(),
 			folderSeason: folderSeason,
+			folderPart:   folderPart,
 		})
 		return nil
 	})
@@ -409,15 +425,23 @@ func matchFileToEpisodes(
 	episodes []episodeModel.Episode,
 	absMap map[int]episodeModel.Episode,
 	showType string,
+	mappings []filter.SeasonMapping,
 ) []episodeModel.Episode {
-	matchName := f.baseName
+	var prefixParts []string
 	if f.folderSeason > 0 && !filter.HasExplicitSeason(f.baseName) {
-		matchName = fmt.Sprintf("Season %d %s", f.folderSeason, f.baseName)
+		prefixParts = append(prefixParts, fmt.Sprintf("Season %d", f.folderSeason))
+	}
+	if f.folderPart > 0 && !filter.HasExplicitPart(f.baseName) {
+		prefixParts = append(prefixParts, fmt.Sprintf("Part %d", f.folderPart))
+	}
+	matchName := f.baseName
+	if len(prefixParts) > 0 {
+		matchName = strings.Join(prefixParts, " ") + " " + f.baseName
 	}
 
 	var matched []episodeModel.Episode
 	for _, ep := range episodes {
-		if filter.MatchEpisode(matchName, ep.Season, ep.Number, showType) {
+		if filter.MatchEpisodeWithMappings(matchName, ep.Season, ep.Number, showType, mappings) {
 			matched = append(matched, ep)
 		}
 	}
@@ -426,7 +450,7 @@ func matchFileToEpisodes(
 	}
 
 	// Absolute numbering fallback for anime (e.g. "Naruto - 105.mkv" -> Season 2 Ep X)
-	if showType == showSettingsModel.ShowTypeAnime {
+	if showType == showSettingsModel.ShowTypeAnime && f.folderPart < 2 {
 		if absEp, ok := filter.ExtractAbsoluteEpisode(f.baseName); ok {
 			if ep, exists := absMap[absEp]; exists {
 				return []episodeModel.Episode{ep}

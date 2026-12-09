@@ -636,14 +636,25 @@ func MatchBatchFilesToEpisodes(
 	episodes []model.Episode,
 	showType string,
 ) map[int64][]epContentModel.EpisodeContent {
+	return MatchBatchFilesToEpisodesWithMappings(rawContents, episodes, showType, nil)
+}
+
+// MatchBatchFilesToEpisodesWithMappings matches all non-extra video and subtitle files in a batch torrent
+// to their corresponding episodes, applying optional per-show SeasonMappings.
+func MatchBatchFilesToEpisodesWithMappings(
+	rawContents []epContentModel.EpisodeContent,
+	episodes []model.Episode,
+	showType string,
+	mappings []filter.SeasonMapping,
+) map[int64][]epContentModel.EpisodeContent {
 	videos, subtitles := utils.FilterAllMediaContents(rawContents)
 
 	effectiveShowType := showType
-	bestVideoByEp := matchBatchVideos(videos, episodes, effectiveShowType)
+	bestVideoByEp := matchBatchVideos(videos, episodes, effectiveShowType, mappings)
 	// Fallback to anime episode matching if standard matching found no files
 	// (e.g. an anime batch added to a show whose ShowType was left as "standard").
 	if len(bestVideoByEp) == 0 && effectiveShowType != "anime" {
-		if animeMatches := matchBatchVideos(videos, episodes, "anime"); len(animeMatches) > 0 {
+		if animeMatches := matchBatchVideos(videos, episodes, "anime", mappings); len(animeMatches) > 0 {
 			bestVideoByEp = animeMatches
 			effectiveShowType = "anime"
 		}
@@ -685,7 +696,7 @@ func MatchBatchFilesToEpisodes(
 			if _, hasVideo := bestVideoByEp[ep.ID]; !hasVideo {
 				continue
 			}
-			if matchBatchFileToEpisode(sub.Name, ep.Season, ep.Number, effectiveShowType) {
+			if matchBatchFileToEpisode(sub.Name, ep.Season, ep.Number, effectiveShowType, mappings) {
 				matched[ep.ID] = append(matched[ep.ID], sub)
 				break
 			}
@@ -699,6 +710,7 @@ func matchBatchVideos(
 	videos []epContentModel.EpisodeContent,
 	episodes []model.Episode,
 	showType string,
+	mappings []filter.SeasonMapping,
 ) map[int64]epContentModel.EpisodeContent {
 	bestVideoByEp := make(map[int64]epContentModel.EpisodeContent)
 	for _, v := range videos {
@@ -706,7 +718,7 @@ func matchBatchVideos(
 			continue
 		}
 		for _, ep := range episodes {
-			if matchBatchFileToEpisode(v.Name, ep.Season, ep.Number, showType) {
+			if matchBatchFileToEpisode(v.Name, ep.Season, ep.Number, showType, mappings) {
 				if existing, ok := bestVideoByEp[ep.ID]; !ok || v.Size > existing.Size {
 					bestVideoByEp[ep.ID] = v
 				}
@@ -717,8 +729,8 @@ func matchBatchVideos(
 	return bestVideoByEp
 }
 
-func matchBatchFileToEpisode(filePath string, season, episode int, showType string) bool {
-	return filter.MatchBatchFileToEpisode(filePath, season, episode, showType)
+func matchBatchFileToEpisode(filePath string, season, episode int, showType string, mappings []filter.SeasonMapping) bool {
+	return filter.MatchBatchFileToEpisodeWithMappings(filePath, season, episode, showType, mappings)
 }
 
 func importBatchTorrent(
@@ -738,8 +750,12 @@ func importBatchTorrent(
 	safeDB := config.GetSafeDB()
 
 	showType := "standard"
-	if settings, err := filterService.ResolveSettings(safeDB.Db, show.ID); err == nil && settings.ShowType != "" {
-		showType = settings.ShowType
+	var seasonMappings []filter.SeasonMapping
+	if settings, err := filterService.ResolveSettings(safeDB.Db, show.ID); err == nil {
+		if settings.ShowType != "" {
+			showType = settings.ShowType
+		}
+		seasonMappings = settings.SeasonMappings
 	}
 
 	torrentByEpID := make(map[int64]episodeTorrentModel.EpisodeTorrent, len(siblings)+1)
@@ -768,7 +784,7 @@ func importBatchTorrent(
 		targetEpisodes = append(targetEpisodes, ep)
 	}
 
-	matchedByEpID := MatchBatchFilesToEpisodes(rawContents, targetEpisodes, showType)
+	matchedByEpID := MatchBatchFilesToEpisodesWithMappings(rawContents, targetEpisodes, showType, seasonMappings)
 	if len(matchedByEpID) == 0 {
 		if partial {
 			return nil

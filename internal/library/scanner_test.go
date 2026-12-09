@@ -15,6 +15,8 @@ import (
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
 	showAliasModel "github.com/jusoaresg/gorgon/internal/show_aliases/model"
 	showAliasRepository "github.com/jusoaresg/gorgon/internal/show_aliases/repository"
+	showSeasonMappingsModel "github.com/jusoaresg/gorgon/internal/show_season_mappings/model"
+	showSeasonMappingsRepository "github.com/jusoaresg/gorgon/internal/show_season_mappings/repository"
 	showSettingsModel "github.com/jusoaresg/gorgon/internal/show_settings/model"
 	showSettingsRepository "github.com/jusoaresg/gorgon/internal/show_settings/repository"
 	"github.com/jusoaresg/gorgon/testutils"
@@ -384,4 +386,77 @@ func TestScanShow_SubtitleOnlyDoesNotMarkDownloaded(t *testing.T) {
 	gotEp, err := epRepo.GetByID(epID)
 	require.NoError(t, err)
 	assert.Equal(t, episodeModel.TrackingWanted, gotEp.Tracking)
+}
+
+func TestScanShow_AnimePart2SeasonMapping(t *testing.T) {
+	db := testutils.GetTestDB()
+	showRepo := showRepository.NewShowRepository(db)
+	seasonRepo := seasonRepository.NewSeasonRepository(db)
+	epRepo := episodeRepository.NewEpisodeRepository(db)
+	settingsRepo := showSettingsRepository.NewShowSettingsRepository(db)
+	mappingsRepo := showSeasonMappingsRepository.NewShowSeasonMappingsRepository(db)
+
+	sh := testutils.MakeFakeShow()
+	sh.Name = "Mission: Yozakura Family"
+	showID, err := showRepo.Create(sh)
+	require.NoError(t, err)
+
+	require.NoError(t, settingsRepo.Upsert(showSettingsModel.ShowSettings{
+		ShowID:     showID,
+		ShowType:   showSettingsModel.ShowTypeAnime,
+		UseAliases: true,
+		OnlyLatin:  true,
+	}))
+	require.NoError(t, mappingsRepo.Replace(showID, []showSeasonMappingsModel.ShowSeasonMapping{
+		{
+			TVMazeSeason:        2,
+			StartEpisode:        13,
+			EndEpisode:          24,
+			ReleaseSeason:       2,
+			ReleasePart:         2,
+			ReleaseStartEpisode: 1,
+		},
+	}))
+
+	s2 := testutils.MakeFakeSeason()
+	s2.ShowID = showID
+	s2.Number = 2
+	s2ID, err := seasonRepo.Create(s2)
+	require.NoError(t, err)
+
+	ep9 := testutils.MakeFakeEpisode()
+	ep9.ShowID = showID
+	ep9.SeasonID = s2ID
+	ep9.Season = 2
+	ep9.Number = 9
+	ep9.Tracking = episodeModel.TrackingWanted
+	ep9ID, err := epRepo.Create(ep9)
+	require.NoError(t, err)
+
+	ep21 := testutils.MakeFakeEpisode()
+	ep21.ShowID = showID
+	ep21.SeasonID = s2ID
+	ep21.Season = 2
+	ep21.Number = 21
+	ep21.Tracking = episodeModel.TrackingWanted
+	ep21ID, err := epRepo.Create(ep21)
+	require.NoError(t, err)
+
+	showsRoot := t.TempDir()
+	// Only Part 2 - 09 exists on disk; must match S02E21 and NOT S02E09
+	createTestFile(t, filepath.Join(showsRoot, "Mission Yozakura Family", "Season 2", "[Erai-raws] Yozakura-san Chi no Daisakusen 2nd Season Part 2 - 09 [720p DSNP WEB-DL AVC AAC][MultiSub][1C353429].mkv"), 4096)
+
+	scanner := NewScanner(db, slog.Default())
+	res, err := scanner.ScanShow(showID, showsRoot, false)
+	require.NoError(t, err)
+
+	assert.Equal(t, 1, res.UpdatedEpisodes)
+
+	got9, err := epRepo.GetByID(ep9ID)
+	require.NoError(t, err)
+	assert.Equal(t, episodeModel.TrackingWanted, got9.Tracking)
+
+	got21, err := epRepo.GetByID(ep21ID)
+	require.NoError(t, err)
+	assert.Equal(t, episodeModel.TrackingDownloaded, got21.Tracking)
 }

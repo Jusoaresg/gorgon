@@ -144,9 +144,13 @@ func (h *Handler) ParseMagnetHTMX(c echo.Context) error {
 	}
 
 	showType := "standard"
+	var seasonMappings []filter.SeasonMapping
 	if h.DB != nil {
-		if settings, err := filterService.ResolveSettings(h.DB, showID); err == nil && settings.ShowType != "" {
-			showType = settings.ShowType
+		if settings, err := filterService.ResolveSettings(h.DB, showID); err == nil {
+			if settings.ShowType != "" {
+				showType = settings.ShowType
+			}
+			seasonMappings = settings.SeasonMappings
 		}
 	}
 
@@ -173,12 +177,19 @@ func (h *Handler) ParseMagnetHTMX(c echo.Context) error {
 		if isBatch, batchSeason, startEp, endEp := filter.IsBatchRelease(displayName); isBatch {
 			resp.Detected = true
 			resp.Mode = "batch"
+			if _, batchPart := filter.ExtractExplicitPart(displayName); len(seasonMappings) > 0 && (batchPart > 0 || batchSeason > 0) {
+				if mappedS, mappedStart, mappedEnd, mapped := filter.MapBatchToEpisodes(seasonMappings, batchSeason, batchPart, startEp, endEp); mapped {
+					batchSeason = mappedS
+					startEp = mappedStart
+					endEp = mappedEnd
+				}
+			}
 			if batchSeason > 0 {
 				resp.Season = batchSeason
 			}
 			resp.StartEp = startEp
 			resp.EndEp = endEp
-		} else if found, s, epNum := filter.ExtractSingleEpisode(displayName, showType); found {
+		} else if found, s, epNum := filter.ExtractSingleEpisodeWithMappings(displayName, showType, seasonMappings); found {
 			resp.Detected = true
 			resp.Mode = "episode"
 			resp.Season = s

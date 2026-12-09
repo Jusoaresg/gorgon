@@ -13,6 +13,7 @@ import (
 	epContentModel "github.com/jusoaresg/gorgon/internal/episode_content/model"
 	epContentRepository "github.com/jusoaresg/gorgon/internal/episode_content/repository"
 	episodeTorrentRepository "github.com/jusoaresg/gorgon/internal/episode_torrent/repository"
+	"github.com/jusoaresg/gorgon/internal/filter"
 	seasonRepository "github.com/jusoaresg/gorgon/internal/season/repository"
 	showModel "github.com/jusoaresg/gorgon/internal/show/model"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
@@ -51,6 +52,29 @@ func TestSuggestEpisode(t *testing.T) {
 	assert.Equal(t, int64(201), SuggestEpisode("Show.Name.S02E01.1080p.WEB-DL", episodes, showSettingsModel.ShowTypeStandard))
 	assert.Equal(t, int64(202), SuggestEpisode("[SubsPlease] Anime Name - 04 (1080p).mkv", episodes, showSettingsModel.ShowTypeAnime))
 	assert.Equal(t, int64(0), SuggestEpisode("Show.Name.S09E99.1080p", episodes, showSettingsModel.ShowTypeStandard))
+}
+
+func TestSuggestEpisodeWithMappings_Part2Offset(t *testing.T) {
+	episodes := []episodeModel.Episode{
+		{ID: 209, Season: 2, Number: 9},
+		{ID: 221, Season: 2, Number: 21},
+	}
+	mappings := []filter.SeasonMapping{
+		{TVMazeSeason: 2, StartEpisode: 13, EndEpisode: 24, ReleaseSeason: 2, ReleasePart: 2, ReleaseStartEpisode: 1},
+	}
+
+	assert.Equal(t, int64(221), SuggestEpisodeWithMappings(
+		"[Erai-raws] Yozakura-san Chi no Daisakusen 2nd Season Part 2 - 09 [720p DSNP WEB-DL AVC AAC][MultiSub][1C353429]",
+		episodes,
+		showSettingsModel.ShowTypeAnime,
+		mappings,
+	))
+	assert.Equal(t, int64(209), SuggestEpisodeWithMappings(
+		"[Erai-raws] Yozakura-san Chi no Daisakusen 2nd Season - 09 [720p DSNP WEB-DL AVC AAC][MultiSub][ABCD1234]",
+		episodes,
+		showSettingsModel.ShowTypeAnime,
+		mappings,
+	))
 }
 
 func TestManualImportOrphanedTorrent_Success(t *testing.T) {

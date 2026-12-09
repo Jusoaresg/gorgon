@@ -86,6 +86,12 @@ func SuggestShow(torrentName string, shows []showModel.Show, aliasesByShow map[i
 // SuggestEpisode tries to match a torrent name to an episode of a show,
 // supporting standard SxxExx notation and anime absolute numbering.
 func SuggestEpisode(torrentName string, episodes []episodeModel.Episode, showType string) int64 {
+	return SuggestEpisodeWithMappings(torrentName, episodes, showType, nil)
+}
+
+// SuggestEpisodeWithMappings tries to match a torrent name to an episode of a show,
+// applying optional per-show SeasonMappings before falling back to anime absolute numbering.
+func SuggestEpisodeWithMappings(torrentName string, episodes []episodeModel.Episode, showType string, mappings []filter.SeasonMapping) int64 {
 	if strings.TrimSpace(torrentName) == "" || len(episodes) == 0 {
 		return 0
 	}
@@ -103,7 +109,7 @@ func SuggestEpisode(torrentName string, episodes []episodeModel.Episode, showTyp
 	})
 
 	for _, ep := range sorted {
-		if filter.MatchEpisode(torrentName, ep.Season, ep.Number, showType) {
+		if filter.MatchEpisodeWithMappings(torrentName, ep.Season, ep.Number, showType, mappings) {
 			return ep.ID
 		}
 	}

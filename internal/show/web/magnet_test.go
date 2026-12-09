@@ -13,6 +13,10 @@ import (
 	episodeTorrentRepository "github.com/jusoaresg/gorgon/internal/episode_torrent/repository"
 	seasonRepository "github.com/jusoaresg/gorgon/internal/season/repository"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
+	showSeasonMappingsModel "github.com/jusoaresg/gorgon/internal/show_season_mappings/model"
+	showSeasonMappingsRepository "github.com/jusoaresg/gorgon/internal/show_season_mappings/repository"
+	showSettingsModel "github.com/jusoaresg/gorgon/internal/show_settings/model"
+	showSettingsRepository "github.com/jusoaresg/gorgon/internal/show_settings/repository"
 	"github.com/jusoaresg/gorgon/testutils"
 	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/assert"
@@ -108,6 +112,81 @@ func TestParseMagnetHTMX_AutoDetection(t *testing.T) {
 		assert.Equal(t, "batch", resp.Mode)
 		assert.Equal(t, 1, resp.StartEp)
 		assert.Equal(t, 3, resp.EndEp)
+	})
+
+	t.Run("applies season part mapping for single episode and batch magnets", func(t *testing.T) {
+		s2 := testutils.MakeFakeSeason()
+		s2.ShowID = showID
+		s2.Number = 2
+		s2ID, err := h.SeasonRepo.Create(s2)
+		require.NoError(t, err)
+
+		ep21 := testutils.MakeFakeEpisode()
+		ep21.ShowID = showID
+		ep21.SeasonID = s2ID
+		ep21.Season = 2
+		ep21.Number = 21
+		ep21ID, err := h.EpisodeRepo.Create(ep21)
+		require.NoError(t, err)
+
+		settingsRepo := showSettingsRepository.NewShowSettingsRepository(h.DB)
+		require.NoError(t, settingsRepo.Upsert(showSettingsModel.ShowSettings{
+			ShowID:     showID,
+			ShowType:   showSettingsModel.ShowTypeAnime,
+			UseAliases: true,
+			OnlyLatin:  true,
+		}))
+		mappingsRepo := showSeasonMappingsRepository.NewShowSeasonMappingsRepository(h.DB)
+		require.NoError(t, mappingsRepo.Replace(showID, []showSeasonMappingsModel.ShowSeasonMapping{
+			{
+				TVMazeSeason:        2,
+				StartEpisode:        13,
+				EndEpisode:          24,
+				ReleaseSeason:       2,
+				ReleasePart:         2,
+				ReleaseStartEpisode: 1,
+			},
+		}))
+
+		// Single Part 2 - 09 -> S02E21
+		body, _ := json.Marshal(map[string]string{
+			"magnet": "magnet:?xt=urn:btih:1111111111111111111111111111111111111111&dn=%5BErai-raws%5D%20Yozakura-san%20Chi%20no%20Daisakusen%202nd%20Season%20Part%202%20-%2009%20%5B720p%5D",
+		})
+		req := httptest.NewRequest(http.MethodPost, "/front/show/"+strconv.FormatInt(showID, 10)+"/magnet/parse", bytes.NewReader(body))
+		req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+		rec := httptest.NewRecorder()
+		c := e.NewContext(req, rec)
+		c.SetParamNames("id")
+		c.SetParamValues(strconv.FormatInt(showID, 10))
+
+		require.NoError(t, h.ParseMagnetHTMX(c))
+		var resp ParseMagnetResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.True(t, resp.Detected)
+		assert.Equal(t, "episode", resp.Mode)
+		assert.Equal(t, 2, resp.Season)
+		assert.Equal(t, 21, resp.Episode)
+		assert.Equal(t, ep21ID, resp.EpisodeID)
+
+		// Batch 2nd Season Part 2 [01-12] -> S02 E13..24
+		batchBody, _ := json.Marshal(map[string]string{
+			"magnet": "magnet:?xt=urn:btih:2222222222222222222222222222222222222222&dn=%5BErai-raws%5D%20Yozakura-san%20Chi%20no%20Daisakusen%202nd%20Season%20Part%202%20%5B01-12%5D%20%5B1080p%5D",
+		})
+		batchReq := httptest.NewRequest(http.MethodPost, "/front/show/"+strconv.FormatInt(showID, 10)+"/magnet/parse", bytes.NewReader(batchBody))
+		batchReq.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+		batchRec := httptest.NewRecorder()
+		batchCtx := e.NewContext(batchReq, batchRec)
+		batchCtx.SetParamNames("id")
+		batchCtx.SetParamValues(strconv.FormatInt(showID, 10))
+
+		require.NoError(t, h.ParseMagnetHTMX(batchCtx))
+		var batchResp ParseMagnetResponse
+		require.NoError(t, json.Unmarshal(batchRec.Body.Bytes(), &batchResp))
+		assert.True(t, batchResp.Detected)
+		assert.Equal(t, "batch", batchResp.Mode)
+		assert.Equal(t, 2, batchResp.Season)
+		assert.Equal(t, 13, batchResp.StartEp)
+		assert.Equal(t, 24, batchResp.EndEp)
 	})
 
 	t.Run("handles missing dn gracefully for manual override", func(t *testing.T) {

@@ -15,10 +15,13 @@ import (
 	"github.com/jusoaresg/gorgon/internal/downloads/service"
 	episodeModel "github.com/jusoaresg/gorgon/internal/episode/model"
 	epContentModel "github.com/jusoaresg/gorgon/internal/episode_content/model"
+	"github.com/jusoaresg/gorgon/internal/filter"
 	showModel "github.com/jusoaresg/gorgon/internal/show/model"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
 	showAliasModel "github.com/jusoaresg/gorgon/internal/show_aliases/model"
 	showAliasRepository "github.com/jusoaresg/gorgon/internal/show_aliases/repository"
+	showSeasonMappingsModel "github.com/jusoaresg/gorgon/internal/show_season_mappings/model"
+	showSeasonMappingsRepository "github.com/jusoaresg/gorgon/internal/show_season_mappings/repository"
 	showSettingsModel "github.com/jusoaresg/gorgon/internal/show_settings/model"
 	showSettingsRepository "github.com/jusoaresg/gorgon/internal/show_settings/repository"
 	"github.com/jusoaresg/gorgon/pkg/schemas"
@@ -102,7 +105,8 @@ func (h *Handler) OrphanImportModalHTMX(c echo.Context) error {
 		if epErr == nil {
 			data.Episodes = episodes
 			showType := h.loadShowType(data.SuggestedShowID)
-			data.SuggestedEpisodeID = service.SuggestEpisode(torrent.Name, episodes, showType)
+			mappings := h.loadSeasonMappings(data.SuggestedShowID)
+			data.SuggestedEpisodeID = service.SuggestEpisodeWithMappings(torrent.Name, episodes, showType, mappings)
 		}
 	}
 
@@ -123,7 +127,8 @@ func (h *Handler) OrphanImportEpisodesHTMX(c echo.Context) error {
 	var suggestedEpID int64
 	if torrentName := strings.TrimSpace(c.QueryParam("torrent_name")); torrentName != "" {
 		showType := h.loadShowType(showID)
-		suggestedEpID = service.SuggestEpisode(torrentName, episodes, showType)
+		mappings := h.loadSeasonMappings(showID)
+		suggestedEpID = service.SuggestEpisodeWithMappings(torrentName, episodes, showType, mappings)
 	}
 
 	return c.Render(http.StatusOK, "orphan-import-episodes-options", OrphanImportEpisodesData{
@@ -240,4 +245,16 @@ func (h *Handler) loadShowType(showID int64) string {
 		return showSettingsModel.ShowTypeStandard
 	}
 	return settings.ShowType
+}
+
+func (h *Handler) loadSeasonMappings(showID int64) []filter.SeasonMapping {
+	if h.DB == nil {
+		return nil
+	}
+	mappingsRepo := showSeasonMappingsRepository.NewShowSeasonMappingsRepository(h.DB)
+	rows, err := mappingsRepo.GetByShowID(showID)
+	if err != nil {
+		return nil
+	}
+	return showSeasonMappingsModel.ToFilterMappings(rows)
 }

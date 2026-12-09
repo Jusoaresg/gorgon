@@ -251,7 +251,11 @@ func (s *DownloadsService) EnrichBatchProgress(
 		return
 	}
 
-	showTypeCache := make(map[int64]string)
+	type showMatchConfig struct {
+		showType string
+		mappings []filter.SeasonMapping
+	}
+	showCfgCache := make(map[int64]showMatchConfig)
 	for i := range items {
 		epInfo := items[i].Episode
 		if epInfo == nil || !epInfo.IsBatch || len(epInfo.BatchEpisodes) == 0 || items[i].Torrent.Hash == "" {
@@ -263,21 +267,24 @@ func (s *DownloadsService) EnrichBatchProgress(
 			continue
 		}
 
-		showType, cached := showTypeCache[epInfo.ShowID]
+		showCfg, cached := showCfgCache[epInfo.ShowID]
 		if !cached {
-			showType = "standard"
+			showCfg = showMatchConfig{showType: "standard"}
 			if s.db != nil {
-				if settings, sErr := filterService.ResolveSettings(s.db, epInfo.ShowID); sErr == nil && settings.ShowType != "" {
-					showType = settings.ShowType
+				if settings, sErr := filterService.ResolveSettings(s.db, epInfo.ShowID); sErr == nil {
+					if settings.ShowType != "" {
+						showCfg.showType = settings.ShowType
+					}
+					showCfg.mappings = settings.SeasonMappings
 				}
 			}
-			showTypeCache[epInfo.ShowID] = showType
+			showCfgCache[epInfo.ShowID] = showCfg
 		}
 
 		videos, _ := utils.FilterAllMediaContents(rawContents)
-		bestByEp := matchBatchVideoProgress(videos, epInfo.BatchEpisodes, showType)
-		if len(bestByEp) == 0 && showType != "anime" {
-			bestByEp = matchBatchVideoProgress(videos, epInfo.BatchEpisodes, "anime")
+		bestByEp := matchBatchVideoProgress(videos, epInfo.BatchEpisodes, showCfg.showType, showCfg.mappings)
+		if len(bestByEp) == 0 && showCfg.showType != "anime" {
+			bestByEp = matchBatchVideoProgress(videos, epInfo.BatchEpisodes, "anime", showCfg.mappings)
 		}
 
 		for j := range epInfo.BatchEpisodes {
@@ -297,6 +304,7 @@ func matchBatchVideoProgress(
 	videos []epContentModel.EpisodeContent,
 	episodes []BatchEpisodeStatus,
 	showType string,
+	mappings []filter.SeasonMapping,
 ) map[int64]epContentModel.EpisodeContent {
 	bestByEp := make(map[int64]epContentModel.EpisodeContent)
 	for _, v := range videos {
@@ -304,7 +312,7 @@ func matchBatchVideoProgress(
 			continue
 		}
 		for _, ep := range episodes {
-			if filter.MatchBatchFileToEpisode(v.Name, ep.Season, ep.Number, showType) {
+			if filter.MatchBatchFileToEpisodeWithMappings(v.Name, ep.Season, ep.Number, showType, mappings) {
 				if existing, ok := bestByEp[ep.EpisodeID]; !ok || v.Size > existing.Size {
 					bestByEp[ep.EpisodeID] = v
 				}
