@@ -144,7 +144,6 @@
     margin-bottom: 0.4rem;
     font-family: var(--font-mono);
     font-size: 0.75rem;
-    text-transform: uppercase;
     color: var(--text-2);
     font-weight: 500;
     letter-spacing: 0.04em;
@@ -310,7 +309,6 @@
     margin: 0 0 0.65rem 0;
     font-family: var(--font-mono);
     font-size: 0.78rem;
-    text-transform: uppercase;
     color: var(--text-2);
     font-weight: 600;
     letter-spacing: 0.04em;
@@ -586,7 +584,6 @@ body:has(.modal-overlay) {
     font-family: var(--font-mono);
     font-size: 0.68rem;
     font-weight: 600;
-    text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--accent);
     background-color: var(--accent-soft);
@@ -639,7 +636,6 @@ body:has(.modal-overlay) {
     margin: 0 0 0.5rem 0;
     font-family: var(--font-mono);
     font-size: 0.78rem;
-    text-transform: uppercase;
     color: var(--text-2);
     font-weight: 600;
     letter-spacing: 0.04em;

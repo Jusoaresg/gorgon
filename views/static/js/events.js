@@ -1447,7 +1447,7 @@
 
         currentEntries = entries;
         if (activeIdx >= entries.length) activeIdx = 0;
-        listEl.innerHTML = html || '<div class="cmdk-group-label">No matches</div>';
+        listEl.innerHTML = html || '<div class="cmdk-group-label">No Matches</div>';
         updateActiveHighlight();
 
         listEl.querySelectorAll('.cmdk-item').forEach(function (btn) {

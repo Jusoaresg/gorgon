@@ -113,7 +113,6 @@
 .health-section-title {
     font-family: var(--font-mono);
     font-size: 0.78rem;
-    text-transform: uppercase;
     letter-spacing: 0.06em;
     font-weight: 600;
     margin: 0 0 0.75rem 0;
@@ -288,7 +287,6 @@
 .health-table th {
     font-family: var(--font-mono);
     font-size: 0.72rem;
-    text-transform: uppercase;
     letter-spacing: 0.05em;
     color: var(--text-2);
     background: var(--surface-2);

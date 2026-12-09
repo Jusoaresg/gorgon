@@ -175,7 +175,6 @@
     border-radius: var(--radius-sm);
     white-space: nowrap;
     letter-spacing: 0.04em;
-    text-transform: uppercase;
 }
 
 .download-episode-name {

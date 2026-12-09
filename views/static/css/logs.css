@@ -32,7 +32,6 @@
 .logs-files-title {
     font-family: var(--font-mono);
     font-size: 0.72rem;
-    text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--text-2);
     margin-bottom: 0.75rem;
@@ -128,7 +127,6 @@
 .filter-group label {
     font-family: var(--font-mono);
     font-size: 0.74rem;
-    text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--text-2);
     font-weight: 500;
@@ -183,7 +181,6 @@
     border-bottom: 1px solid var(--border);
     font-family: var(--font-mono);
     font-size: 0.72rem;
-    text-transform: uppercase;
     letter-spacing: 0.05em;
     color: var(--text-2);
     font-weight: 600;

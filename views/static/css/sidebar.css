@@ -254,7 +254,6 @@
 .health-tooltip-title {
 	font-family: var(--font-mono);
 	font-size: 0.6875rem;
-	text-transform: uppercase;
 	letter-spacing: 0.06em;
 	color: var(--text-2);
 	margin-bottom: 0.45rem;

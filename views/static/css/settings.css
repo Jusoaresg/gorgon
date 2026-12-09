@@ -614,7 +614,6 @@
     font-family: var(--font-mono);
     font-size: 0.68rem;
     font-weight: 600;
-    text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--accent);
     padding: 0.55rem 0.9rem 0.2rem;
@@ -730,7 +729,6 @@
 .blacklist-table th {
     font-family: var(--font-mono);
     font-size: 0.72rem;
-    text-transform: uppercase;
     letter-spacing: 0.05em;
     color: var(--text-2);
     background: var(--surface-2);

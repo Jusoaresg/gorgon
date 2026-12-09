@@ -408,7 +408,6 @@
 .alias-label {
     font-family: var(--font-mono);
     font-size: 0.72rem;
-    text-transform: uppercase;
     color: var(--text-2);
     font-weight: 500;
     letter-spacing: 0.05em;
@@ -1121,7 +1120,6 @@
 
 .ep-timeline-label {
     font-size: 0.7rem;
-    text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--text-2);
     margin-bottom: 0.5rem;

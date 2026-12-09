@@ -179,7 +179,7 @@
     {{ if ne $status "healthy" }}
     <div class="health-tooltip" role="tooltip">
         {{ if .Data.Alerts }}
-        <div class="health-tooltip-title">{{ len .Data.Alerts }} {{ if eq (len .Data.Alerts) 1 }}issue{{ else }}issues{{ end }}</div>
+        <div class="health-tooltip-title">{{ len .Data.Alerts }} {{ if eq (len .Data.Alerts) 1 }}Issue{{ else }}Issues{{ end }}</div>
         <ul class="health-tooltip-list">
             {{ range .Data.Alerts }}
             <li class="health-tooltip-item">

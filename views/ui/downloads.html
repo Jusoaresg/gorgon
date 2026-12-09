@@ -111,7 +111,7 @@
                         {{ if $item.Episode }}
                         <span class="download-show-name">{{ $item.Episode.ShowName }}</span>
                         {{ if $item.Episode.IsBatch }}
-                        <span class="download-batch-badge" title="Batch / Season Pack">📦 BATCH</span>
+                        <span class="download-batch-badge" title="Batch / Season Pack">📦 Batch</span>
                         <span class="download-spec">{{ $item.Episode.EpisodeRange }}</span>
                         {{ if gt $item.Episode.ImportedCount 0 }}
                         <span class="download-episode-name">{{ $item.Episode.ImportedCount }}/{{ $item.Episode.EpisodeCount }} imported</span>
