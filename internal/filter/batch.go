@@ -229,6 +229,12 @@ func hasSingleEpisodeIndicator(sanitized, cleaned string) bool {
 // ExtractSingleEpisode attempts to extract a single (season, episode) pair from a release title.
 // Returns found=false if the release appears to be a batch or if no episode number can be detected.
 func ExtractSingleEpisode(title string, showType string) (found bool, season int, episode int) {
+	return ExtractSingleEpisodeWithMappings(title, showType, nil)
+}
+
+// ExtractSingleEpisodeWithMappings extracts a single (season, episode) pair from a release title
+// and translates it to TVMaze coordinates when a SeasonMapping matches.
+func ExtractSingleEpisodeWithMappings(title string, showType string, mappings []SeasonMapping) (found bool, season int, episode int) {
 	sanitized := sanitizeTitleForBatch(title)
 	if sanitized == "" {
 		return false, 0, 0
@@ -238,49 +244,31 @@ func ExtractSingleEpisode(title string, showType string) (found bool, season int
 		return false, 0, 0
 	}
 
-	// 1. Standard SxxExx / 1x02
-	if match, s, epStart, epEnd := extractStandardSeasonEp(sanitized); match {
-		if epEnd > 0 && epEnd > epStart {
-			return false, 0, 0
-		}
-		return true, s, epStart
+	effectiveType := showType
+	if effectiveType == "" {
+		effectiveType = "anime"
 	}
 
-	cleaned := cleanBatchNoise(sanitized)
-	hasSeason, detectedSeason := extractExplicitSeason(cleaned)
-	s := 1
-	if hasSeason {
-		s = detectedSeason
+	parsed, ok := parseReleaseEpisode(sanitized, effectiveType)
+	if !ok && showType == "" {
+		// Fall back to standard miniseries Part parsing when showType was unspecified
+		parsed, ok = parseReleaseEpisode(sanitized, "standard")
+	}
+	if !ok {
+		return false, 0, 0
+	}
+	if parsed.epEnd > 0 && parsed.epEnd > parsed.epStart {
+		return false, 0, 0
+	}
+	if parsed.epStart <= 0 {
+		return false, 0, 0
 	}
 
-	// 2. Standard standalone episode (E05, Ep. 05, Episode 05)
-	if match, epStart, epEnd := extractStandardEpOnly(cleaned); match {
-		if epEnd > 0 && epEnd > epStart {
-			return false, 0, 0
-		}
-		return true, s, epStart
+	if mappedSeason, mappedEp, mapped := MapReleaseToEpisode(mappings, parsed.season, parsed.part, parsed.epStart); mapped {
+		return true, mappedSeason, mappedEp
 	}
 
-	// 3. Anime-style episode patterns
-	if showType == "anime" || showType == "" {
-		if m := animeEpisodeHyphenRe.FindStringSubmatch(cleaned); len(m) > 1 {
-			if ep, err := strconv.Atoi(m[1]); err == nil && ep > 0 {
-				return true, s, ep
-			}
-		}
-		if m := animeEpisodeWordRe.FindStringSubmatch(cleaned); len(m) > 1 {
-			if ep, err := strconv.Atoi(m[1]); err == nil && ep > 0 {
-				return true, s, ep
-			}
-		}
-		if m := animeEpisodeBracketRe.FindStringSubmatch(cleaned); len(m) > 1 {
-			if ep, err := strconv.Atoi(m[1]); err == nil && ep > 0 {
-				return true, s, ep
-			}
-		}
-	}
-
-	return false, 0, 0
+	return true, parsed.season, parsed.epStart
 }
 
 // IsExtraMediaFile reports whether a torrent file path represents an extra/bonus/special/creditless/sample
@@ -322,37 +310,62 @@ func IsExtraMediaFile(path string) bool {
 }
 
 // MatchBatchFileToEpisode checks whether a file path inside a batch torrent belongs to the
-// specified (season, episode). If the basename lacks a season indicator, it extracts ONLY
-// an explicit season hint from ancestor directories (e.g. "Season 2") without concatenating
-// raw folder names that may contain episode ranges like "01 ~ 12".
+// specified (season, episode). If the basename lacks a season or part indicator, it extracts ONLY
+// explicit season/part hints from ancestor directories (e.g. "Season 2", "Part 2") without
+// concatenating raw folder names that may contain episode ranges like "01 ~ 12".
 func MatchBatchFileToEpisode(filePath string, season, episode int, showType string) bool {
-	if MatchEpisode(filePath, season, episode, showType) {
-		return true
-	}
+	return MatchBatchFileToEpisodeWithMappings(filePath, season, episode, showType, nil)
+}
 
+// MatchBatchFileToEpisodeWithMappings checks whether a file path inside a batch torrent belongs
+// to the specified TVMaze (season, episode), applying optional SeasonMappings.
+func MatchBatchFileToEpisodeWithMappings(filePath string, season, episode int, showType string, mappings []SeasonMapping) bool {
 	normalized := strings.ReplaceAll(filePath, "\\", "/")
 	base := filepath.Base(normalized)
-	if hasBaseSeason, _ := ExtractExplicitSeason(base); hasBaseSeason {
-		return false
+	hasBaseSeason := HasExplicitSeason(base)
+	hasBasePart := HasExplicitPart(base)
+
+	parentSeason := 0
+	parentPart := 0
+	if !hasBaseSeason || !hasBasePart {
+		dir := filepath.Dir(normalized)
+		for dir != "." && dir != "/" && dir != "" {
+			parent := filepath.Base(dir)
+			if parent != "" && parent != "." && parent != "/" {
+				if !hasBaseSeason && parentSeason == 0 {
+					if hasS, s := ExtractExplicitSeason(parent); hasS {
+						parentSeason = s
+					}
+				}
+				if !hasBasePart && parentPart == 0 {
+					if p, hasP := ExtractExplicitPartFromPath(parent); hasP {
+						parentPart = p
+					}
+				}
+				if (hasBaseSeason || parentSeason > 0) && (hasBasePart || parentPart > 0) {
+					break
+				}
+			}
+			nextDir := filepath.Dir(dir)
+			if nextDir == dir {
+				break
+			}
+			dir = nextDir
+		}
 	}
 
-	dir := filepath.Dir(normalized)
-	for dir != "." && dir != "/" && dir != "" {
-		parent := filepath.Base(dir)
-		if parent != "" && parent != "." && parent != "/" {
-			if hasParentSeason, parentSeason := ExtractExplicitSeason(parent); hasParentSeason {
-				if parentSeason != season {
-					return false
-				}
-				combined := fmt.Sprintf("Season %d %s", parentSeason, base)
-				return MatchEpisode(combined, season, episode, showType)
-			}
-		}
-		nextDir := filepath.Dir(dir)
-		if nextDir == dir {
-			break
-		}
-		dir = nextDir
+	var prefixParts []string
+	if !hasBaseSeason && parentSeason > 0 {
+		prefixParts = append(prefixParts, fmt.Sprintf("Season %d", parentSeason))
 	}
-	return false
+	if !hasBasePart && parentPart > 0 {
+		prefixParts = append(prefixParts, fmt.Sprintf("Part %d", parentPart))
+	}
+
+	candidate := base
+	if len(prefixParts) > 0 {
+		candidate = strings.Join(prefixParts, " ") + " " + base
+	}
+
+	return MatchEpisodeWithMappings(candidate, season, episode, showType, mappings)
 }

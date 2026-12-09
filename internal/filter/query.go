@@ -21,23 +21,46 @@ func ExpandQuery(pattern string, ctx Context, name string) (string, error) {
 
 		ph := pattern[match[2]:match[3]]
 
-		width := 0
+		spec := ""
 		if match[4] != -1 {
-			width = len(pattern[match[4]:match[5]])
+			spec = pattern[match[4]:match[5]]
 		}
 
 		switch ph {
 		case "alias":
+			if spec != "" {
+				return "", fmt.Errorf("unsupported format specifier %q for {alias}", spec)
+			}
 			if name == "" {
 				return "", fmt.Errorf("{alias} used but no name provided")
 			}
 			sb.WriteString(name)
 		case "show":
+			if spec != "" {
+				return "", fmt.Errorf("unsupported format specifier %q for {show}", spec)
+			}
 			sb.WriteString(ctx.Show)
 		case "season":
-			sb.WriteString(formatNumber(ctx.Season, width))
+			formatted, err := formatNumberSpec(ctx.Season, spec, "season")
+			if err != nil {
+				return "", err
+			}
+			sb.WriteString(formatted)
+		case "part":
+			if ctx.Part <= 0 {
+				return "", ErrPartNotSet
+			}
+			formatted, err := formatNumberSpec(ctx.Part, spec, "part")
+			if err != nil {
+				return "", err
+			}
+			sb.WriteString(formatted)
 		case "episode", "ep":
-			sb.WriteString(formatNumber(ctx.Episode, width))
+			formatted, err := formatNumberSpec(ctx.Episode, spec, ph)
+			if err != nil {
+				return "", err
+			}
+			sb.WriteString(formatted)
 		case "absolute":
 			return "", fmt.Errorf("placeholder {absolute} is reserved but not implemented yet")
 		default:

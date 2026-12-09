@@ -1,16 +1,20 @@
 package filter
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
 )
 
+var ErrPartNotSet = errors.New("placeholder {part} used but part is not set")
+
 const (
-	DefaultSearchPattern            = "{alias} S{season:00}E{episode:00}"
-	DefaultAnimeSearchPattern       = "{alias} - {episode:00}"
-	DefaultAnimeSeasonSearchPattern = "{alias} S{season} - {episode:00}"
+	DefaultSearchPattern                   = "{alias} S{season:00}E{episode:00}"
+	DefaultAnimeSearchPattern              = "{alias} - {episode:00}"
+	DefaultAnimeSeasonSearchPattern        = "{alias} S{season} - {episode:00}"
+	DefaultAnimeOrdinalSeasonSearchPattern = "{alias} {season:ord} Season - {episode:00}"
 )
 
 type BlacklistedRelease struct {
@@ -22,31 +26,36 @@ type BlacklistedRelease struct {
 // Context carries the information used to expand placeholders in a pattern.
 // Names should already be normalized before being passed in.
 type Context struct {
-	Show      string
-	Aliases   []string
-	Season    int
-	Episode   int
-	ShowType  string
-	Blacklist []BlacklistedRelease
+	Show           string
+	Aliases        []string
+	Season         int
+	Part           int
+	Episode        int
+	ShowType       string
+	Blacklist      []BlacklistedRelease
+	SeasonMappings []SeasonMapping
 }
-
 
 // AllNames returns the canonical show name followed by every alias.
 func (c Context) AllNames() []string {
 	return c.names()
 }
 
-var placeholderRe = regexp.MustCompile(`\{([a-zA-Z]+)(?::(\d+))?\}`)
+var placeholderRe = regexp.MustCompile(`\{([a-zA-Z]+)(?::([a-zA-Z0-9]+))?\}`)
 
 // Compile expands placeholders in pattern against ctx and returns the
 // compiled case-insensitive regexp used to match release filenames.
 //
 // Supported placeholders:
-//   - {alias}     any known name (canonical show name or any alias)
-//   - {show}      only the canonical show name
-//   - {season}    season number, no padding
-//   - {season:00} season number zero-padded to the given width
-//   - {episode}   episode number, no padding
+//   - {alias}      any known name (canonical show name or any alias)
+//   - {show}       only the canonical show name
+//   - {season}     season number, no padding
+//   - {season:00}  season number zero-padded to the given width
+//   - {season:ord} ordinal season number (1st, 2nd, 3rd, 4th...)
+//   - {part}       cour/part number, no padding (requires ctx.Part > 0)
+//   - {part:00}    cour/part number zero-padded
+//   - {part:ord}   ordinal cour/part number (1st, 2nd, 3rd...)
+//   - {episode}    episode number, no padding
 //   - {episode:00} episode number zero-padded to the given width
 //
 // Letters and separators around placeholders are literal (e.g. the "S" and
@@ -63,13 +72,12 @@ func Compile(pattern string, ctx Context) (*regexp.Regexp, error) {
 		}
 
 		name := pattern[match[2]:match[3]]
-
-		width := 0
+		spec := ""
 		if match[4] != -1 {
-			width = len(pattern[match[4]:match[5]])
+			spec = pattern[match[4]:match[5]]
 		}
 
-		expansion, err := expandPlaceholder(name, width, ctx)
+		expansion, err := expandPlaceholder(name, spec, ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -89,9 +97,12 @@ func Compile(pattern string, ctx Context) (*regexp.Regexp, error) {
 	return re, nil
 }
 
-func expandPlaceholder(name string, width int, ctx Context) (string, error) {
+func expandPlaceholder(name string, spec string, ctx Context) (string, error) {
 	switch name {
 	case "alias":
+		if spec != "" {
+			return "", fmt.Errorf("unsupported format specifier %q for {alias}", spec)
+		}
 		names := ctx.names()
 		if len(names) == 0 {
 			return "", fmt.Errorf("{alias} used but no names available")
@@ -102,16 +113,58 @@ func expandPlaceholder(name string, width int, ctx Context) (string, error) {
 		}
 		return "(?:" + strings.Join(parts, "|") + ")", nil
 	case "show":
+		if spec != "" {
+			return "", fmt.Errorf("unsupported format specifier %q for {show}", spec)
+		}
 		return regexp.QuoteMeta(ctx.Show), nil
 	case "season":
-		return formatNumber(ctx.Season, width), nil
+		return formatNumberSpec(ctx.Season, spec, "season")
+	case "part":
+		if ctx.Part <= 0 {
+			return "", ErrPartNotSet
+		}
+		return formatNumberSpec(ctx.Part, spec, "part")
 	case "episode", "ep":
-		return formatNumber(ctx.Episode, width), nil
+		return formatNumberSpec(ctx.Episode, spec, name)
 	case "absolute":
 		return "", fmt.Errorf("placeholder {absolute} is reserved but not implemented yet")
 	default:
 		return "", fmt.Errorf("unknown placeholder {%s}", name)
 	}
+}
+
+func formatNumberSpec(n int, spec string, field string) (string, error) {
+	if spec == "" {
+		return strconv.Itoa(n), nil
+	}
+	if strings.EqualFold(spec, "ord") {
+		return formatOrdinal(n), nil
+	}
+	for i := 0; i < len(spec); i++ {
+		if spec[i] < '0' || spec[i] > '9' {
+			return "", fmt.Errorf("invalid format specifier %q for {%s}", spec, field)
+		}
+	}
+	return formatNumber(n, len(spec)), nil
+}
+
+func formatOrdinal(n int) string {
+	abs := n
+	if abs < 0 {
+		abs = -abs
+	}
+	suffix := "th"
+	if mod100 := abs % 100; mod100 < 11 || mod100 > 13 {
+		switch abs % 10 {
+		case 1:
+			suffix = "st"
+		case 2:
+			suffix = "nd"
+		case 3:
+			suffix = "rd"
+		}
+	}
+	return strconv.Itoa(n) + suffix
 }
 
 func formatNumber(n int, width int) string {
