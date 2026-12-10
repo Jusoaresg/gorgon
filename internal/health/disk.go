@@ -5,7 +5,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"syscall"
 )
 
 type DiskUsage struct {
@@ -33,7 +32,8 @@ func CheckDiskUsage(label, targetPath, baseDir string) DiskUsage {
 		resolved = filepath.Join(baseDir, resolved)
 	}
 
-	if _, err := os.Stat(resolved); err != nil {
+	info, err := os.Stat(resolved)
+	if err != nil {
 		return DiskUsage{
 			Label:  label,
 			Path:   resolved,
@@ -42,19 +42,16 @@ func CheckDiskUsage(label, targetPath, baseDir string) DiskUsage {
 		}
 	}
 
-	var stat syscall.Statfs_t
-	if err := syscall.Statfs(resolved, &stat); err != nil {
+	total, free, err := diskSpace(resolved, info.IsDir())
+	if err != nil {
 		return DiskUsage{
 			Label:  label,
 			Path:   resolved,
 			Status: "unhealthy",
-			Error:  fmt.Sprintf("statfs failed: %v", err),
+			Error:  err.Error(),
 		}
 	}
 
-	bsize := uint64(stat.Bsize)
-	total := stat.Blocks * bsize
-	free := stat.Bavail * bsize
 	var used uint64
 	if total >= free {
 		used = total - free
