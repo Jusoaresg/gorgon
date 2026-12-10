@@ -2,12 +2,14 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"github.com/jusoaresg/gorgon/config"
 	"github.com/jusoaresg/gorgon/external/qbittorrent/schema"
 	"github.com/jusoaresg/gorgon/internal/episode_content/model"
+	"github.com/jusoaresg/gorgon/pkg/schemas"
 	"github.com/jusoaresg/gorgon/pkg/services"
 )
 
@@ -92,8 +95,6 @@ type QBittorrentService struct {
 
 	username       string
 	password       string
-	host           string
-	port           string
 	DownloadFolder string
 
 	sessionOnce sync.Once
@@ -105,24 +106,39 @@ func NewQBittorrentService(logger *slog.Logger) (*QBittorrentService, error) {
 	if err != nil {
 		return nil, err
 	}
-	host := configFile.QBittorrentHost
-	port := configFile.QBittorrentPort
-
-	if host == "" || port == "" {
+	if strings.TrimSpace(configFile.QBittorrentPort) == "" {
 		return nil, &QBittorrentHostPortNotSet{}
 	}
+	return NewQBittorrentServiceFromConfig(*configFile, logger)
+}
 
-	downloadFolder := configFile.QBittorrentDownloadFolder
+// NewQBittorrentServiceFromConfig uses a configuration snapshot and shares its authenticated session.
+func NewQBittorrentServiceFromConfig(cfg schemas.ConfigFile, logger *slog.Logger) (*QBittorrentService, error) {
+	host := strings.TrimRight(strings.TrimSpace(cfg.QBittorrentHost), "/")
+	if host == "" {
+		return nil, &QBittorrentHostPortNotSet{}
+	}
+	if !strings.HasPrefix(host, "http://") && !strings.HasPrefix(host, "https://") {
+		host = "http://" + host
+	}
+	baseURL, err := url.Parse(host)
+	if err != nil {
+		return nil, fmt.Errorf("invalid qBittorrent host: %w", err)
+	}
+	if port := strings.TrimSpace(cfg.QBittorrentPort); port != "" && baseURL.Port() == "" {
+		baseURL.Host = net.JoinHostPort(baseURL.Hostname(), port)
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
 
 	return &QBittorrentService{
-		APIService:     services.NewAPIService(fmt.Sprintf("%s:%s", host, port), logger),
+		APIService:     services.NewAPIService(baseURL.String(), logger),
 		Logger:         logger,
-		username:       configFile.QBittorrentUsername,
-		password:       configFile.QBittorrentPassword,
-		DownloadFolder: downloadFolder,
-		host:           host,
-		port:           port,
-		session:        getOrCreateSession(host, port, configFile.QBittorrentUsername, configFile.QBittorrentPassword),
+		username:       cfg.QBittorrentUsername,
+		password:       cfg.QBittorrentPassword,
+		DownloadFolder: cfg.QBittorrentDownloadFolder,
+		session:        getOrCreateSession(cfg.QBittorrentHost, cfg.QBittorrentPort, cfg.QBittorrentUsername, cfg.QBittorrentPassword),
 	}, nil
 }
 
@@ -156,19 +172,20 @@ func (q *QBittorrentService) Login(request *schema.QBittorrentLoginRequest) erro
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return q.loginLocked(s, request)
+	return q.loginLocked(context.Background(), s, request)
 }
 
-func (q *QBittorrentService) loginLocked(s *qbittorrentSession, request *schema.QBittorrentLoginRequest) error {
+func (q *QBittorrentService) loginLocked(ctx context.Context, s *qbittorrentSession, request *schema.QBittorrentLoginRequest) error {
 	form := url.Values{}
 	form.Add("username", request.Username)
 	form.Add("password", request.Password)
 
 	headers := map[string]string{
-		"Referer": fmt.Sprintf("%s:%s", q.host, q.port),
+		"Referer": q.APIService.Url,
 	}
 
-	resp, err := q.APIService.PostRaw(
+	resp, err := q.APIService.PostRawContext(
+		ctx,
 		"/api/v2/auth/login",
 		"application/x-www-form-urlencoded",
 		strings.NewReader(form.Encode()),
@@ -232,6 +249,10 @@ func (q *QBittorrentService) loginForbiddenError(resp *http.Response) error {
 }
 
 func (q *QBittorrentService) EnsureAuthenticated() error {
+	return q.ensureAuthenticated(context.Background())
+}
+
+func (q *QBittorrentService) ensureAuthenticated(ctx context.Context) error {
 	s := q.getSession()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -245,7 +266,7 @@ func (q *QBittorrentService) EnsureAuthenticated() error {
 		Password: q.password,
 	}
 
-	if err := q.loginLocked(s, &req); err != nil {
+	if err := q.loginLocked(ctx, s, &req); err != nil {
 		return fmt.Errorf("error while logging on qbittorrent: %w", err)
 	}
 
@@ -253,12 +274,19 @@ func (q *QBittorrentService) EnsureAuthenticated() error {
 }
 
 func (q *QBittorrentService) Reauthenticate(oldSID string) error {
+	return q.reauthenticate(context.Background(), oldSID)
+}
+
+func (q *QBittorrentService) reauthenticate(ctx context.Context, oldSID string) error {
 	s := q.getSession()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	if s.sid != oldSID {
 		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 
 	s.sid = ""
@@ -267,7 +295,7 @@ func (q *QBittorrentService) Reauthenticate(oldSID string) error {
 		Username: q.username,
 		Password: q.password,
 	}
-	return q.loginLocked(s, &req)
+	return q.loginLocked(ctx, s, &req)
 }
 
 func (q *QBittorrentService) cookieHeader() string {
@@ -299,15 +327,20 @@ func responseBodySnippet(resp *http.Response) string {
 }
 
 func (q *QBittorrentService) CheckConnection() error {
+	return q.CheckConnectionContext(context.Background())
+}
+
+// CheckConnectionContext verifies the connection with an authenticated version request.
+func (q *QBittorrentService) CheckConnectionContext(ctx context.Context) error {
 	if q == nil || q.APIService == nil {
 		return errors.New("qbittorrent service not configured")
 	}
-	resp, err := q.doAuthenticatedRequest(func() (*http.Response, error) {
+	resp, err := q.doAuthenticatedRequestContext(ctx, func() (*http.Response, error) {
 		headers := map[string]string{
 			"Cookie":  q.cookieHeader(),
-			"Referer": fmt.Sprintf("%s:%s", q.host, q.port),
+			"Referer": q.APIService.Url,
 		}
-		return q.APIService.GetWithHeadersRaw("/api/v2/app/version", headers)
+		return q.APIService.GetWithHeadersRawContext(ctx, "/api/v2/app/version", headers)
 	})
 	if err != nil {
 		return err
@@ -334,7 +367,11 @@ func (q *QBittorrentService) Logout() error {
 // non-OK status); converting statuses into domain errors is done by the
 // callers afterwards, otherwise the retry would never be reached.
 func (q *QBittorrentService) doAuthenticatedRequest(request func() (*http.Response, error)) (*http.Response, error) {
-	if err := q.EnsureAuthenticated(); err != nil {
+	return q.doAuthenticatedRequestContext(context.Background(), request)
+}
+
+func (q *QBittorrentService) doAuthenticatedRequestContext(ctx context.Context, request func() (*http.Response, error)) (*http.Response, error) {
+	if err := q.ensureAuthenticated(ctx); err != nil {
 		return nil, err
 	}
 
@@ -351,7 +388,7 @@ func (q *QBittorrentService) doAuthenticatedRequest(request func() (*http.Respon
 
 	resp.Body.Close()
 
-	if err := q.Reauthenticate(oldSID); err != nil {
+	if err := q.reauthenticate(ctx, oldSID); err != nil {
 		return nil, err
 	}
 
@@ -409,7 +446,7 @@ func (q *QBittorrentService) addTorrentWithOptions(torrentUrl string, sequential
 		headers := map[string]string{
 			"Content-Type": writer.FormDataContentType(),
 			"Cookie":       q.cookieHeader(),
-			"Referer":      fmt.Sprintf("%s:%s", q.host, q.port),
+			"Referer":      q.APIService.Url,
 		}
 
 		return q.APIService.Post("/api/v2/torrents/add", requestBody.Bytes(), &rawBody, headers)
@@ -479,7 +516,7 @@ func (q *QBittorrentService) DeleteTorrents(hashes []string, deleteFile bool) er
 		headers := map[string]string{
 			"Content-Type": "application/x-www-form-urlencoded",
 			"Cookie":       q.cookieHeader(),
-			"Referer":      fmt.Sprintf("%s:%s", q.host, q.port),
+			"Referer":      q.APIService.Url,
 		}
 
 		return q.APIService.PostRaw(
@@ -514,7 +551,7 @@ func (q *QBittorrentService) PauseTorrent(hash string) error {
 		headers := map[string]string{
 			"Content-Type": "application/x-www-form-urlencoded",
 			"Cookie":       q.cookieHeader(),
-			"Referer":      fmt.Sprintf("%s:%s", q.host, q.port),
+			"Referer":      q.APIService.Url,
 		}
 
 		resp, err := q.APIService.PostRaw("/api/v2/torrents/pause", "application/x-www-form-urlencoded", strings.NewReader(form.Encode()), headers)
@@ -552,7 +589,7 @@ func (q *QBittorrentService) ResumeTorrent(hash string) error {
 		headers := map[string]string{
 			"Content-Type": "application/x-www-form-urlencoded",
 			"Cookie":       q.cookieHeader(),
-			"Referer":      fmt.Sprintf("%s:%s", q.host, q.port),
+			"Referer":      q.APIService.Url,
 		}
 
 		resp, err := q.APIService.PostRaw("/api/v2/torrents/resume", "application/x-www-form-urlencoded", strings.NewReader(form.Encode()), headers)
@@ -585,7 +622,7 @@ func (q *QBittorrentService) CheckTorrentsWithCategory(filter, category string, 
 	resp, err := q.doAuthenticatedRequest(func() (*http.Response, error) {
 		headers := map[string]string{
 			"Cookie":  q.cookieHeader(),
-			"Referer": fmt.Sprintf("%s:%s", q.host, q.port),
+			"Referer": q.APIService.Url,
 		}
 
 		params := url.Values{}
@@ -645,7 +682,7 @@ func (q *QBittorrentService) CheckTorrentsWithHash(filter, hash string, response
 	resp, err := q.doAuthenticatedRequest(func() (*http.Response, error) {
 		headers := map[string]string{
 			"Cookie":  q.cookieHeader(),
-			"Referer": fmt.Sprintf("%s:%s", q.host, q.port),
+			"Referer": q.APIService.Url,
 		}
 
 		params := url.Values{}
@@ -698,7 +735,7 @@ func (q *QBittorrentService) GetContent(hash string) ([]model.EpisodeContent, er
 	resp, err := q.doAuthenticatedRequest(func() (*http.Response, error) {
 		headers := map[string]string{
 			"Cookie":  q.cookieHeader(),
-			"Referer": fmt.Sprintf("%s:%s", q.host, q.port),
+			"Referer": q.APIService.Url,
 		}
 
 		endpoint := fmt.Sprintf("/api/v2/torrents/files?hash=%s", url.QueryEscape(normalizedHash))

@@ -2,6 +2,7 @@ package health
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -364,39 +365,24 @@ func (s *Service) checkProwlarr(ctx context.Context, cfg schemas.ConfigFile) Ser
 }
 
 func (s *Service) checkQBittorrent(ctx context.Context, cfg schemas.ConfigFile) ServiceCheck {
-	base := buildBaseURL(cfg.QBittorrentHost, cfg.QBittorrentPort)
-	if base == "" {
+	qbitSvc, err := qbittorrentService.NewQBittorrentServiceFromConfig(cfg, s.logger)
+	var missingHost *qbittorrentService.QBittorrentHostPortNotSet
+	if errors.As(err, &missingHost) {
 		return ServiceCheck{Name: "qBittorrent", Status: StatusUnconfigured, Message: "Host not configured"}
 	}
-
-	start := time.Now()
-	form := url.Values{}
-	form.Set("username", cfg.QBittorrentUsername)
-	form.Set("password", cfg.QBittorrentPassword)
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/v2/auth/login", strings.NewReader(form.Encode()))
 	if err != nil {
 		return ServiceCheck{Name: "qBittorrent", Status: StatusUnhealthy, Message: err.Error()}
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	resp, err := s.httpClient.Do(req)
+	ctx, cancel := context.WithTimeout(ctx, s.httpClient.Timeout)
+	defer cancel()
+	start := time.Now()
+	err = qbitSvc.CheckConnectionContext(ctx)
 	latency := time.Since(start).Milliseconds()
 	if err != nil {
 		return ServiceCheck{Name: "qBittorrent", Status: StatusUnhealthy, Message: err.Error(), LatencyMs: latency}
 	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
-
-	if resp.StatusCode == http.StatusOK && !strings.Contains(string(body), "Fails") {
-		return ServiceCheck{Name: "qBittorrent", Status: StatusHealthy, Message: "Connected", LatencyMs: latency}
-	}
-	return ServiceCheck{
-		Name:      "qBittorrent",
-		Status:    StatusUnhealthy,
-		Message:   fmt.Sprintf("Auth failed (HTTP %d)", resp.StatusCode),
-		LatencyMs: latency,
-	}
+	return ServiceCheck{Name: "qBittorrent", Status: StatusHealthy, Message: "Connected", LatencyMs: latency}
 }
 
 func (s *Service) checkTelegram(ctx context.Context, cfg schemas.ConfigFile) ServiceCheck {
@@ -430,11 +416,11 @@ func (s *Service) checkTelegram(ctx context.Context, cfg schemas.ConfigFile) Ser
 	}
 }
 
-func (s *Service) countOrphanTorrents(_ context.Context, _ schemas.ConfigFile) (int, error) {
+func (s *Service) countOrphanTorrents(_ context.Context, cfg schemas.ConfigFile) (int, error) {
 	if s.db == nil {
 		return 0, nil
 	}
-	qbitSvc, err := qbittorrentService.NewQBittorrentService(s.logger)
+	qbitSvc, err := qbittorrentService.NewQBittorrentServiceFromConfig(cfg, s.logger)
 	if err != nil {
 		return 0, err
 	}

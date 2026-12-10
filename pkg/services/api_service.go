@@ -313,9 +313,14 @@ func (a *APIService) GetWithHeaders(endpoint string, response any, headers map[s
 
 // GetWithHeadersRaw performs a GET request and returns the raw response. The caller owns the response body.
 func (a *APIService) GetWithHeadersRaw(endpoint string, headers map[string]string) (*http.Response, error) {
+	return a.GetWithHeadersRawContext(context.Background(), endpoint, headers)
+}
+
+// GetWithHeadersRawContext performs a raw GET using the supplied context.
+func (a *APIService) GetWithHeadersRawContext(ctx context.Context, endpoint string, headers map[string]string) (*http.Response, error) {
 	url := a.buildURL(endpoint)
 
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("error while creating GET request: %w", sanitizeError(err))
 	}
@@ -339,9 +344,14 @@ func (a *APIService) GetWithHeadersRaw(endpoint string, headers map[string]strin
 // PostRaw performs a POST request and returns the raw response without
 // consuming or closing its body. The caller owns the response body.
 func (a *APIService) PostRaw(endpoint, contentType string, body io.Reader, headers map[string]string) (*http.Response, error) {
+	return a.PostRawContext(context.Background(), endpoint, contentType, body, headers)
+}
+
+// PostRawContext performs a raw POST using the supplied context.
+func (a *APIService) PostRawContext(ctx context.Context, endpoint, contentType string, body io.Reader, headers map[string]string) (*http.Response, error) {
 	url := a.buildURL(endpoint)
 
-	req, err := http.NewRequest(http.MethodPost, url, body)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, body)
 	if err != nil {
 		return nil, fmt.Errorf("error while creating POST request: %w", sanitizeError(err))
 	}

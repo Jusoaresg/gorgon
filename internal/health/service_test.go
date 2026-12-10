@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,10 +34,24 @@ func TestHealthService_ConnectivityDiskWorkersAndAlerts(t *testing.T) {
 	}))
 	defer prowlarrSrv.Close()
 
+	var qbitVersionChecks atomic.Int32
 	qbitSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/api/v2/auth/login", r.URL.Path)
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("Ok."))
+		switch r.URL.Path {
+		case "/api/v2/auth/login":
+			assert.Equal(t, http.MethodPost, r.Method)
+			http.SetCookie(w, &http.Cookie{Name: "QBT_SID_9191", Value: "test-session", Path: "/"})
+			w.WriteHeader(http.StatusNoContent)
+		case "/api/v2/app/version":
+			assert.Equal(t, http.MethodGet, r.Method)
+			if !assert.Equal(t, "QBT_SID_9191=test-session", r.Header.Get("Cookie")) {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			qbitVersionChecks.Add(1)
+			_, _ = w.Write([]byte("v5.2.0"))
+		default:
+			http.NotFound(w, r)
+		}
 	}))
 	defer qbitSrv.Close()
 
@@ -90,8 +105,9 @@ func TestHealthService_ConnectivityDiskWorkersAndAlerts(t *testing.T) {
 	assert.Equal(t, health.StatusHealthy, status.OverallStatus)
 	assert.Empty(t, status.Alerts)
 	require.Len(t, status.Services, 3)
-	assert.Equal(t, health.StatusHealthy, status.Services[0].Status)      // Prowlarr
-	assert.Equal(t, health.StatusHealthy, status.Services[1].Status)      // qBittorrent
+	assert.Equal(t, health.StatusHealthy, status.Services[0].Status) // Prowlarr
+	assert.Equal(t, health.StatusHealthy, status.Services[1].Status) // qBittorrent
+	assert.Equal(t, int32(1), qbitVersionChecks.Load())
 	assert.Equal(t, health.StatusUnconfigured, status.Services[2].Status) // Telegram
 
 	require.Len(t, status.Disks, 2)

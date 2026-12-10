@@ -22,14 +22,11 @@ func newTestLogger() *slog.Logger {
 }
 
 func newTestService(serverURL string, logger *slog.Logger) *QBittorrentService {
-	host := strings.TrimPrefix(serverURL, "http://")
 	return &QBittorrentService{
 		APIService: services.NewAPIService(serverURL, logger),
 		Logger:     logger,
 		username:   "admin",
 		password:   "adminadmin",
-		host:       "http://" + host,
-		port:       strings.TrimPrefix(host, "127.0.0.1:"),
 	}
 }
 
@@ -879,8 +876,6 @@ func newCachedTestService(serverURL, username, password string, logger *slog.Log
 		Logger:     logger,
 		username:   username,
 		password:   password,
-		host:       host,
-		port:       port,
 		session:    getOrCreateSession(host, port, username, password),
 	}
 }
