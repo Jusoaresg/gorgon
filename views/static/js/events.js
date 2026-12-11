@@ -1288,10 +1288,38 @@
         }
     }
 
+    // Horizontally scrolling tab strips (settings nav on narrow screens) must
+    // reveal the active tab instead of leaving it off-screen.
+    function revealActiveTabs() {
+        document.querySelectorAll('.settings-nav').forEach(function (nav) {
+            if (nav.scrollWidth <= nav.clientWidth) return;
+            var active = nav.querySelector('.nav-item.active');
+            if (!active) return;
+            var navRect = nav.getBoundingClientRect();
+            var tabRect = active.getBoundingClientRect();
+            nav.scrollLeft += (tabRect.left - navRect.left) - (navRect.width - tabRect.width) / 2;
+        });
+    }
+
+    // Re-run layout-dependent helpers when crossing the phone breakpoint.
+    var mobileQuery = window.matchMedia ? window.matchMedia('(max-width: 768px)') : null;
+
+    function initResponsiveHelpers() {
+        revealActiveTabs();
+        if (mobileQuery) {
+            var onChange = function () {
+                revealActiveTabs();
+            };
+            if (mobileQuery.addEventListener) mobileQuery.addEventListener('change', onChange);
+            else if (mobileQuery.addListener) mobileQuery.addListener(onChange);
+        }
+    }
+
     function init() {
         connect();
         initSidebar();
         initTimezoneSelect();
+        initResponsiveHelpers();
     }
 
     if (document.readyState === 'loading') {
