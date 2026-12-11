@@ -549,6 +549,7 @@ body:has(.modal-overlay) {
 
 .pattern-item-default {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.55rem;
     padding: 0.5rem 0.75rem;
@@ -576,7 +577,7 @@ body:has(.modal-overlay) {
 .pattern-item-default small {
     color: var(--text-2);
     font-size: 0.75rem;
-    flex-shrink: 0;
+    min-width: 0;
 }
 
 .pattern-tag {
@@ -716,15 +717,19 @@ body:has(.modal-overlay) {
     outline: none;
 }
 
-@media (max-width: 700px) {
+@media (max-width: 768px) {
     .modal-overlay { padding: 0.5rem; }
     .modal-content.modal-lg { max-width: 100%; }
     .modal-header, .modal-body { padding: 0.95rem 1rem; }
     .modal-lg-body { min-height: auto; }
     .modal-layout { grid-template-columns: 1fr; gap: 1rem; min-height: auto; }
     .modal-sidebar { border-right: none; border-bottom: 1px solid var(--border); padding-right: 0; padding-bottom: 0.65rem; }
-    .modal-sections { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; overflow: hidden; }
-    .modal-section-item { justify-content: center; text-align: center; padding: 0.55rem 0.4rem; font-size: 0.82rem; }
+    /* Section tabs: one swipeable row, label and count kept together */
+    .modal-sections { display: flex; flex-direction: row; gap: 0.4rem; overflow-x: auto; scrollbar-width: none; }
+    .modal-sections::-webkit-scrollbar { display: none; }
+    .modal-section-item { flex: 1 0 auto; width: auto; justify-content: center; white-space: nowrap; padding: 0.5rem 0.7rem; font-size: 0.82rem; }
+    .modal-section-count { margin-left: 0.15rem; }
+    .modal-section-item svg { display: none; }
     .modal-footer { padding: 0.9rem 1rem; flex-direction: column-reverse; gap: 0.65rem; align-items: stretch; }
     .modal-footer .footer-actions-right { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
     .modal-footer .footer-actions-right .btn,

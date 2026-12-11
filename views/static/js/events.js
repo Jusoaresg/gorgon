@@ -1301,6 +1301,27 @@
         });
     }
 
+    // Escape closes the topmost HTMX-loaded modal (#modal-container). A nested
+    // confirm dialog (batch confirm) is closed first, and the command palette
+    // handles its own Escape.
+    function initModalEscape() {
+        document.addEventListener('keydown', function (e) {
+            if (e.key !== 'Escape' || e.defaultPrevented) return;
+            var palette = document.querySelector('.cmdk-backdrop.open');
+            if (palette) return;
+            var confirmDialog = document.getElementById('batch-confirm-overlay');
+            if (confirmDialog) {
+                confirmDialog.remove();
+                return;
+            }
+            var modal = document.getElementById('modal-container');
+            if (modal) {
+                e.preventDefault();
+                modal.remove();
+            }
+        });
+    }
+
     // Re-run layout-dependent helpers when crossing the phone breakpoint.
     var mobileQuery = window.matchMedia ? window.matchMedia('(max-width: 768px)') : null;
 
@@ -1317,6 +1338,7 @@
 
     function init() {
         connect();
+        initModalEscape();
         initSidebar();
         initTimezoneSelect();
         initResponsiveHelpers();
