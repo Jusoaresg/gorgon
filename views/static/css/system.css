@@ -257,7 +257,9 @@
 
 .health-disk-stats {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
+    gap: 0.2rem 0.75rem;
     font-family: var(--font-mono);
     font-size: 0.78rem;
     color: var(--text-2);
@@ -265,6 +267,7 @@
 }
 
 .health-table-wrap {
+    position: relative;
     overflow-x: auto;
     background: var(--surface);
     border: 1px solid var(--border);
@@ -334,4 +337,63 @@
 	overflow: hidden;
 	clip: rect(0 0 0 0);
 	white-space: nowrap;
+}
+
+.health-run-time {
+	margin-left: 0.4rem;
+}
+
+/* Workers table → stacked cards on phones */
+@media (max-width: 640px) {
+	.health-table thead {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip: rect(0 0 0 0);
+	}
+
+	.health-table,
+	.health-table tbody {
+		display: block;
+	}
+
+	.health-table tr {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		grid-template-areas:
+			"name status"
+			"run action"
+			"detail detail";
+		align-items: center;
+		gap: 0.35rem 0.75rem;
+		padding: 0.8rem 0.9rem;
+		border-bottom: 1px solid var(--border);
+	}
+
+	.health-table tbody tr:last-child {
+		border-bottom: none;
+	}
+
+	.health-table td {
+		padding: 0;
+		border-bottom: none;
+		min-width: 0;
+	}
+
+	.health-table td:nth-child(1) { grid-area: name; }
+	.health-table td:nth-child(2) { grid-area: status; justify-self: end; }
+	.health-table td:nth-child(3) { grid-area: run; font-size: 0.78rem; color: var(--text-2); }
+	.health-table td:nth-child(4) { grid-area: detail; font-size: 0.78rem; }
+	.health-table td:nth-child(5) { grid-area: action; justify-self: end; width: auto; }
+
+	/* An empty detail ("—") adds nothing on a card */
+	.health-table td.health-detail-empty {
+		display: none;
+	}
+
+	.health-run-time {
+		display: block;
+		margin-left: 0;
+	}
 }
