@@ -135,12 +135,12 @@
                         <td>
                             {{ if gt .LastRunAt 0 }}
                             <span>{{ formatAge .LastRunAt }}</span>
-                            <small class="text-secondary" style="margin-left: 0.4rem;">({{ formatDateTime .LastRunAt }})</small>
+                            <small class="text-secondary health-run-time">({{ formatDateTime .LastRunAt }})</small>
                             {{ else }}
                             <span class="text-secondary">Not run yet</span>
                             {{ end }}
                         </td>
-                        <td class="text-secondary">{{ if .Detail }}{{ .Detail }}{{ else }}—{{ end }}</td>
+                        <td class="text-secondary{{ if not .Detail }} health-detail-empty{{ end }}">{{ if .Detail }}{{ .Detail }}{{ else }}—{{ end }}</td>
                         <td class="health-col-action">
                             <button type="button"
                                     class="btn btn-sm btn-outline health-run-btn"
