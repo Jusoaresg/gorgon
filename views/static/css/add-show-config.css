@@ -297,19 +297,66 @@
     border-color: var(--accent-hover);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1024px) {
     .main-layout {
-        grid-template-columns: 1fr;
+        grid-template-columns: 200px minmax(0, 1fr);
+        gap: 1.5rem;
         padding: 0 1.25rem;
-        margin-top: -90px;
+    }
+}
+
+@media (max-width: 768px) {
+    .compact-hero {
+        height: 130px;
     }
 
+    .main-layout {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 1.25rem;
+        padding: 0 0.9rem;
+        margin-top: -80px;
+    }
+
+    /* Poster and facts side by side instead of a narrow centered column */
     .poster-column {
-        width: 185px;
-        margin: 0 auto;
+        display: grid;
+        grid-template-columns: 112px minmax(0, 1fr);
+        align-items: end;
+        gap: 0.85rem;
+    }
+
+    .side-info {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.55rem;
+        padding: 0.75rem;
+    }
+
+    .details-column {
+        padding-top: 0;
+    }
+
+    .show-title {
+        font-size: 1.65rem;
+        margin-bottom: 0.6rem;
     }
 
     .form-sections-row {
         grid-template-columns: 1fr;
+    }
+
+    /* Keep the primary action reachable without scrolling past the whole form */
+    .action-footer {
+        position: sticky;
+        bottom: 0;
+        z-index: 30;
+        margin: 0 -0.9rem;
+        padding: 0.75rem 0.9rem;
+        background: var(--bg);
+        border-top: 1px solid var(--border);
+    }
+
+    .action-footer .btn-add-main {
+        flex: 1;
+        justify-content: center;
     }
 }

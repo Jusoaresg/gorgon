@@ -388,6 +388,35 @@ label.checkbox:hover .checkbox-box {
 	text-wrap: pretty;
 }
 
+/* Phones: long synopses collapse to a few lines; "Show more" expands them (events.js) */
+@media (max-width: 768px) {
+	.show-synopsis.is-clamped:not(.is-expanded) {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 5;
+		line-clamp: 5;
+		overflow: hidden;
+	}
+}
+
+@media (min-width: 769px) {
+	.synopsis-toggle {
+		display: none;
+	}
+}
+
+.synopsis-toggle {
+	align-self: flex-start;
+	padding: 0;
+	background: none;
+	border: none;
+	color: var(--accent);
+	font-family: var(--font-mono);
+	font-size: 0.72rem;
+	letter-spacing: 0.04em;
+	cursor: pointer;
+}
+
 .synopsis-label {
 	font-family: var(--font-mono);
 	font-size: 0.72rem;
