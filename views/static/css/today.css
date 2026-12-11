@@ -96,6 +96,8 @@
 }
 
 .setup-progress-pill {
+    flex-shrink: 0;
+    white-space: nowrap;
     padding: 0.2rem 0.55rem;
     border-radius: var(--radius-sm);
     background: var(--accent-soft);
@@ -452,7 +454,7 @@
     color: var(--text-2);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 768px) {
     .upcoming-row {
         grid-template-columns: 50px 1fr auto;
     }
