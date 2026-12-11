@@ -1,4 +1,6 @@
 .show-details-container {
+    max-width: 1400px;
+    margin: 0 auto;
     padding-bottom: 3.5rem;
 }
 
@@ -417,6 +419,7 @@
     display: flex;
     gap: 0.35rem;
     flex-wrap: wrap;
+    max-width: 100%;
 }
 
 .alias-tag {
@@ -426,6 +429,8 @@
     border: 1px solid var(--border);
     color: var(--text-2);
     font-size: 0.78rem;
+    max-width: 100%;
+    overflow-wrap: anywhere;
 }
 
 /* Synopsis */
@@ -872,9 +877,16 @@
 
     .hero-subline,
     .genres-list,
+    .hero-tags-row,
     .hero-action-bar,
     .aliases-list {
         justify-content: center;
+    }
+
+    /* Vertical dividers only make sense on a single desktop row; centered and
+       wrapping, they end up dangling at line ends. */
+    .tags-divider {
+        display: none;
     }
 
     .alias-section {
@@ -884,6 +896,7 @@
 
     .synopsis-section {
         width: 100%;
+        text-align: left;
     }
 
     .season-header {
@@ -939,6 +952,21 @@
 
     .btn-season-action {
         padding: 0.35rem;
+    }
+
+    /* Primary action full width, the four secondary actions in an even 2×2 grid */
+    .hero-action-bar {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        width: 100%;
+    }
+
+    .hero-action-bar > .btn-action-primary {
+        grid-column: 1 / -1;
+    }
+
+    .hero-action-bar > button {
+        justify-content: center;
     }
 }
 

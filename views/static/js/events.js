@@ -1322,13 +1322,42 @@
         });
     }
 
-    // Re-run layout-dependent helpers when crossing the phone breakpoint.
+    // Long synopses collapse on phones (CSS clamps .is-clamped below 768px);
+    // a "Show more" toggle appears only when the clamped text actually overflows.
     var mobileQuery = window.matchMedia ? window.matchMedia('(max-width: 768px)') : null;
 
+    function updateSynopsisClamp() {
+        document.querySelectorAll('.show-synopsis').forEach(function (p) {
+            var btn = p.nextElementSibling;
+            if (!btn || !btn.classList.contains('synopsis-toggle')) {
+                btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'synopsis-toggle';
+                btn.addEventListener('click', function () {
+                    var expanded = p.classList.toggle('is-expanded');
+                    btn.textContent = expanded ? 'Show less' : 'Show more';
+                    btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+                });
+                p.insertAdjacentElement('afterend', btn);
+            }
+            var expanded = p.classList.contains('is-expanded');
+            p.classList.add('is-clamped');
+            p.classList.remove('is-expanded');
+            var overflows = p.scrollHeight > p.clientHeight + 2;
+            if (expanded) p.classList.add('is-expanded');
+            if (!overflows && !expanded) p.classList.remove('is-clamped');
+            btn.hidden = !overflows && !expanded;
+            btn.textContent = expanded ? 'Show less' : 'Show more';
+            btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+        });
+    }
+
     function initResponsiveHelpers() {
+        updateSynopsisClamp();
         revealActiveTabs();
         if (mobileQuery) {
             var onChange = function () {
+                updateSynopsisClamp();
                 revealActiveTabs();
             };
             if (mobileQuery.addEventListener) mobileQuery.addEventListener('change', onChange);
