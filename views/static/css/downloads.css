@@ -1,4 +1,6 @@
 #downloads-page {
+    max-width: 1280px;
+    margin: 0 auto;
     padding-bottom: 3.5rem;
 }
 
@@ -253,6 +255,7 @@
 
 .download-state-badge {
     flex-shrink: 0;
+    white-space: nowrap;
     padding: 0.18rem 0.5rem;
     border-radius: var(--radius-sm);
     font-family: var(--font-mono);
@@ -651,13 +654,20 @@
         word-break: break-word;
     }
 
+    /* Break release names at spaces first; clamp to two lines (full name is in the title tooltip) */
     .download-torrent-name {
         white-space: normal;
-        word-break: break-all;
+        overflow-wrap: anywhere;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
     }
 
     .download-header-right {
         width: 100%;
+        flex-wrap: wrap;
+        row-gap: 0.4rem;
         justify-content: space-between;
         padding-top: 0.4rem;
         border-top: 1px solid var(--border);
@@ -805,7 +815,7 @@
 .batch-ep-status.status-downloading { color: var(--info); }
 .batch-ep-status.status-queued { color: var(--text-2); font-weight: 500; }
 
-@media (max-width: 520px) {
+@media (max-width: 480px) {
     .batch-ep-progress-bar { display: none; }
     .batch-ep-status { min-width: 52px; }
 }
