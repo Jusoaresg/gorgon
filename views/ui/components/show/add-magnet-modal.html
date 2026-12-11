@@ -149,20 +149,31 @@
         grid-template-columns: 1fr 1fr;
         gap: 10px;
     }
-    .magnet-mode-option {
+    /* Qualified to beat the generic `.modal-form-group label` field-label style */
+    .modal-form-group .magnet-mode-toggle label.magnet-mode-option {
         display: flex;
         align-items: center;
         gap: 8px;
+        margin: 0;
         padding: 10px 12px;
         border-radius: var(--radius);
         border: 1px solid var(--border);
         background: var(--bg);
         cursor: pointer;
+        font-family: var(--font);
         font-size: 13px;
         font-weight: 600;
+        letter-spacing: normal;
         color: var(--text);
     }
-    .magnet-mode-option:has(input:checked) {
+    .magnet-mode-option input[type="radio"] {
+        width: auto;
+        margin: 0;
+        padding: 0;
+        flex-shrink: 0;
+        accent-color: var(--accent);
+    }
+    .modal-form-group .magnet-mode-toggle label.magnet-mode-option:has(input:checked) {
         border-color: var(--accent);
         background: var(--accent-soft);
     }
@@ -172,7 +183,7 @@
         grid-template-columns: 1fr 1fr;
         gap: 12px;
     }
-    @media (max-width: 520px) {
+    @media (max-width: 480px) {
         .magnet-mode-toggle,
         .magnet-selectors-grid,
         .magnet-range-grid {
