@@ -228,7 +228,7 @@
     animation: toast-pulse 0.2s ease;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 640px) {
     .toast-container {
         left: 0.85rem;
         right: 0.85rem;

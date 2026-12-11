@@ -771,9 +771,16 @@
             }
         });
 
-        // Close on resize if viewport expands beyond mobile breakpoint
+        // Close on resize if viewport expands beyond the drawer breakpoint, and
+        // suppress the drawer transition while resizing so it doesn't flash.
+        var resizeTimer = null;
         window.addEventListener('resize', function () {
-            if (window.innerWidth > 768 && document.body.classList.contains('sidebar-open')) {
+            document.body.classList.add('is-resizing');
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(function () {
+                document.body.classList.remove('is-resizing');
+            }, 250);
+            if (window.innerWidth > 1024 && document.body.classList.contains('sidebar-open')) {
                 closeSidebar();
             }
         });
