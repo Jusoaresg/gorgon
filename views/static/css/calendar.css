@@ -173,6 +173,7 @@
 }
 
 .cal-day-eps {
+    container: cal-day / inline-size;
     padding: 0.4rem;
     display: flex;
     flex-direction: column;
@@ -396,10 +397,37 @@
     opacity: 0.6;
 }
 
-@media (min-width: 1600px) {
+/* Seven columns only once each day column is wide enough for a full card */
+@media (min-width: 1800px) {
     .cal-grid {
         grid-template-columns: repeat(7, 1fr);
         gap: 0.5rem;
+    }
+}
+
+/* Narrow day columns: shrink the poster and let the air time drop onto its own
+   line next to the status button instead of being clipped behind it. */
+@container cal-day (max-width: 220px) {
+    .cal-card-poster {
+        width: 48px;
+    }
+
+    .cal-card-body {
+        padding: 0.45rem 0.5rem;
+    }
+
+    .cal-card-footer {
+        align-items: flex-end;
+    }
+
+    .cal-card-meta-inline {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.1rem;
+    }
+
+    .cal-card-dot {
+        display: none;
     }
 }
 
@@ -410,14 +438,28 @@
         gap: 0.7rem;
     }
 
+    /* Prev · week · Next always on one row */
     .cal-nav {
         width: 100%;
-        justify-content: space-between;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        gap: 0.4rem;
+    }
+
+    .cal-nav-btn {
+        padding: 0.38rem 0.6rem;
     }
 
     .cal-week-title {
-        font-size: 0.9rem;
-        min-width: auto;
+        font-size: 0.88rem;
+        min-width: 0;
+        padding: 0.15rem 0;
+        white-space: nowrap;
+    }
+
+    .cal-week-title span {
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
 
     .cal-today-btn {
@@ -428,5 +470,16 @@
     .cal-grid {
         grid-template-columns: 1fr;
         gap: 0.65rem;
+    }
+
+    /* In a single column an empty day only needs its header (the count says 0) */
+    .cal-day-col-empty .cal-day-eps {
+        display: none;
+    }
+}
+
+@media (max-width: 480px) {
+    .cal-title-icon {
+        display: none;
     }
 }
