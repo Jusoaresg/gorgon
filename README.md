@@ -425,6 +425,16 @@ What's done and what's planned next.
   - [X] Dependabot for Go and GitHub Actions dependency updates.
   - [X] Security scanning with CodeQL and `govulncheck`.
 
+## ☕ Support
+
+Gorgon is free and open source, built and maintained in my spare time. If it saves you some work, you can support its development on Ko-fi.
+
+[![Support me on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Gorgon-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/jusoares)
+
+Starring the repo, reporting bugs and sharing Gorgon with other self-hosters helps a lot too.
+
+---
+
 ## 📜 Disclaimer
 
 > Gorgon is a personal open-source project for media organization and automation.  
@@ -436,4 +446,4 @@ What's done and what's planned next.
 ## 🧑‍💻 Author
 
 **Juliano Soares San Gregorio**  
-[GitHub](https://github.com/jusoaresg) · [LinkedIn](https://linkedin.com/in/juliano-gregorio)
+[GitHub](https://github.com/jusoaresg) · [LinkedIn](https://linkedin.com/in/juliano-gregorio) · [Ko-fi](https://ko-fi.com/jusoares)
