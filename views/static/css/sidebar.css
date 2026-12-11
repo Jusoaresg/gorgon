@@ -309,6 +309,12 @@
 	}
 }
 
+/* Crossing the drawer breakpoint while resizing must not animate the sidebar in/out. */
+body.is-resizing .sidebar,
+body.is-resizing .mobile-overlay {
+	transition: none !important;
+}
+
 .status-indicator-link:hover {
 	color: var(--text);
 }
@@ -321,7 +327,7 @@
 	display: none;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 1024px) {
 	.mobile-topbar {
 		display: flex;
 		align-items: center;
@@ -475,6 +481,7 @@
 .sidebar-cmdk-btn {
 	width: 100%;
 	display: flex;
+	white-space: nowrap;
 	align-items: center;
 	gap: 0.55rem;
 	padding: 0.45rem 0.65rem;

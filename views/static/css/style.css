@@ -474,12 +474,14 @@ label.checkbox:hover .checkbox-box {
 	background: transparent;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 1024px) {
 	.main-content {
 		margin-left: 0;
 		padding-top: 52px;
 	}
+}
 
+@media (max-width: 768px) {
 	.container {
 		padding: 1rem 0.9rem;
 	}
