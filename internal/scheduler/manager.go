@@ -142,6 +142,8 @@ func (m *Manager) initWorkers(ctx context.Context) {
 	var prowlarr *prowlarrService.ProwlarrSearchService
 	var qbittorrent *qbittorrentService.QBittorrentService
 	var err error
+	var prowlarrConfigWarned bool
+	var qbittorrentConfigWarned bool
 
 	ticker := time.NewTicker(m.pollInterval)
 	defer ticker.Stop()
@@ -150,6 +152,7 @@ func (m *Manager) initWorkers(ctx context.Context) {
 		if prowlarr == nil {
 			prowlarr, err = prowlarrService.NewProwlarrSearchService(m.logger)
 			if err == nil {
+				prowlarrConfigWarned = false
 				m.wg.Add(1)
 				go func() {
 					defer m.wg.Done()
@@ -160,7 +163,10 @@ func (m *Manager) initWorkers(ctx context.Context) {
 			} else {
 				var cfgErr prowlarrService.ErrProwlarrHostPortNotSet
 				if errors.As(err, &cfgErr) && cfgErr.IsProwlarrConfigWarn() {
-					m.logger.Warn(err.Error())
+					if !prowlarrConfigWarned {
+						m.logger.Warn(err.Error())
+						prowlarrConfigWarned = true
+					}
 				} else {
 					m.logger.Error("Failed to create prowlarr service", slog.String("error", err.Error()))
 				}
@@ -170,6 +176,7 @@ func (m *Manager) initWorkers(ctx context.Context) {
 		if qbittorrent == nil {
 			qbittorrent, err = qbittorrentService.NewQBittorrentService(m.logger)
 			if err == nil {
+				qbittorrentConfigWarned = false
 				m.wg.Add(1)
 				go func() {
 					defer m.wg.Done()
@@ -180,7 +187,10 @@ func (m *Manager) initWorkers(ctx context.Context) {
 			} else {
 				var cfgErr qbittorrentService.ErrQBittorrentHostPortNotSet
 				if errors.As(err, &cfgErr) && cfgErr.IsProwlarrConfigWarn() {
-					m.logger.Warn(err.Error())
+					if !qbittorrentConfigWarned {
+						m.logger.Warn(err.Error())
+						qbittorrentConfigWarned = true
+					}
 				} else {
 					m.logger.Error("Failed to create qbittorrent service", slog.String("error", err.Error()))
 				}
