@@ -1,73 +1,159 @@
 {{ define "logs" }}
-{{ $currentFile := .Data.CurrentFile }}
 {{ $search := .Data.Search }}
 {{ $level := .Data.Level }}
+{{ $component := .Data.Component }}
+{{ $range := .Data.Range }}
+{{ $activeLevel := .Data.ActiveLevel }}
 
-<div class="logs-container">
+<div class="logs-container"
+     data-stream-url="{{ .Data.StreamURL }}"
+     data-level-expires="{{ .Data.LevelExpiresSeconds }}">
     <div class="logs-header">
-        <h1>Logs</h1>
-        <p class="text-secondary">system activity and debug information</p>
-    </div>
+        <div class="logs-header-title">
+            <h1>Logs</h1>
+            <p class="text-secondary">indexed system logs, real-time streaming and diagnostics</p>
+        </div>
 
-    <div class="logs-grid">
-        <aside class="logs-sidebar">
-            <h3 class="logs-files-title">Log Files</h3>
-            <div class="logs-files-list">
-                {{ range .Data.Files }}
-                <a href="/logs?file={{ .Name }}{{ if $search }}&search={{ $search }}{{ end }}{{ if $level }}&level={{ $level }}{{ end }}" class="log-file-item {{ if eq .Name $currentFile }}active{{ end }}">
-                    <div class="log-file-info">
-                        <span class="log-file-name">{{ .Name }}</span>
-                        <span class="log-file-size">{{ .Size }}</span>
-                    </div>
-                    {{ if .IsCurrent }}<span class="log-file-badge">active</span>{{ end }}
-                </a>
-                {{ end }}
-            </div>
-        </aside>
-
-        <div class="logs-main">
-            <div class="logs-toolbar">
-                <form class="logs-filter-form" action="/logs" method="GET">
-                    <input type="hidden" name="file" value="{{ $currentFile }}">
-                    <div class="filter-row">
-                        <div class="filter-group">
-                            <label for="level">Level</label>
-                            <select name="level" id="level" onchange="this.form.submit()">
-                                <option value="">All</option>
-                                <option value="DEBUG" {{ if eq $level "DEBUG" }}selected{{ end }}>DEBUG</option>
-                                <option value="INFO" {{ if eq $level "INFO" }}selected{{ end }}>INFO</option>
-                                <option value="WARN" {{ if eq $level "WARN" }}selected{{ end }}>WARN</option>
-                                <option value="ERROR" {{ if eq $level "ERROR" }}selected{{ end }}>ERROR</option>
-                            </select>
-                        </div>
-                        <div class="filter-group">
-                            <label for="search">Search</label>
-                            <input type="text" name="search" id="search" value="{{ $search }}" placeholder="Search messages...">
-                        </div>
-                        <div class="filter-actions">
-                            <button type="submit" class="btn btn-primary">Filter</button>
-                            <a href="/logs" class="btn btn-outline">Clear</a>
-                        </div>
-                    </div>
-                </form>
-            </div>
-
-            <div id="logs-entries-container"
-                hx-get="{{ .Data.PageURL .Data.Page }}"
-                {{ if and .Data.IsCurrentFile (eq .Data.Page 1) }}hx-trigger="every 5s"{{ end }}
-                hx-swap="outerHTML">
-                {{ template "log-entries" . }}
+        <div class="logs-header-controls">
+            <div class="level-control-box">
+                <label for="runtime-level-select" class="level-control-label">Runtime Level</label>
+                <div class="level-control-inputs">
+                    <select id="runtime-level-select" onchange="onRuntimeLevelChange()">
+                        <option value="ERROR" {{ if eq $activeLevel "ERROR" }}selected{{ end }}>ERROR</option>
+                        <option value="WARN" {{ if eq $activeLevel "WARN" }}selected{{ end }}>WARN</option>
+                        <option value="INFO" {{ if eq $activeLevel "INFO" }}selected{{ end }}>INFO</option>
+                        <option value="DEBUG" {{ if eq $activeLevel "DEBUG" }}selected{{ end }}>DEBUG</option>
+                        <option value="TRACE" {{ if eq $activeLevel "TRACE" }}selected{{ end }}>TRACE</option>
+                    </select>
+                    <select id="runtime-level-ttl" title="Auto-revert DEBUG/TRACE back to INFO" {{ if and (ne $activeLevel "DEBUG") (ne $activeLevel "TRACE") }}style="display:none"{{ end }}>
+                        <option value="15">15 min</option>
+                        <option value="60" selected>1 hour</option>
+                        <option value="360">6 hours</option>
+                        <option value="0">Permanent</option>
+                    </select>
+                    <button type="button" id="apply-level-btn" class="btn btn-primary btn-sm" onclick="applyRuntimeLevel(this)">Apply</button>
+                </div>
+                <span id="level-expiry-badge" class="level-expiry-badge" {{ if le .Data.LevelExpiresSeconds 0 }}style="display:none"{{ end }}>
+                    reverts to INFO in <strong id="level-expiry-countdown">--:--</strong>
+                </span>
             </div>
         </div>
     </div>
+
+    <div class="logs-stats-bar">
+        <div class="log-stat-card">
+            <span class="log-stat-label">Storage (logs.db)</span>
+            <span class="log-stat-value">{{ .Data.DBSize }}</span>
+            <span class="log-stat-sub">{{ .Data.TotalStored }} entries &middot; max {{ .Data.RetentionDays }}d / {{ .Data.RetentionRows }} rows</span>
+        </div>
+        <div class="log-stat-card">
+            <span class="log-stat-label">Warnings (24h)</span>
+            <span class="log-stat-value stat-warn">{{ .Data.WarnLast24h }}</span>
+            <span class="log-stat-sub"><a href="/logs?level=WARN&range=24h">view warnings</a></span>
+        </div>
+        <div class="log-stat-card">
+            <span class="log-stat-label">Errors (24h)</span>
+            <span class="log-stat-value stat-error">{{ .Data.ErrorLast24h }}</span>
+            <span class="log-stat-sub"><a href="/logs?level=ERROR&range=24h">view errors</a></span>
+        </div>
+        <div class="log-stat-card log-stat-actions">
+            <span class="log-stat-label">Live &amp; Diagnostics</span>
+            <div class="log-quick-actions">
+                <button type="button" id="live-tail-btn" class="btn btn-outline btn-sm live-active" onclick="toggleLiveTail()">
+                    <span class="live-dot" id="live-dot"></span>
+                    <span id="live-tail-label">Live</span>
+                </button>
+                <button type="button" class="btn btn-outline btn-sm btn-danger-outline" onclick="clearAllLogs()">Clear</button>
+                <a href="{{ .Data.ExportURL "jsonl" }}" class="btn btn-outline btn-sm" title="Download sanitized JSONL diagnostics">Export JSONL</a>
+                <a href="{{ .Data.ExportURL "text" }}" class="btn btn-outline btn-sm" title="Download sanitized plain text log">Export Log</a>
+            </div>
+        </div>
+    </div>
+
+    {{ if gt .Data.LegacyCount 0 }}
+    <div id="legacy-logs-banner" class="legacy-banner">
+        <div class="legacy-banner-text">
+            <strong>Legacy log files detected:</strong>
+            {{ .Data.LegacyCount }} old <code>.log</code> / <code>.log.gz</code> file(s) using <strong>{{ .Data.LegacySize }}</strong> on disk.
+            Gorgon now stores logs in <code>logs.db</code>.
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" onclick="cleanupLegacyLogs(this)">Delete legacy files</button>
+    </div>
+    {{ end }}
+
+    <div class="logs-toolbar">
+        <form class="logs-filter-form" action="/logs" method="GET">
+            {{ if gt .Data.ShowID 0 }}<input type="hidden" name="show_id" value="{{ .Data.ShowID }}">{{ end }}
+            {{ if gt .Data.EpisodeID 0 }}<input type="hidden" name="episode_id" value="{{ .Data.EpisodeID }}">{{ end }}
+            {{ if .Data.TraceID }}<input type="hidden" name="trace_id" value="{{ .Data.TraceID }}">{{ end }}
+            <div class="filter-row">
+                <div class="filter-group">
+                    <label for="level">Level</label>
+                    <select name="level" id="level" onchange="this.form.submit()">
+                        <option value="">All</option>
+                        <option value="TRACE" {{ if eq $level "TRACE" }}selected{{ end }}>TRACE</option>
+                        <option value="DEBUG" {{ if eq $level "DEBUG" }}selected{{ end }}>DEBUG</option>
+                        <option value="INFO" {{ if eq $level "INFO" }}selected{{ end }}>INFO</option>
+                        <option value="WARN" {{ if eq $level "WARN" }}selected{{ end }}>WARN</option>
+                        <option value="ERROR" {{ if eq $level "ERROR" }}selected{{ end }}>ERROR</option>
+                    </select>
+                </div>
+                <div class="filter-group">
+                    <label for="component">Component</label>
+                    <select name="component" id="component" onchange="this.form.submit()">
+                        <option value="">All</option>
+                        {{ range .Data.Components }}
+                        <option value="{{ . }}" {{ if eq $component . }}selected{{ end }}>{{ . }}</option>
+                        {{ end }}
+                    </select>
+                </div>
+                <div class="filter-group">
+                    <label for="range">Time Range</label>
+                    <select name="range" id="range" onchange="this.form.submit()">
+                        <option value="" {{ if eq $range "" }}selected{{ end }}>All time</option>
+                        <option value="15m" {{ if eq $range "15m" }}selected{{ end }}>Last 15 min</option>
+                        <option value="1h" {{ if eq $range "1h" }}selected{{ end }}>Last 1 hour</option>
+                        <option value="6h" {{ if eq $range "6h" }}selected{{ end }}>Last 6 hours</option>
+                        <option value="24h" {{ if eq $range "24h" }}selected{{ end }}>Last 24 hours</option>
+                        <option value="7d" {{ if eq $range "7d" }}selected{{ end }}>Last 7 days</option>
+                    </select>
+                </div>
+                <div class="filter-group filter-group-search">
+                    <label for="search">Search (Full-Text)</label>
+                    <input type="text" name="search" id="search" value="{{ $search }}" placeholder="Search message, component, context...">
+                </div>
+                <div class="filter-actions">
+                    <button type="submit" class="btn btn-primary">Filter</button>
+                    <a href="/logs" class="btn btn-outline">Reset</a>
+                </div>
+            </div>
+        </form>
+
+        {{ if or (gt .Data.ShowID 0) (gt .Data.EpisodeID 0) .Data.TraceID }}
+        <div class="active-context-chips">
+            {{ if gt .Data.ShowID 0 }}
+            <span class="context-chip">Show #{{ .Data.ShowID }}</span>
+            {{ end }}
+            {{ if gt .Data.EpisodeID 0 }}
+            <span class="context-chip">Episode #{{ .Data.EpisodeID }}</span>
+            {{ end }}
+            {{ if .Data.TraceID }}
+            <span class="context-chip">Trace {{ .Data.TraceID }}</span>
+            {{ end }}
+            <a href="/logs" class="context-chip-clear">clear scope</a>
+        </div>
+        {{ end }}
+    </div>
+
+    {{ template "log-entries" . }}
 </div>
 
-<div id="context-modal" class="modal-overlay" style="display:none" onclick="closeContextModal(event)">
+<div id="context-modal" style="display:none" onclick="closeContextModal(event)">
     <div class="modal-content context-modal-content" onclick="event.stopPropagation()">
         <div class="modal-header">
             <div>
                 <h3 class="modal-title">Log Context</h3>
-                <span class="modal-subtitle">additional log entry data</span>
+                <span class="modal-subtitle">structured attributes for this log entry</span>
             </div>
             <button class="btn-close-modal" onclick="closeContextModal(null)">
                 <svg width="24" height="24" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
@@ -78,32 +164,401 @@
         </div>
         <div class="modal-footer">
             <div class="footer-actions-right">
-                <button class="btn btn-primary" onclick="closeContextModal(null)">Close</button>
+                <button type="button" id="copy-context-btn" class="btn btn-outline" onclick="copyContextModal(this)">Copy JSON</button>
+                <button type="button" class="btn btn-primary" onclick="closeContextModal(null)">Close</button>
             </div>
         </div>
     </div>
 </div>
 
 <script>
-    function showContextModal(btn) {
-        const raw = btn.dataset.context;
-        try {
-            const parsed = JSON.parse(raw);
-            const formatted = JSON.stringify(parsed, null, 2);
-            document.getElementById('context-json-display').textContent = formatted;
-        } catch (e) {
-            document.getElementById('context-json-display').textContent = raw;
-        }
-        document.getElementById('context-modal').style.display = '';
-        document.body.style.overflow = 'hidden';
-    }
+    (function () {
+        const container = document.querySelector('.logs-container');
+        if (!container) return;
 
-    function closeContextModal(e) {
-        if (e && e.target !== e.currentTarget) return;
-        document.getElementById('context-modal').style.display = 'none';
-        document.body.style.overflow = '';
-    }
+        let eventSource = null;
+        let liveEnabled = true;
+        let remainingSec = parseInt(container.dataset.levelExpires || '0', 10);
+        let countdownTimer = null;
+
+        function formatCountdown(sec) {
+            const h = Math.floor(sec / 3600);
+            const m = Math.floor((sec % 3600) / 60);
+            const s = sec % 60;
+            const pad = (n) => String(n).padStart(2, '0');
+            return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+        }
+
+        function startCountdown(seconds) {
+            if (countdownTimer) clearInterval(countdownTimer);
+            const badge = document.getElementById('level-expiry-badge');
+            const label = document.getElementById('level-expiry-countdown');
+            if (!badge || !label) return;
+            if (!seconds || seconds <= 0) {
+                badge.style.display = 'none';
+                return;
+            }
+            remainingSec = seconds;
+            badge.style.display = '';
+            label.textContent = formatCountdown(remainingSec);
+            countdownTimer = setInterval(() => {
+                remainingSec -= 1;
+                if (remainingSec <= 0) {
+                    clearInterval(countdownTimer);
+                    badge.style.display = 'none';
+                    const sel = document.getElementById('runtime-level-select');
+                    if (sel) sel.value = 'INFO';
+                    window.onRuntimeLevelChange();
+                    return;
+                }
+                label.textContent = formatCountdown(remainingSec);
+            }, 1000);
+        }
+
+        window.onRuntimeLevelChange = function () {
+            const sel = document.getElementById('runtime-level-select');
+            const ttl = document.getElementById('runtime-level-ttl');
+            if (!sel || !ttl) return;
+            const isVerbose = sel.value === 'DEBUG' || sel.value === 'TRACE';
+            ttl.style.display = isVerbose ? '' : 'none';
+        };
+
+        window.applyRuntimeLevel = async function (btn) {
+            const sel = document.getElementById('runtime-level-select');
+            const ttl = document.getElementById('runtime-level-ttl');
+            const form = new URLSearchParams();
+            form.set('level', sel.value);
+            if (sel.value === 'DEBUG' || sel.value === 'TRACE') {
+                form.set('ttl_minutes', ttl.value);
+            }
+            const origText = btn ? btn.textContent : 'Apply';
+            if (btn) btn.disabled = true;
+            try {
+                const resp = await fetch('/logs/level', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                    body: form.toString()
+                });
+                if (!resp.ok) {
+                    if (btn) {
+                        btn.textContent = 'Error';
+                        setTimeout(() => { btn.textContent = origText; }, 1800);
+                    }
+                    return;
+                }
+                const data = await resp.json();
+                startCountdown(data.remaining_seconds || 0);
+                if (btn) {
+                    btn.textContent = 'Saved';
+                    setTimeout(() => { btn.textContent = origText; }, 1200);
+                }
+            } catch (e) {
+                if (btn) {
+                    btn.textContent = 'Error';
+                    setTimeout(() => { btn.textContent = origText; }, 1800);
+                }
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        };
+
+        window.clearAllLogs = async function () {
+            if (!confirm('Clear all stored log entries from logs.db?')) return;
+            try {
+                const resp = await fetch('/logs/clear', { method: 'POST' });
+                if (resp.ok) {
+                    window.location.href = '/logs';
+                } else {
+                    alert('Failed to clear logs.');
+                }
+            } catch (e) {
+                alert('Failed to clear logs.');
+            }
+        };
+
+        window.cleanupLegacyLogs = async function (btn) {
+            if (!confirm('Delete all legacy gorgon-*.log and .log.gz files from disk?')) return;
+            const origText = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = 'Deleting...';
+            try {
+                const resp = await fetch('/logs/legacy-cleanup', { method: 'POST' });
+                if (resp.ok) {
+                    const banner = document.getElementById('legacy-logs-banner');
+                    if (banner) banner.remove();
+                    return;
+                }
+                btn.textContent = origText;
+                alert('Failed to delete legacy log files.');
+            } catch (e) {
+                btn.textContent = origText;
+                alert('Failed to delete legacy log files.');
+            } finally {
+                btn.disabled = false;
+            }
+        };
+
+        window.showContextModal = function (btn) {
+            const raw = btn.dataset.context || '';
+            try {
+                const parsed = JSON.parse(raw);
+                document.getElementById('context-json-display').textContent = JSON.stringify(parsed, null, 2);
+            } catch (e) {
+                document.getElementById('context-json-display').textContent = raw;
+            }
+            const modal = document.getElementById('context-modal');
+            modal.classList.add('modal-overlay');
+            modal.style.display = '';
+        };
+
+        window.closeContextModal = function (e) {
+            if (e && e.target !== e.currentTarget) return;
+            const modal = document.getElementById('context-modal');
+            modal.classList.remove('modal-overlay');
+            modal.style.display = 'none';
+        };
+
+        window.copyContextModal = async function (btn) {
+            const text = document.getElementById('context-json-display').textContent || '';
+            if (!navigator.clipboard) return;
+            try {
+                await navigator.clipboard.writeText(text);
+                if (btn) {
+                    const orig = btn.textContent;
+                    btn.textContent = 'Copied!';
+                    setTimeout(() => { btn.textContent = orig; }, 1400);
+                }
+            } catch (e) {}
+        };
+
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') {
+                const modal = document.getElementById('context-modal');
+                if (modal && modal.style.display !== 'none') {
+                    window.closeContextModal(null);
+                }
+            }
+        });
+
+        function escapeHTML(str) {
+            const div = document.createElement('div');
+            div.textContent = str == null ? '' : String(str);
+            return div.innerHTML;
+        }
+
+        function prependEntry(entry) {
+            let tbody = document.getElementById('logs-table-body');
+            if (!tbody) {
+                const empty = document.querySelector('.logs-empty');
+                if (empty) {
+                    empty.outerHTML = `
+                        <div class="logs-table">
+                            <div class="logs-table-head">
+                                <div class="log-col time">Time</div>
+                                <div class="log-col level">Level</div>
+                                <div class="log-col component">Component</div>
+                                <div class="log-col message">Message</div>
+                                <div class="log-col context">Context</div>
+                            </div>
+                            <div class="logs-table-body" id="logs-table-body"></div>
+                        </div>`;
+                    tbody = document.getElementById('logs-table-body');
+                }
+            }
+            if (!tbody) return;
+
+            const row = document.createElement('div');
+            row.className = 'logs-table-row log-row-new';
+            const lvlLower = (entry.level || 'info').toLowerCase();
+            const compHtml = entry.component
+                ? `<a href="/logs?component=${encodeURIComponent(entry.component)}" class="log-component-chip">${escapeHTML(entry.component)}</a>`
+                : `<span class="log-component-empty">-</span>`;
+
+            const traceHtml = entry.trace_id
+                ? ` <a href="/logs?trace_id=${encodeURIComponent(entry.trace_id)}" class="log-trace-chip" title="Filter by execution trace">${escapeHTML(entry.trace_id)}</a>`
+                : '';
+
+            row.innerHTML = `
+                <div class="log-col time">${escapeHTML(entry.time || '')}</div>
+                <div class="log-col level"><span class="log-level-badge level-${escapeHTML(lvlLower)}">${escapeHTML(entry.level || '')}</span></div>
+                <div class="log-col component">${compHtml}</div>
+                <div class="log-col message"><span>${escapeHTML(entry.message || '')}</span>${traceHtml}</div>
+                <div class="log-col context"></div>`;
+
+            if (entry.context) {
+                const ctxCol = row.querySelector('.log-col.context');
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'btn-context';
+                btn.dataset.context = entry.context;
+                btn.addEventListener('click', function () {
+                    window.showContextModal(btn);
+                });
+                const code = document.createElement('code');
+                code.textContent = entry.context;
+                btn.appendChild(code);
+                btn.insertAdjacentHTML('beforeend', '<svg class="context-expand-icon" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>');
+                ctxCol.appendChild(btn);
+            }
+
+            tbody.insertBefore(row, tbody.firstChild);
+            while (tbody.querySelectorAll('.logs-table-row').length > 500) {
+                const rows = tbody.querySelectorAll('.logs-table-row');
+                rows[rows.length - 1].remove();
+            }
+        }
+
+        function updateLiveUI() {
+            const btn = document.getElementById('live-tail-btn');
+            const label = document.getElementById('live-tail-label');
+            if (!btn || !label) return;
+            if (liveEnabled) {
+                btn.classList.add('live-active');
+                label.textContent = 'Live';
+            } else {
+                btn.classList.remove('live-active');
+                label.textContent = 'Paused';
+            }
+        }
+
+        function connectStream() {
+            if (eventSource) {
+                eventSource.close();
+                eventSource = null;
+            }
+            if (!liveEnabled) return;
+            const streamUrl = container.dataset.streamUrl || '/logs/stream';
+            eventSource = new EventSource(streamUrl);
+            eventSource.onopen = function () {
+                if (!liveEnabled) return;
+                const btn = document.getElementById('live-tail-btn');
+                const label = document.getElementById('live-tail-label');
+                if (btn) btn.classList.add('live-active');
+                if (label) label.textContent = 'Live';
+            };
+            eventSource.onerror = function () {
+                if (!liveEnabled) return;
+                const btn = document.getElementById('live-tail-btn');
+                const label = document.getElementById('live-tail-label');
+                if (btn) btn.classList.remove('live-active');
+                if (label) label.textContent = 'Reconnecting...';
+            };
+            eventSource.addEventListener('log', function (ev) {
+                try {
+                    const entry = JSON.parse(ev.data);
+                    prependEntry(entry);
+                } catch (e) {}
+            });
+        }
+
+        window.toggleLiveTail = function () {
+            liveEnabled = !liveEnabled;
+            updateLiveUI();
+            if (liveEnabled) {
+                connectStream();
+            } else if (eventSource) {
+                eventSource.close();
+                eventSource = null;
+            }
+        };
+
+        window.addEventListener('beforeunload', function () {
+            if (eventSource) eventSource.close();
+        });
+
+        function attachInfiniteScroll() {
+            const sentinel = document.getElementById('logs-load-more');
+            if (!sentinel) return;
+
+            let loading = false;
+            async function loadNext() {
+                if (loading) return;
+                const url = sentinel.dataset.nextUrl;
+                if (!url) return;
+                loading = true;
+                sentinel.textContent = 'Loading older logs...';
+                try {
+                    const resp = await fetch(url, { headers: { 'HX-Request': 'true' } });
+                    if (!resp.ok) {
+                        sentinel.textContent = 'Failed to load more logs (click to retry)';
+                        loading = false;
+                        return;
+                    }
+                    const html = await resp.text();
+                    const tmp = document.createElement('div');
+                    tmp.innerHTML = html;
+                    const parent = sentinel.parentNode;
+                    while (tmp.firstChild) {
+                        parent.insertBefore(tmp.firstChild, sentinel);
+                    }
+                    sentinel.remove();
+                    attachInfiniteScroll();
+                } catch (e) {
+                    sentinel.textContent = 'Failed to load more logs (click to retry)';
+                    loading = false;
+                }
+            }
+
+            sentinel.addEventListener('click', loadNext);
+
+            if ('IntersectionObserver' in window) {
+                const observer = new IntersectionObserver((entries) => {
+                    if (entries.some((e) => e.isIntersecting)) {
+                        observer.disconnect();
+                        loadNext();
+                    }
+                }, { rootMargin: '120px' });
+                observer.observe(sentinel);
+            }
+        }
+
+        startCountdown(remainingSec);
+        updateLiveUI();
+        connectStream();
+        attachInfiniteScroll();
+    })();
 </script>
+{{ end }}
+
+{{ define "log-more" }}
+{{ range .Data.Entries }}
+<div class="logs-table-row">
+    <div class="log-col time">{{ .Time }}</div>
+    <div class="log-col level">
+        <span class="log-level-badge level-{{ toLower .Level }}">{{ .Level }}</span>
+    </div>
+    <div class="log-col component">
+        {{ if .Component }}
+        <a href="/logs?component={{ .Component }}" class="log-component-chip">{{ .Component }}</a>
+        {{ else }}
+        <span class="log-component-empty">-</span>
+        {{ end }}
+    </div>
+    <div class="log-col message">
+        <span>{{ .Message }}</span>
+        {{ if .TraceID }}
+        <a href="/logs?trace_id={{ .TraceID }}" class="log-trace-chip" title="Filter by execution trace">{{ .TraceID }}</a>
+        {{ end }}
+    </div>
+    <div class="log-col context">
+        {{ if .Context }}
+        <button type="button" class="btn-context" data-context="{{ .Context }}" onclick="showContextModal(this)">
+            <code>{{ .Context }}</code>
+            <svg class="context-expand-icon" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+        </button>
+        {{ end }}
+    </div>
+</div>
+{{ end }}
+{{ if .Data.HasMore }}
+<button type="button" id="logs-load-more" class="logs-load-more" data-next-url="{{ .Data.LoadMoreURL }}">
+    Load older logs...
+</button>
+{{ else }}
+<div class="logs-end-marker">
+    End of logs &middot; {{ .Data.TotalEntries }} matching entries
+</div>
+{{ end }}
 {{ end }}
 
 {{ define "log-rows" }}
@@ -111,76 +566,25 @@
     <div class="logs-table-head">
         <div class="log-col time">Time</div>
         <div class="log-col level">Level</div>
+        <div class="log-col component">Component</div>
         <div class="log-col message">Message</div>
         <div class="log-col context">Context</div>
     </div>
-    <div class="logs-table-body">
-        {{ range .Data.Entries }}
-        <div class="logs-table-row">
-            <div class="log-col time">{{ .Time }}</div>
-            <div class="log-col level">
-                <span class="log-level-badge level-{{ toLower .Level }}">{{ .Level }}</span>
-            </div>
-            <div class="log-col message">{{ .Message }}</div>
-            <div class="log-col context">
-                {{ if .Context }}
-                <button class="btn-context" data-context="{{ .Context }}" onclick="showContextModal(this)">
-                    <code>{{ .Context }}</code>
-                    <svg class="context-expand-icon" width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
-                </button>
-                {{ end }}
-            </div>
-        </div>
-        {{ end }}
+    <div class="logs-table-body" id="logs-table-body">
+        {{ template "log-more" . }}
     </div>
-</div>
-{{ end }}
-
-{{ define "log-table" }}
-<div id="logs-live"
-    hx-get="{{ .Data.LiveURL }}"
-    {{ if and .Data.IsCurrentFile (eq .Data.Page 1) }}hx-trigger="every 5s"{{ end }}
-    hx-swap="outerHTML">
-    {{ if .Data.Entries }}
-    {{ template "log-rows" . }}
-    {{ else }}
-    <div class="logs-empty">
-        <p>No log entries found</p>
-    </div>
-    {{ end }}
 </div>
 {{ end }}
 
 {{ define "log-entries" }}
 <div id="logs-entries-container">
     <div class="logs-entries">
-        {{ template "log-table" . }}
-        {{ if gt .Data.TotalPages 1 }}
-        <nav class="logs-pagination">
-            {{ if gt .Data.Page 1 }}
-            <a class="pagination-btn"
-               href="{{ .Data.PageURL .Data.PrevPage }}"
-               hx-get="{{ .Data.PageURL .Data.PrevPage }}"
-               hx-target="#logs-entries-container"
-               hx-swap="outerHTML show:no-scroll"
-               hx-push-url="true">&lsaquo;</a>
-            {{ else }}
-            <span class="pagination-btn disabled">&lsaquo;</span>
-            {{ end }}
-
-            <span class="logs-pagination-info">Page {{ .Data.Page }} of {{ .Data.TotalPages }} &middot; {{ .Data.TotalEntries }} entries</span>
-
-            {{ if lt .Data.Page .Data.TotalPages }}
-            <a class="pagination-btn"
-               href="{{ .Data.PageURL .Data.NextPage }}"
-               hx-get="{{ .Data.PageURL .Data.NextPage }}"
-               hx-target="#logs-entries-container"
-               hx-swap="outerHTML show:no-scroll"
-               hx-push-url="true">&rsaquo;</a>
-            {{ else }}
-            <span class="pagination-btn disabled">&rsaquo;</span>
-            {{ end }}
-        </nav>
+        {{ if .Data.Entries }}
+        {{ template "log-rows" . }}
+        {{ else }}
+        <div class="logs-empty">
+            <p>No log entries found</p>
+        </div>
         {{ end }}
     </div>
 </div>
