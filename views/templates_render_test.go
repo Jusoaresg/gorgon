@@ -638,86 +638,99 @@ func TestRenderDownloadsFullLayout(t *testing.T) {
 	}
 }
 
-// logsDataTest mirrors internal/show/web.LogsData (cannot be imported here as
+// logsDataTest mirrors internal/logs/web.LogsPageData (cannot be imported here as
 // the web package already imports views).
 type logsDataTest struct {
-	Entries       []logsEntryTest
-	CurrentFile   string
-	Search        string
-	Level         string
-	Page          int
-	PageSize      int
-	TotalPages    int
-	TotalEntries  int
-	IsCurrentFile bool
+	Entries             []logsEntryTest
+	Level               string
+	Component           string
+	Search              string
+	Range               string
+	ShowID              int64
+	EpisodeID           int64
+	TraceID             string
+	PageSize            int
+	TotalEntries        int
+	HasMore             bool
+	NextBeforeID        int64
+	Components          []string
+	TotalStored         int64
+	DBSize              string
+	WarnLast24h         int64
+	ErrorLast24h        int64
+	RetentionDays       int
+	RetentionRows       int
+	LegacyCount         int
+	LegacySize          string
+	ActiveLevel         string
+	LevelExpiresSeconds int
 }
 
-func (d logsDataTest) BaseQuery() string {
+func (d logsDataTest) BaseQuery(view string) string {
 	v := url.Values{}
-	v.Set("view", "log-entries")
-	v.Set("file", d.CurrentFile)
+	if view != "" {
+		v.Set("view", view)
+	}
 	if d.Level != "" {
 		v.Set("level", d.Level)
 	}
+	if d.Component != "" {
+		v.Set("component", d.Component)
+	}
 	if d.Search != "" {
 		v.Set("search", d.Search)
+	}
+	if d.Range != "" {
+		v.Set("range", d.Range)
 	}
 	return v.Encode()
 }
 
-func (d logsDataTest) PageURL(page int) string {
-	return "/logs?" + d.BaseQuery() + "&page=" + strconv.Itoa(page) + "&pageSize=" + strconv.Itoa(d.PageSize)
+func (d logsDataTest) LoadMoreURL() string {
+	q := d.BaseQuery("log-more")
+	if q != "" {
+		q += "&"
+	}
+	return "/logs?" + q + "before_id=" + strconv.FormatInt(d.NextBeforeID, 10) + "&pageSize=" + strconv.Itoa(d.PageSize)
 }
 
-func (d logsDataTest) LiveURL() string {
-	v := url.Values{}
-	v.Set("view", "log-table")
-	v.Set("file", d.CurrentFile)
-	if d.Level != "" {
-		v.Set("level", d.Level)
+func (d logsDataTest) StreamURL() string {
+	q := d.BaseQuery("")
+	if q == "" {
+		return "/logs/stream"
 	}
-	if d.Search != "" {
-		v.Set("search", d.Search)
-	}
-	v.Set("page", strconv.Itoa(d.Page))
-	v.Set("pageSize", strconv.Itoa(d.PageSize))
-	return "/logs?" + v.Encode()
+	return "/logs/stream?" + q
 }
 
-func (d logsDataTest) PrevPage() int {
-	if d.Page > 1 {
-		return d.Page - 1
+func (d logsDataTest) ExportURL(format string) string {
+	q := d.BaseQuery("")
+	if q != "" {
+		q += "&"
 	}
-	return 1
-}
-
-func (d logsDataTest) NextPage() int {
-	if d.Page < d.TotalPages {
-		return d.Page + 1
-	}
-	return d.TotalPages
+	return "/logs/export?" + q + "format=" + url.QueryEscape(format)
 }
 
 type logsEntryTest struct {
-	Time    string
-	Level   string
-	Message string
-	Context string
+	Time      string
+	Level     string
+	Component string
+	Message   string
+	Context   string
+	TraceID   string
 }
 
-func TestRenderLogEntriesPagination(t *testing.T) {
+func TestRenderLogEntriesInfiniteScroll(t *testing.T) {
 	tmpl := NewTemplate()
 
 	data := logsDataTest{
 		Entries: []logsEntryTest{
-			{Time: "2026-08-23 10:00:00", Level: "INFO", Message: "older"},
-			{Time: "2026-08-23 11:00:00", Level: "ERROR", Message: "newer", Context: `{"key":"value"}`},
+			{Time: "2026-08-23 10:00:00", Level: "INFO", Component: "scheduler", Message: "older"},
+			{Time: "2026-08-23 11:00:00", Level: "ERROR", Component: "prowlarr", Message: "newer", Context: `{"key":"value"}`},
 		},
-		CurrentFile:  "gorgon-2026-08-23.log",
-		Page:         2,
 		PageSize:     100,
-		TotalPages:   3,
 		TotalEntries: 250,
+		HasMore:      true,
+		NextBeforeID: 42,
 	}
 
 	var buf bytes.Buffer
@@ -727,79 +740,54 @@ func TestRenderLogEntriesPagination(t *testing.T) {
 
 	out := buf.String()
 	for _, want := range []string{
-		"logs-pagination",
-		"Page 2 of 3",
-		"250 entries",
-		"page=1&amp;pageSize=100",
-		"page=3&amp;pageSize=100",
+		"logs-load-more",
+		"data-next-url=",
+		"before_id=42",
+		"scheduler",
+		"prowlarr",
 	} {
 		if !bytes.Contains(buf.Bytes(), []byte(want)) {
 			t.Errorf("rendered log-entries missing %q\n---\n%s", want, out)
 		}
 	}
+	if strings.Contains(out, "every 5s") {
+		t.Error("log-entries should not use 5s HTMX polling (uses SSE live tail instead)")
+	}
 }
 
-func TestRenderLogEntriesPollingOnlyOnFirstPageOfCurrentFile(t *testing.T) {
+func TestRenderLogsFullPage(t *testing.T) {
 	tmpl := NewTemplate()
 
-	render := func(data logsDataTest) string {
-		var buf bytes.Buffer
-		if err := tmpl.templates.ExecuteTemplate(&buf, "log-entries", PageData{Data: data}); err != nil {
-			t.Fatalf("failed to render log-entries: %v", err)
+	data := logsDataTest{
+		Entries:       []logsEntryTest{{Time: "2026-08-23 10:00:00", Level: "INFO", Component: "cron", Message: "ok"}},
+		Components:    []string{"cron", "scheduler"},
+		PageSize:      100,
+		TotalEntries:  1,
+		TotalStored:   1,
+		DBSize:        "64.0 KB",
+		RetentionDays: 14,
+		RetentionRows: 150000,
+		LegacyCount:   3,
+		LegacySize:    "150.0 MB",
+		ActiveLevel:   "INFO",
+	}
+
+	var buf bytes.Buffer
+	if err := tmpl.templates.ExecuteTemplate(&buf, "logs", PageData{Data: data}); err != nil {
+		t.Fatalf("failed to render logs page: %v", err)
+	}
+
+	out := buf.String()
+	for _, want := range []string{
+		`data-stream-url="/logs/stream"`,
+		"legacy-logs-banner",
+		"150.0 MB",
+		"runtime-level-select",
+		"/logs/export?format=jsonl",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("rendered logs page missing %q", want)
 		}
-		return buf.String()
-	}
-
-	firstPageCurrent := render(logsDataTest{
-		Entries:       []logsEntryTest{{Level: "INFO", Message: "x"}},
-		CurrentFile:   "gorgon-2026-08-23.log",
-		Page:          1,
-		PageSize:      100,
-		TotalPages:    5,
-		IsCurrentFile: true,
-	})
-	if !strings.Contains(firstPageCurrent, `hx-trigger="every 5s"`) {
-		t.Error("page 1 of current file should include polling trigger")
-	}
-
-	// The poller must live on the table region only; the container that wraps
-	// the pagination controls must stay static so clicks are never destroyed
-	// by a polling swap.
-	if !strings.Contains(firstPageCurrent, `id="logs-live"`) {
-		t.Error("polling element #logs-live is missing")
-	}
-	for _, line := range strings.Split(firstPageCurrent, "\n") {
-		if strings.Contains(line, `id="logs-entries-container"`) && strings.Contains(line, "hx-") {
-			t.Errorf("container must not carry hx attributes (poll would destroy pagination clicks): %s", strings.TrimSpace(line))
-		}
-	}
-	if !strings.Contains(firstPageCurrent, `hx-get="/logs?file=gorgon-2026-08-23.log&amp;page=1&amp;pageSize=100&amp;view=log-table"`) &&
-		!strings.Contains(firstPageCurrent, `view=log-table`) {
-		t.Error("poller should request the log-table partial, not the full log-entries partial")
-	}
-
-	otherPage := render(logsDataTest{
-		Entries:       []logsEntryTest{{Level: "INFO", Message: "x"}},
-		CurrentFile:   "gorgon-2026-08-23.log",
-		Page:          3,
-		PageSize:      100,
-		TotalPages:    5,
-		IsCurrentFile: true,
-	})
-	if strings.Contains(otherPage, "hx-trigger") {
-		t.Error("pages other than 1 should not include polling trigger")
-	}
-
-	oldFile := render(logsDataTest{
-		Entries:       []logsEntryTest{{Level: "INFO", Message: "x"}},
-		CurrentFile:   "gorgon-2026-08-01.log",
-		Page:          1,
-		PageSize:      100,
-		TotalPages:    2,
-		IsCurrentFile: false,
-	})
-	if strings.Contains(oldFile, "hx-trigger") {
-		t.Error("non-current files should not include polling trigger")
 	}
 }
 

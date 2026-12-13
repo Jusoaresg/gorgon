@@ -15,6 +15,7 @@ import (
 	episodeRouter "github.com/jusoaresg/gorgon/internal/episode/web"
 	healthRouter "github.com/jusoaresg/gorgon/internal/health/web"
 	historyRouter "github.com/jusoaresg/gorgon/internal/history/web"
+	logsRouter "github.com/jusoaresg/gorgon/internal/logs/web"
 	showRouter "github.com/jusoaresg/gorgon/internal/show/web"
 	todayRouter "github.com/jusoaresg/gorgon/internal/today/web"
 	gorgonMiddleware "github.com/jusoaresg/gorgon/pkg/middleware"
@@ -74,6 +75,9 @@ func InitializeRoutes(e *echo.Echo, deps *app.Dependencies) {
 
 	historyRouter.RegisterHistoryRoutes(e, deps.History)
 	logger.Debug("History web routes initialized successfully")
+
+	logsRouter.RegisterLogsRoutes(e, config.GetLogManager(), config.LogsPath, config.GetAppLocation)
+	logger.Debug("Logs web routes initialized successfully")
 
 	v1 := e.Group(basePath)
 
