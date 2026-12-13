@@ -12,6 +12,7 @@ import (
 	"github.com/jmoiron/sqlx"
 	"github.com/jusoaresg/gorgon/internal/config/repository"
 	"github.com/jusoaresg/gorgon/internal/config/service"
+	"github.com/jusoaresg/gorgon/internal/logging"
 	"github.com/jusoaresg/gorgon/pkg/schemas"
 )
 
@@ -29,6 +30,7 @@ var (
 	Port                  string = "8181"
 	safeDB                SafeDB
 	logger                *slog.Logger
+	logManager            *logging.Manager
 	loggerMu              sync.Mutex
 	appConfigService      service.ConfigServiceInterface
 	ProwlarrCooldownCache sync.Map
@@ -62,8 +64,7 @@ func Init() error {
 	}
 
 	loggerMu.Lock()
-	logger = NewLogger()
-	initLogger := logger
+	initLogger := newLoggerLocked()
 	loggerMu.Unlock()
 
 	dbInstance, err := InitializeDb()
@@ -115,9 +116,43 @@ func GetLogger() *slog.Logger {
 	loggerMu.Lock()
 	defer loggerMu.Unlock()
 	if logger == nil {
-		logger = NewLogger()
+		return newLoggerLocked()
 	}
 	return logger
+}
+
+// GetLogManager returns the active logging.Manager, initializing it if needed.
+func GetLogManager() *logging.Manager {
+	loggerMu.Lock()
+	defer loggerMu.Unlock()
+	if logManager == nil {
+		newLoggerLocked()
+	}
+	return logManager
+}
+
+// CloseLogStreams terminates active SSE live-tail streams so HTTP servers can
+// complete graceful shutdown immediately without waiting for client disconnects.
+func CloseLogStreams() {
+	loggerMu.Lock()
+	mgr := logManager
+	loggerMu.Unlock()
+	if mgr != nil {
+		mgr.CloseStreams()
+	}
+}
+
+// CloseLogger flushes pending batched logs and closes logs.db cleanly.
+func CloseLogger() error {
+	loggerMu.Lock()
+	mgr := logManager
+	logManager = nil
+	logger = nil
+	loggerMu.Unlock()
+	if mgr != nil {
+		return mgr.Close()
+	}
+	return nil
 }
 
 func GetSQLite() *sqlx.DB {

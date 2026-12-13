@@ -76,7 +76,10 @@ func main() {
 	sig := <-sigs
 	log.Printf("signal received: %s, shutting down gorgon", sig)
 
-	// Step 1: Gracefully stop Echo server (stop accepting new requests)
+	// Step 1: Close active SSE log streams so Echo Shutdown doesn't wait for open tabs
+	config.CloseLogStreams()
+
+	// Step 2: Gracefully stop Echo server (stop accepting new requests)
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutdownCancel()
 
@@ -94,6 +97,11 @@ func main() {
 		log.Printf("error closing database: %v", err)
 	} else {
 		log.Printf("database closed cleanly")
+	}
+
+	// Step 4: Flush and close logs.db cleanly
+	if err := config.CloseLogger(); err != nil {
+		log.Printf("error closing logger: %v", err)
 	}
 	log.Println("shutdown complete")
 }
