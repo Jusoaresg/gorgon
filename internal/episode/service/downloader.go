@@ -67,11 +67,22 @@ func (d *EpisodeDownloader) DownloadEpisode(ep model.Episode, response schema.Se
 	}
 
 	if err := torrentService.AddTorrent(torrentURL); err != nil {
-		logger.Error("failed to add torrent", slog.String("error", err.Error()))
+		logger.Error("failed to add torrent",
+			slog.String("component", "downloader"),
+			slog.Int64("show_id", ep.ShowID),
+			slog.Int64("episode_id", ep.ID),
+			slog.String("title", response.Title),
+			slog.String("error", err.Error()),
+		)
 		return err
 	}
 
-	logger.Info("added torrent to torrent client")
+	logger.Info("added torrent to torrent client",
+		slog.String("component", "downloader"),
+		slog.Int64("show_id", ep.ShowID),
+		slog.Int64("episode_id", ep.ID),
+		slog.String("title", response.Title),
+	)
 
 	if err := SnatchEpisode(&ep, response, score...); err != nil {
 		if err := torrentService.DeleteTorrent(response.InfoHash, true); err != nil {
@@ -97,11 +108,22 @@ func (d *EpisodeDownloader) DownloadEpisodeTorrent(ep model.Episode, response sc
 	}
 
 	if err := torrentService.AddTorrent(torrentURL); err != nil {
-		logger.Error("failed to add manual torrent", slog.String("error", err.Error()))
+		logger.Error("failed to add manual torrent",
+			slog.String("component", "downloader"),
+			slog.Int64("show_id", ep.ShowID),
+			slog.Int64("episode_id", ep.ID),
+			slog.String("title", response.Title),
+			slog.String("error", err.Error()),
+		)
 		return err
 	}
 
-	logger.Info("added manual torrent to torrent client", slog.String("title", response.Title))
+	logger.Info("added manual torrent to torrent client",
+		slog.String("component", "downloader"),
+		slog.Int64("show_id", ep.ShowID),
+		slog.Int64("episode_id", ep.ID),
+		slog.String("title", response.Title),
+	)
 
 	s := 0
 	if len(score) > 0 {

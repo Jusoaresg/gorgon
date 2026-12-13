@@ -15,6 +15,7 @@ import (
 	filterService "github.com/jusoaresg/gorgon/internal/filter/service"
 	historyModel "github.com/jusoaresg/gorgon/internal/history/model"
 	historyService "github.com/jusoaresg/gorgon/internal/history/service"
+	"github.com/jusoaresg/gorgon/internal/logging"
 	showModel "github.com/jusoaresg/gorgon/internal/show/model"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
 	"github.com/jusoaresg/gorgon/pkg/concurrency"
@@ -84,12 +85,19 @@ func (s *EpisodeSearchService) ProcessSingleEpisode(episodeID int) error {
 		return err
 	}
 
+	traceID := logging.NewTraceID("search")
+	searchLogger := s.logger.With(
+		slog.String("component", "search"),
+		slog.String("trace_id", traceID),
+		slog.Int64("show_id", show.ID),
+		slog.Int64("episode_id", episode.ID),
+	)
+
 	_ = s.EpisodeRepo.UpdateLastSearchedAt(episode.ID, time.Now().Unix())
 
-	s.logger.Info(
+	searchLogger.Info(
 		"Searching if episode is available",
 		slog.String("show_name", show.Name),
-		slog.Int64("show_id", show.ID),
 		slog.Int("episode", episode.Number),
 		slog.String("episode_name", episode.Name),
 		slog.String("tracking", string(episode.Tracking)),
@@ -100,12 +108,13 @@ func (s *EpisodeSearchService) ProcessSingleEpisode(episodeID int) error {
 		StopOnGood:   true,
 	})
 	if err != nil {
+		searchLogger.Error("Episode search failed", slog.String("error", err.Error()))
 		s.emitSearchFinished(episode, show, SearchResultError, err.Error())
 		return err
 	}
 
 	if len(evaluated) == 0 {
-		s.logger.Info("No available episode found", slog.String("show", show.Name), slog.Int("episode", episode.Number))
+		searchLogger.Info("No available episode found", slog.String("show", show.Name), slog.Int("episode", episode.Number))
 		s.emitSearchFinished(episode, show, SearchResultNoResults, "")
 		return nil
 	}
