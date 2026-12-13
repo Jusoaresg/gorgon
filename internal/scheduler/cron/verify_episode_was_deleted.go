@@ -30,10 +30,10 @@ func StartVerifyEpisodeWasDeleted(ctx context.Context, callback func()) {
 		case <-runNow:
 		}
 		if callback != nil {
-			logger.Info("Starting to verifying if any episode has been deleted")
+			logger.Debug("Starting to verifying if any episode has been deleted")
 			callback()
 			health.RecordWorkerRun(health.WorkerVerifyDeleted, "ok", "")
-			logger.Info("Verification of deleted episodes completed")
+			logger.Debug("Verification of deleted episodes completed")
 		}
 	}
 }

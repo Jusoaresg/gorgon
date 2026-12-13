@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/jusoaresg/gorgon/internal/logging"
 )
 
 var (
@@ -183,7 +185,7 @@ func decodeResponseBody(body []byte, target any) error {
 		return nil
 	default:
 		if err := json.Unmarshal(body, target); err != nil {
-			return fmt.Errorf("error while decoding response body: %w. Raw body: %s", err, string(body))
+			return fmt.Errorf("error while decoding response body: %w. Raw body: %s", err, logging.TruncatePreview(string(body), 512))
 		}
 		return nil
 	}
@@ -227,11 +229,13 @@ func (a *APIService) doRequest(ctx context.Context, method, endpoint string, req
 		}
 	}
 
+	start := time.Now()
 	resp, err := a.Client.Do(req)
 	if err != nil {
 		err = sanitizeError(err)
 		a.Logger.Error(method+" request failed",
 			slog.String("url", safeURL),
+			slog.Int64("duration_ms", time.Since(start).Milliseconds()),
 			slog.String("error", redactURL(err.Error())),
 		)
 		return nil, nil, fmt.Errorf("error while making %s request: %w", method, err)
@@ -243,20 +247,35 @@ func (a *APIService) doRequest(ctx context.Context, method, endpoint string, req
 		a.Logger.Error("Error reading response body",
 			slog.String("url", safeURL),
 			slog.Int("status", resp.StatusCode),
+			slog.Int64("duration_ms", time.Since(start).Milliseconds()),
 			slog.String("error", err.Error()),
 		)
 		return resp, nil, fmt.Errorf("error reading response body: %w", err)
 	}
 
-	logAttrs := []any{
-		slog.String("url", safeURL),
-		slog.Int("status", resp.StatusCode),
+	durationMs := time.Since(start).Milliseconds()
+
+	if a.Logger.Enabled(ctx, slog.LevelDebug) {
+		logAttrs := []any{
+			slog.String("url", safeURL),
+			slog.Int("status", resp.StatusCode),
+			slog.Int64("duration_ms", durationMs),
+			slog.Int("response_bytes", len(bodyBytes)),
+		}
+		if len(reqBytes) > 0 {
+			logAttrs = append(logAttrs, slog.Int("request_bytes", len(reqBytes)))
+		}
+		// Only attach truncated body previews on HTTP errors or when TRACE is enabled.
+		if resp.StatusCode >= http.StatusBadRequest || a.Logger.Enabled(ctx, logging.LevelTrace) {
+			if len(reqBytes) > 0 {
+				logAttrs = append(logAttrs, slog.String("request_preview", logging.TruncatePreview(string(reqBytes), logging.MaxBodyPreviewBytes)))
+			}
+			if len(bodyBytes) > 0 {
+				logAttrs = append(logAttrs, slog.String("response_preview", logging.TruncatePreview(string(bodyBytes), logging.MaxBodyPreviewBytes)))
+			}
+		}
+		a.Logger.Debug(method+" response", logAttrs...)
 	}
-	if len(reqBytes) > 0 {
-		logAttrs = append(logAttrs, slog.String("request_body", string(reqBytes)))
-	}
-	logAttrs = append(logAttrs, slog.String("response_body", string(bodyBytes)))
-	a.Logger.Debug(method+" response", logAttrs...)
 
 	return resp, bodyBytes, nil
 }
