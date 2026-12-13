@@ -11,6 +11,7 @@ import (
 	qbittorrent "github.com/jusoaresg/gorgon/external/qbittorrent/service"
 	"github.com/jusoaresg/gorgon/internal/episode/model"
 	"github.com/jusoaresg/gorgon/internal/episode/repository"
+	"github.com/jusoaresg/gorgon/internal/logging"
 )
 
 func StartEpisodeSearchWorker(ctx context.Context, workerCount int, prowlarrService *prowlarr.ProwlarrSearchService, qbittorrentService *qbittorrent.QBittorrentService) {
@@ -44,18 +45,19 @@ func StartEpisodeSearchWorker(ctx context.Context, workerCount int, prowlarrServ
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			logger.Info("Checking for backfill wanted episodes")
+			cycleLogger := logger.With(slog.String("trace_id", logging.NewTraceID("backfill")))
+			cycleLogger.Info("Checking for backfill wanted episodes")
 
 			episodes := fetchEpisodeSearchWantedEpisodes()
 			if len(episodes) == 0 {
-				logger.Info("No wanted or missing episodes due for backfill search")
+				cycleLogger.Debug("No wanted or missing episodes due for backfill search")
 				continue
 			}
 
 			for _, ep := range episodes {
-				logger.Info("Queuing episode for backfill search",
-					slog.Int("episodeID", int(ep.ID)),
-					slog.Int64("showID", ep.ShowID),
+				cycleLogger.Info("Queuing episode for backfill search",
+					slog.Int64("episode_id", ep.ID),
+					slog.Int64("show_id", ep.ShowID),
 					slog.String("name", ep.Name),
 				)
 				select {

@@ -14,6 +14,7 @@ import (
 	"github.com/jusoaresg/gorgon/internal/episode/repository"
 	episodeService "github.com/jusoaresg/gorgon/internal/episode/service"
 	"github.com/jusoaresg/gorgon/internal/health"
+	"github.com/jusoaresg/gorgon/internal/logging"
 )
 
 const (
@@ -26,6 +27,7 @@ const (
 type EpisodeJob struct {
 	Episode   model.Episode
 	Responses []schema.SearchResponse
+	TraceID   string
 }
 
 func releaseIdentifier(r schema.SearchResponse) string {
@@ -70,10 +72,15 @@ func StartRssEpisodeFetcherWorker(ctx context.Context, workerCount int, prowlarr
 						return
 					}
 					func(j EpisodeJob) {
+						jobLogger := logger
+						if j.TraceID != "" {
+							jobLogger = logger.With(slog.String("trace_id", j.TraceID))
+						}
 						defer func() {
 							if r := recover(); r != nil {
-								logger.Error(
+								jobLogger.Error(
 									"Recovered from panic processing RSS episode job",
+									slog.Int64("show_id", j.Episode.ShowID),
 									slog.Int64("episode_id", j.Episode.ID),
 									slog.Any("panic", r),
 								)
@@ -81,7 +88,7 @@ func StartRssEpisodeFetcherWorker(ctx context.Context, workerCount int, prowlarr
 						}()
 						err := rssProcessor.RssProcessRelease(j.Episode, j.Responses)
 						if err != nil {
-							logger.Error(
+							jobLogger.Error(
 								"failed to process episode",
 								slog.String("error", err.Error()),
 								slog.Int64("show_id", j.Episode.ShowID),
@@ -122,11 +129,13 @@ func StartRssEpisodeFetcherWorker(ctx context.Context, workerCount int, prowlarr
 		}
 
 		{
-			logger.Info("Polling RSS feed for latest indexer releases")
+			traceID := logging.NewTraceID("rss")
+			cycleLogger := logger.With(slog.String("trace_id", traceID))
+			cycleLogger.Info("Polling RSS feed for latest indexer releases")
 
 			episodes := fetchRssFeedWantedEpisodes()
 			if len(episodes) == 0 {
-				logger.Debug("No released tracked episodes eligible for RSS check")
+				cycleLogger.Debug("No released tracked episodes eligible for RSS check")
 				health.RecordWorkerRun(health.WorkerRSSFeed, "ok", "No eligible episodes")
 				continue
 			}
@@ -147,7 +156,7 @@ func StartRssEpisodeFetcherWorker(ctx context.Context, workerCount int, prowlarr
 				err = prowlarrService.FetchRssFeed(rssFetchLimit, &currentResponses)
 			}
 			if err != nil {
-				logger.Error("Failed to fetch RSS feed from Prowlarr", slog.String("error", err.Error()))
+				cycleLogger.Error("Failed to fetch RSS feed from Prowlarr", slog.String("error", err.Error()))
 				health.RecordWorkerRun(health.WorkerRSSFeed, "error", err.Error())
 				continue
 			}
@@ -173,7 +182,8 @@ func StartRssEpisodeFetcherWorker(ctx context.Context, workerCount int, prowlarr
 				}
 
 				job.Responses = unseenForEpisode
-				logger.Info(
+				job.TraceID = traceID
+				cycleLogger.Info(
 					"Queuing RSS matched episode for evaluation",
 					slog.Int64("episode_id", job.Episode.ID),
 					slog.Int64("show_id", job.Episode.ShowID),
