@@ -414,16 +414,39 @@ func normalizeHash(hash string) string {
 }
 
 func (q *QBittorrentService) AddTorrent(torrentUrl string) error {
-	return q.addTorrentWithOptions(torrentUrl, false)
+	_, err := q.addTorrentWithOptions(torrentUrl, false)
+	return err
 }
 
 // AddBatchTorrent adds a batch/season-pack torrent with sequential download and first/last piece
 // priority enabled so individual episodes finish in order and can be imported incrementally.
 func (q *QBittorrentService) AddBatchTorrent(torrentUrl string) error {
-	return q.addTorrentWithOptions(torrentUrl, true)
+	_, err := q.addTorrentWithOptions(torrentUrl, true)
+	return err
 }
 
-func (q *QBittorrentService) addTorrentWithOptions(torrentUrl string, sequential bool) error {
+// EnsureTorrent adds a torrent, with sequential download for batches. created is false
+// when the client already had it, so callers know not to delete it if they fail later.
+// qBittorrent answers a duplicate and a rejected torrent with the same 409, so the hash
+// is looked up before it counts as a duplicate.
+func (q *QBittorrentService) EnsureTorrent(torrentUrl, hash string, sequential bool) (created bool, err error) {
+	created, err = q.addTorrentWithOptions(torrentUrl, sequential)
+	if err != nil || created {
+		return created, err
+	}
+	var existing []schema.CheckTorrentResponse
+	if err := q.CheckTorrentsWithHash("all", hash, &existing); err != nil {
+		return false, fmt.Errorf("failed to confirm that the torrent is in qBittorrent: %w", err)
+	}
+	for _, torrent := range existing {
+		if hash != "" && normalizeHash(torrent.Hash) == normalizeHash(hash) {
+			return false, nil
+		}
+	}
+	return false, errors.New("qBittorrent rejected the torrent")
+}
+
+func (q *QBittorrentService) addTorrentWithOptions(torrentUrl string, sequential bool) (created bool, err error) {
 	var rawBody string
 
 	resp, err := q.doAuthenticatedRequest(func() (*http.Response, error) {
@@ -452,33 +475,33 @@ func (q *QBittorrentService) addTorrentWithOptions(torrentUrl string, sequential
 		return q.APIService.Post("/api/v2/torrents/add", requestBody.Bytes(), &rawBody, headers)
 	})
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	if resp.StatusCode == http.StatusConflict {
 		q.Logger.Info("torrent already exists in torrent client", slog.String("url", torrentUrl))
-		return nil
+		return false, nil
 	}
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
-		return fmt.Errorf("failed to add torrent (status=%d)", resp.StatusCode)
+		return false, fmt.Errorf("failed to add torrent (status=%d)", resp.StatusCode)
 	}
 
 	trimmed := strings.TrimSpace(rawBody)
 	if trimmed == "Fails." {
-		return fmt.Errorf("failed to add torrent: qbittorrent rejected the torrent (body=%q)", trimmed)
+		return false, fmt.Errorf("failed to add torrent: qbittorrent rejected the torrent (body=%q)", trimmed)
 	}
 	if strings.HasPrefix(trimmed, "{") {
 		var addResp addTorrentResponse
 		if err := json.Unmarshal([]byte(trimmed), &addResp); err != nil {
-			return fmt.Errorf("failed to decode add torrent response: %w", err)
+			return false, fmt.Errorf("failed to decode add torrent response: %w", err)
 		}
 		if addResp.FailureCount > 0 {
-			return fmt.Errorf("failed to add torrent (failures=%d)", addResp.FailureCount)
+			return false, fmt.Errorf("failed to add torrent (failures=%d)", addResp.FailureCount)
 		}
 	}
 
-	return nil
+	return true, nil
 }
 
 type TorrentDeleter interface {
