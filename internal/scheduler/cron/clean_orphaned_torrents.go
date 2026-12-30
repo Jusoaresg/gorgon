@@ -10,7 +10,9 @@ import (
 	"github.com/jusoaresg/gorgon/external/qbittorrent/schema"
 	qbittorrentService "github.com/jusoaresg/gorgon/external/qbittorrent/service"
 	downloadsService "github.com/jusoaresg/gorgon/internal/downloads/service"
+	episodeTorrentRepository "github.com/jusoaresg/gorgon/internal/episode_torrent/repository"
 	"github.com/jusoaresg/gorgon/internal/health"
+	"github.com/jusoaresg/gorgon/pkg/concurrency"
 	"github.com/jusoaresg/gorgon/pkg/schemas"
 )
 
@@ -62,6 +64,25 @@ func CleanOrphanedTorrentsOnce(
 	hashes := make([]string, 0, len(orphans))
 	for _, orphan := range orphans {
 		hashes = append(hashes, orphan.Hash)
+	}
+
+	// An episode may have picked one of these torrents since the list was read.
+	unlock := concurrency.LockTorrentsInClient(hashes...)
+	defer unlock()
+	torrentRepo := episodeTorrentRepository.NewEpisodeTorrentRepository(db)
+	unused := hashes[:0]
+	for _, hash := range hashes {
+		users, err := torrentRepo.CountOtherEpisodesByHash(hash, 0)
+		if err != nil {
+			return 0, err
+		}
+		if users == 0 {
+			unused = append(unused, hash)
+		}
+	}
+	hashes = unused
+	if len(hashes) == 0 {
+		return 0, nil
 	}
 
 	if err := client.DeleteTorrents(hashes, true); err != nil {

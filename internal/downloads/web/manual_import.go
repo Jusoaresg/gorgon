@@ -14,6 +14,7 @@ import (
 	qbittorrentService "github.com/jusoaresg/gorgon/external/qbittorrent/service"
 	"github.com/jusoaresg/gorgon/internal/downloads/service"
 	episodeModel "github.com/jusoaresg/gorgon/internal/episode/model"
+	episodeService "github.com/jusoaresg/gorgon/internal/episode/service"
 	epContentModel "github.com/jusoaresg/gorgon/internal/episode_content/model"
 	"github.com/jusoaresg/gorgon/internal/filter"
 	showModel "github.com/jusoaresg/gorgon/internal/show/model"
@@ -24,6 +25,7 @@ import (
 	showSeasonMappingsRepository "github.com/jusoaresg/gorgon/internal/show_season_mappings/repository"
 	showSettingsModel "github.com/jusoaresg/gorgon/internal/show_settings/model"
 	showSettingsRepository "github.com/jusoaresg/gorgon/internal/show_settings/repository"
+	"github.com/jusoaresg/gorgon/pkg/concurrency"
 	"github.com/jusoaresg/gorgon/pkg/schemas"
 	"github.com/jusoaresg/gorgon/utils"
 	"github.com/labstack/echo/v4"
@@ -194,6 +196,16 @@ func (h *Handler) ManualImportOrphan(c echo.Context) error {
 		return nil
 	}
 
+	episode := episodeModel.Episode{ID: episodeID}
+	unlock, ok := episodeService.LockForManualPick(episode)
+	if !ok {
+		schemas.SendError(c, http.StatusConflict, episodeService.EpisodeBusyMessage)
+		return nil
+	}
+	defer unlock()
+
+	superseded := episodeService.FindSupersededTorrents(h.DB, []episodeModel.Episode{episode}, hash)
+	unlockTorrent := concurrency.LockTorrentsInClient(hash)
 	res, err := h.Service.ManualImportOrphanedTorrent(
 		hash,
 		torrent.Name,
@@ -203,6 +215,7 @@ func (h *Handler) ManualImportOrphan(c echo.Context) error {
 		cfg.QBittorrentDownloadFolder,
 		cfg.LinkMode,
 	)
+	unlockTorrent()
 	if err != nil {
 		logger.Error("manual orphan import failed",
 			slog.String("hash", hash),
@@ -216,6 +229,8 @@ func (h *Handler) ManualImportOrphan(c echo.Context) error {
 		schemas.SendError(c, http.StatusInternalServerError, "Failed to import orphaned torrent")
 		return nil
 	}
+
+	episodeService.RemoveSupersededTorrents(h.DB, superseded, torrentService.DeleteTorrent)
 
 	schemas.SendSuccess(c, "Manual Import Orphan", map[string]any{
 		"toastMessage": fmt.Sprintf("Imported %s S%02dE%02d", res.ShowName, res.Season, res.EpisodeNumber),
