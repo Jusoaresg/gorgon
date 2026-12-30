@@ -15,7 +15,6 @@ import (
 	blacklistRepository "github.com/jusoaresg/gorgon/internal/blacklist/repository"
 	episodeModel "github.com/jusoaresg/gorgon/internal/episode/model"
 	episodeService "github.com/jusoaresg/gorgon/internal/episode/service"
-	"github.com/jusoaresg/gorgon/internal/filter"
 	filterService "github.com/jusoaresg/gorgon/internal/filter/service"
 	"github.com/jusoaresg/gorgon/pkg/schemas"
 	"github.com/jusoaresg/gorgon/utils"
@@ -43,6 +42,7 @@ type interactiveSearchData struct {
 	Season      int
 	Number      int
 	AutoSearch  bool
+	Seasons     []int // seasons of the show, offered when a pack is downloaded
 }
 
 func (h *Handler) InteractiveSearchModal(c echo.Context) error {
@@ -63,6 +63,7 @@ func (h *Handler) InteractiveSearchModal(c echo.Context) error {
 		Season:      episode.Season,
 		Number:      episode.Number,
 		AutoSearch:  true,
+		Seasons:     h.showSeasonNumbers(episode),
 	})
 }
 
@@ -255,6 +256,7 @@ func (h *Handler) DownloadEpisodeTorrent(c echo.Context) error {
 		BatchSeason  int    `json:"batchSeason,omitempty"`
 		BatchStartEp int    `json:"batchStartEp,omitempty"`
 		BatchEndEp   int    `json:"batchEndEp,omitempty"`
+		BatchSeasons []int  `json:"batchSeasons,omitempty"`
 	}
 	if err := c.Bind(&request); err != nil {
 		schemas.SendError(c, 400, "Invalid request")
@@ -291,30 +293,6 @@ func (h *Handler) DownloadEpisodeTorrent(c echo.Context) error {
 	manualScore := episodeService.CalculateScore(searchResponse, profile, ctx)
 
 	if request.AsBatch {
-		targetSeason := request.BatchSeason
-		startEp := request.BatchStartEp
-		endEp := request.BatchEndEp
-		if targetSeason == 0 && endEp == 0 {
-			_, detectedSeason, detectedStart, detectedEnd := filter.IsBatchRelease(request.Title)
-			if _, detectedPart := filter.ExtractExplicitPart(request.Title); len(settings.SeasonMappings) > 0 && (detectedPart > 0 || detectedSeason > 0) {
-				if mappedS, mappedStart, mappedEnd, mapped := filter.MapBatchToEpisodes(settings.SeasonMappings, detectedSeason, detectedPart, detectedStart, detectedEnd); mapped {
-					detectedSeason = mappedS
-					detectedStart = mappedStart
-					detectedEnd = mappedEnd
-				}
-			}
-			if detectedSeason > 0 {
-				targetSeason = detectedSeason
-			}
-			if detectedEnd > 0 || detectedStart > 1 {
-				startEp = detectedStart
-				endEp = detectedEnd
-			}
-		}
-		if targetSeason <= 0 {
-			targetSeason = ep.Season
-		}
-
 		allShowEpisodes, err := h.EpisodeRepo.ListByShowID(ep.ShowID)
 		if err != nil {
 			logger.Error("failed to list show episodes for batch download", slog.Int64("show_id", ep.ShowID), slog.String("error", err.Error()))
@@ -322,21 +300,16 @@ func (h *Handler) DownloadEpisodeTorrent(c echo.Context) error {
 			return nil
 		}
 
-		var targetEpisodes []episodeModel.Episode
-		for _, candidate := range allShowEpisodes {
-			if candidate.Season != targetSeason {
-				continue
-			}
-			if startEp > 0 && candidate.Number < startEp {
-				continue
-			}
-			if endEp > 0 && candidate.Number > endEp {
-				continue
-			}
-			targetEpisodes = append(targetEpisodes, candidate)
-		}
+		targetEpisodes := selectBatchEpisodes(batchSelection{
+			Title:   request.Title,
+			Seasons: request.BatchSeasons,
+			Season:  request.BatchSeason,
+			StartEp: request.BatchStartEp,
+			EndEp:   request.BatchEndEp,
+		}, ep, allShowEpisodes, settings.SeasonMappings)
 		if len(targetEpisodes) == 0 {
-			targetEpisodes = []episodeModel.Episode{ep}
+			schemas.SendError(c, 400, "No episodes found for the selected seasons")
+			return nil
 		}
 
 		if err := h.EpisodeSearchSvc.Downloader.DownloadBatchTorrent(targetEpisodes, searchResponse, manualScore, true); err != nil {

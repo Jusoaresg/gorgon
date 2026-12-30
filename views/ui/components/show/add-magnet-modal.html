@@ -1,4 +1,5 @@
 {{ define "add-magnet-modal" }}
+{{ template "batch-season-picker" }}
 <div id="modal-container" class="modal-overlay" onclick="closeMagnetModal(event)">
     <div class="modal-content modal-magnet" onclick="event.stopPropagation()">
 
@@ -44,7 +45,7 @@
                     </div>
                 </div>
 
-                <div class="magnet-selectors-grid">
+                <div id="magnet-episode-selectors" class="magnet-selectors-grid">
                     <div class="modal-form-group">
                         <label for="magnet-season-select">Season</label>
                         <select id="magnet-season-select" name="season" class="modal-select" onchange="populateMagnetEpisodes()">
@@ -54,10 +55,16 @@
                         </select>
                     </div>
 
-                    <div class="modal-form-group" id="magnet-episode-group">
+                    <div class="modal-form-group">
                         <label for="magnet-episode-select">Episode</label>
                         <select id="magnet-episode-select" name="episodeId" class="modal-select"></select>
                     </div>
+                </div>
+
+                <div id="magnet-batch-seasons-group" class="modal-form-group" style="display: none;">
+                    <label id="magnet-batch-seasons-label">Seasons to Add</label>
+                    <div id="magnet-batch-seasons" aria-labelledby="magnet-batch-seasons-label"></div>
+                    <small class="modal-input-help">Pick every season you want from this download.</small>
                 </div>
 
                 <div id="magnet-batch-range-group" class="magnet-range-grid" style="display: none;">
@@ -185,6 +192,26 @@
     (function() {
         var magnetEpisodes = {{ .EpisodesJSON }};
         var parseTimer = null;
+        var showSeasons = Array.from(document.getElementById('magnet-season-select').options).map(function(opt) {
+            return parseInt(opt.value, 10);
+        });
+        var seasonPicker = window.createSeasonPicker(
+            document.getElementById('magnet-batch-seasons'), showSeasons, updateMagnetRangeVisibility);
+
+        function currentMagnetMode() {
+            var checked = document.querySelector('#add-magnet-form input[name="mode"]:checked');
+            return checked ? checked.value : 'episode';
+        }
+
+        // Episode numbers restart every season, so a range only makes sense for one season.
+        function usesMagnetRange() {
+            return currentMagnetMode() === 'batch' && seasonPicker.get().length === 1;
+        }
+
+        function updateMagnetRangeVisibility() {
+            var rangeGroup = document.getElementById('magnet-batch-range-group');
+            if (rangeGroup) rangeGroup.style.display = usesMagnetRange() ? 'grid' : 'none';
+        }
 
         window.closeMagnetModal = function(e) {
             if (e && e.stopPropagation) e.stopPropagation();
@@ -217,17 +244,13 @@
         };
 
         window.onMagnetModeChange = function() {
-            var checked = document.querySelector('#add-magnet-form input[name="mode"]:checked');
-            var mode = checked ? checked.value : 'episode';
-            var epGroup = document.getElementById('magnet-episode-group');
-            var rangeGroup = document.getElementById('magnet-batch-range-group');
-            if (mode === 'batch') {
-                if (epGroup) epGroup.style.display = 'none';
-                if (rangeGroup) rangeGroup.style.display = 'grid';
-            } else {
-                if (epGroup) epGroup.style.display = '';
-                if (rangeGroup) rangeGroup.style.display = 'none';
+            var isBatch = currentMagnetMode() === 'batch';
+            document.getElementById('magnet-episode-selectors').style.display = isBatch ? 'none' : '';
+            document.getElementById('magnet-batch-seasons-group').style.display = isBatch ? '' : 'none';
+            if (isBatch && !seasonPicker.get().length) {
+                seasonPicker.set([parseInt(document.getElementById('magnet-season-select').value, 10)]);
             }
+            updateMagnetRangeVisibility();
         };
 
         window.scheduleMagnetParse = function(showId) {
@@ -278,6 +301,7 @@
                     modeRadio.checked = true;
                     window.onMagnetModeChange();
                 }
+                if (data.mode === 'batch') seasonPicker.set(data.seasons || [data.season]);
 
                 var seasonSel = document.getElementById('magnet-season-select');
                 if (seasonSel && data.season > 0) {
@@ -291,14 +315,16 @@
                 if (endInput) endInput.value = data.endEp > 0 ? String(data.endEp) : '';
 
                 if (data.detected && data.mode === 'batch') {
+                    var seasons = data.seasons || [data.season];
+                    var seasonLabel = (seasons.length > 1 ? 'Seasons ' : 'Season ') + seasons.join(', ');
                     var rangeLabel = data.endEp > 0
                         ? ' (E' + String(data.startEp).padStart(2, '0') + '-E' + String(data.endEp).padStart(2, '0') + ')'
                         : '';
-                    setDetectionBanner('status-batch', '📦 Detected Batch / Season Pack — Season ' + data.season + rangeLabel + ' • Hash: ' + shortHash);
+                    setDetectionBanner('status-batch', '📦 Detected Batch / Season Pack: ' + seasonLabel + rangeLabel + ' • Hash: ' + shortHash);
                 } else if (data.detected && data.mode === 'episode') {
-                    setDetectionBanner('status-episode', '✓ Detected Single Episode — S' + String(data.season).padStart(2, '0') + 'E' + String(data.episode).padStart(2, '0') + ' • Hash: ' + shortHash);
+                    setDetectionBanner('status-episode', '✓ Detected Single Episode: S' + String(data.season).padStart(2, '0') + 'E' + String(data.episode).padStart(2, '0') + ' • Hash: ' + shortHash);
                 } else {
-                    setDetectionBanner('status-manual', 'Valid magnet (Hash: ' + shortHash + '). Could not auto-detect episode/batch — please select manually below.');
+                    setDetectionBanner('status-manual', 'Valid magnet (Hash: ' + shortHash + '). Could not tell if it is one episode or a pack. Please choose below.');
                 }
             };
             xhr.send(JSON.stringify({ magnet: magnet }));
@@ -308,12 +334,18 @@
             e.preventDefault();
             var submitBtn = document.getElementById('magnet-submit-btn');
             var magnet = (document.getElementById('magnet-url-input').value || '').trim();
-            var modeEl = document.querySelector('#add-magnet-form input[name="mode"]:checked');
-            var mode = modeEl ? modeEl.value : 'episode';
+            var mode = currentMagnetMode();
+            var seasons = mode === 'batch' ? seasonPicker.get() : [];
             var season = parseInt(document.getElementById('magnet-season-select').value || '0', 10) || 0;
             var episodeId = parseInt((document.getElementById('magnet-episode-select') || {}).value || '0', 10) || 0;
             var startEp = parseInt((document.getElementById('magnet-start-ep') || {}).value || '0', 10) || 0;
             var endEp = parseInt((document.getElementById('magnet-end-ep') || {}).value || '0', 10) || 0;
+
+            if (mode === 'batch' && !seasons.length) {
+                if (window.toast) window.toast('Pick at least one season', 'error');
+                return;
+            }
+            if (!usesMagnetRange()) startEp = endEp = 0;
 
             if (submitBtn) submitBtn.disabled = true;
 
@@ -338,7 +370,8 @@
             xhr.send(JSON.stringify({
                 magnet: magnet,
                 mode: mode,
-                season: season,
+                season: mode === 'batch' ? seasons[0] : season,
+                seasons: seasons,
                 episodeId: episodeId,
                 startEp: startEp,
                 endEp: endEp

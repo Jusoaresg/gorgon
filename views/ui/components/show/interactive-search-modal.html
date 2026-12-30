@@ -1,5 +1,8 @@
 {{ define "interactive-search-modal" }}
-<div id="modal-container" class="modal-overlay" onclick="closeInteractiveSearch(event)">
+{{ template "batch-season-picker" }}
+<div id="modal-container" class="modal-overlay" onclick="closeInteractiveSearch(event)"
+     data-episode-season="{{ .Season }}"
+     data-show-seasons="{{ range $i, $s := .Seasons }}{{ if $i }},{{ end }}{{ $s }}{{ end }}">
     <div class="modal-content modal-interactive" onclick="event.stopPropagation()">
         
         <div class="modal-header">
@@ -310,6 +313,13 @@
         font-size: 0.75rem;
         overflow-wrap: anywhere;
     }
+    .batch-confirm-seasons-title {
+        margin: 0.85rem 0 0.4rem;
+        color: var(--text);
+        font-weight: 600;
+    }
+    .batch-confirm-note { margin-top: 0.5rem; font-size: 0.78rem; }
+    .batch-confirm-note:empty { display: none; }
     .batch-confirm-actions {
         display: flex;
         flex-wrap: wrap;
@@ -376,6 +386,45 @@
         if (existing) existing.remove();
     }
 
+    function parseSeasonList(text) {
+        return (text || '').split(',').filter(Boolean).map(Number);
+    }
+
+    // Seasons to tick when the dialog opens: the ones named by the title, every regular season
+    // for a complete series, or the season of the episode the user clicked.
+    function suggestedBatchSeasons(card, showSeasons, episodeSeason) {
+        if (card.getAttribute('data-batch-all-seasons') === 'true') {
+            var regular = showSeasons.filter(function(s) { return s > 0; });
+            if (regular.length) return regular;
+        }
+        var named = parseSeasonList(card.getAttribute('data-batch-seasons'));
+        return named.length ? named : [episodeSeason];
+    }
+
+    // Explains the current choice in one sentence, or returns an empty text.
+    function batchSelectionNote(card, selected, showSeasons) {
+        if (!selected.length) {
+            var named = parseSeasonList(card.getAttribute('data-batch-seasons'));
+            var known = named.filter(function(s) { return showSeasons.indexOf(s) !== -1; });
+            if (named.length && !known.length) {
+                return 'The title says season ' + named.join(', ') + ', which this show does not have. Pick a season only if you are sure.';
+            }
+            return 'Pick at least one season to download the pack.';
+        }
+        var startEp = parseInt(card.getAttribute('data-batch-start-ep') || '0', 10) || 0;
+        var endEp = parseInt(card.getAttribute('data-batch-end-ep') || '0', 10) || 0;
+        if (selected.length === 1 && endEp > 0) {
+            return 'Only episodes ' + startEp + ' to ' + endEp + ' of this season will be added.';
+        }
+        if (card.getAttribute('data-batch-all-seasons') === 'true') {
+            return 'The title says this is the complete series. Untick any season you do not want.';
+        }
+        if (!card.getAttribute('data-batch-seasons')) {
+            return 'The title does not say which seasons are included. Please check before downloading.';
+        }
+        return '';
+    }
+
     function openBatchConfirmDialog(btn, episodeId, card) {
         closeBatchConfirmDialog();
 
@@ -393,16 +442,27 @@
 
         var header = document.createElement('div');
         header.className = 'batch-confirm-header';
-        header.textContent = 'Batch / season pack detected';
+        header.textContent = 'Season Pack Detected';
 
         var body = document.createElement('div');
         body.className = 'batch-confirm-body';
-        body.textContent = 'This release appears to be a Batch / Season Pack containing multiple episodes. Do you want to download it as a batch for the season, or only for this single episode?';
+        body.textContent = 'This download has more than one episode. Pick the seasons you want to add to your library, or get only this episode.';
 
         var releaseBox = document.createElement('div');
         releaseBox.className = 'batch-confirm-release';
         releaseBox.textContent = releaseTitle;
         body.appendChild(releaseBox);
+
+        var seasonsTitle = document.createElement('div');
+        seasonsTitle.className = 'batch-confirm-seasons-title';
+        seasonsTitle.textContent = 'Seasons to Add';
+        var seasonsBox = document.createElement('div');
+        seasonsBox.setAttribute('aria-label', 'Seasons to add');
+        var note = document.createElement('div');
+        note.className = 'batch-confirm-note';
+        body.appendChild(seasonsTitle);
+        body.appendChild(seasonsBox);
+        body.appendChild(note);
 
         var actions = document.createElement('div');
         actions.className = 'batch-confirm-actions';
@@ -425,11 +485,21 @@
         var batchBtn = document.createElement('button');
         batchBtn.type = 'button';
         batchBtn.className = 'btn btn-sm btn-warning';
-        batchBtn.textContent = 'Download as Batch';
         batchBtn.onclick = function() {
+            var seasons = picker.get();
             closeBatchConfirmDialog();
-            executeDownloadEpisode(btn, episodeId, true);
+            executeDownloadEpisode(btn, episodeId, true, seasons);
         };
+
+        var modal = document.getElementById('modal-container');
+        var showSeasons = parseSeasonList(modal.getAttribute('data-show-seasons'));
+        var episodeSeason = parseInt(modal.getAttribute('data-episode-season'), 10);
+        var picker = window.createSeasonPicker(seasonsBox, showSeasons, function(selected) {
+            batchBtn.disabled = selected.length === 0;
+            batchBtn.textContent = selected.length > 1 ? 'Download ' + selected.length + ' Seasons' : 'Download Season';
+            note.textContent = batchSelectionNote(card, selected, showSeasons);
+        });
+        picker.set(suggestedBatchSeasons(card, showSeasons, episodeSeason));
 
         actions.appendChild(cancelBtn);
         actions.appendChild(singleBtn);
@@ -451,7 +521,7 @@
         executeDownloadEpisode(btn, episodeId, false);
     }
 
-    function executeDownloadEpisode(btn, episodeId, asBatch) {
+    function executeDownloadEpisode(btn, episodeId, asBatch, batchSeasons) {
         btn.classList.add('loading');
         btn.disabled = true;
 
@@ -464,7 +534,7 @@
             infoUrl: card.getAttribute('data-info-url'),
             publishDate: card.getAttribute('data-publish-date'),
             asBatch: !!asBatch,
-            batchSeason: parseInt(card.getAttribute('data-batch-season') || '0', 10) || 0,
+            batchSeasons: batchSeasons || [],
             batchStartEp: parseInt(card.getAttribute('data-batch-start-ep') || '0', 10) || 0,
             batchEndEp: parseInt(card.getAttribute('data-batch-end-ep') || '0', 10) || 0
         };
@@ -586,13 +656,14 @@
          data-info-url="{{ .InfoUrl }}"
          data-publish-date="{{ .PublishDate }}"
          data-is-batch="{{ .IsBatch }}"
-         data-batch-season="{{ .BatchSeason }}"
+         data-batch-seasons="{{ .BatchSeasonsCSV }}"
+         data-batch-all-seasons="{{ .BatchAllSeasons }}"
          data-batch-start-ep="{{ .BatchStartEp }}"
          data-batch-end-ep="{{ .BatchEndEp }}">
         <div class="result-info">
             <div class="result-tags-row">
                 {{ if .IsBatch }}
-                    <span class="isr-tag tag-warning" title="Season Pack / Batch Torrent">BATCH{{ if gt .BatchEndEp 0 }} (E{{ printf "%02d" .BatchStartEp }}-E{{ printf "%02d" .BatchEndEp }}){{ else if gt .BatchSeason 0 }} (S{{ printf "%02d" .BatchSeason }}){{ end }}</span>
+                    <span class="isr-tag tag-warning" title="Season Pack / Batch Torrent">BATCH{{ if gt .BatchEndEp 0 }} (E{{ printf "%02d" .BatchStartEp }}-E{{ printf "%02d" .BatchEndEp }}){{ else if .BatchSeasonsLabel }} ({{ .BatchSeasonsLabel }}){{ end }}</span>
                 {{ end }}
                 {{ if .Metadata.ReleaseGroup }}
                     <span class="isr-tag tag-accent" title="Release group">{{ .Metadata.ReleaseGroup }}</span>
