@@ -249,8 +249,7 @@ func readBatchFolderSeason(dir string) batchFolderSeason {
 		if numberedFolder && wholeSeriesRe.MatchString(folder) {
 			return batchFolderSeason{unknown: true}
 		}
-		name := strings.TrimSpace(bracketTagRe.ReplaceAllString(folder, " "))
-		if numberedFolderRe.MatchString(name) && !mediaPartFolderRe.MatchString(name) {
+		if folderNumber(folder) > 0 {
 			numberedFolder = true
 		}
 	}
