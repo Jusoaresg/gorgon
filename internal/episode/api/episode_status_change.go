@@ -217,6 +217,10 @@ func (s *statusChange) discard(episodes []episodeModel.Episode, torrents map[int
 		}
 	}
 
+	// Nobody may pick one of these torrents between the check and the saved status.
+	unlockClient := concurrency.LockTorrentsInClient(hashes...)
+	defer unlockClient()
+
 	usedElsewhere := make(map[string]bool)
 	var toDelete []string
 	for _, hash := range hashes {
