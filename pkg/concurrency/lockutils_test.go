@@ -93,3 +93,49 @@ func TestTorrentHashLocker_TryLockCaseInsensitive(t *testing.T) {
 	}
 	unlock3()
 }
+
+func TestLockEpisodesWithin_TimesOutAndReleases(t *testing.T) {
+	unlockBusy := LockEpisode(9102)
+	if _, ok := LockEpisodesWithin(50*time.Millisecond, 9101, 9102); ok {
+		t.Fatalf("expected a busy episode to time out")
+	}
+	unlockFree, ok := TryLockEpisode(9101)
+	if !ok {
+		t.Fatalf("expected the free episode to be released after the timeout")
+	}
+	unlockFree()
+	unlockBusy()
+
+	unlock, ok := LockEpisodesWithin(time.Second, 9102, 9101, 9102)
+	if !ok {
+		t.Fatalf("expected repeated IDs to lock once")
+	}
+	unlock()
+}
+
+// A batch import holds one episode while it waits for the next one.
+func TestLockEpisodesWithin_DoesNotDeadlockWithBatchImport(t *testing.T) {
+	unlockTrigger := LockEpisode(9202)
+	locked := make(chan bool, 1)
+	go func() {
+		unlock, ok := LockEpisodesWithin(5*time.Second, 9201, 9202)
+		if ok {
+			unlock()
+		}
+		locked <- ok
+	}()
+	time.Sleep(50 * time.Millisecond)
+
+	sibling := make(chan func(), 1)
+	go func() { sibling <- LockEpisode(9201) }()
+	select {
+	case unlock := <-sibling:
+		unlock()
+	case <-time.After(2 * time.Second):
+		t.Fatalf("batch import could not lock the sibling episode")
+	}
+	unlockTrigger()
+	if !<-locked {
+		t.Fatalf("expected the group lock after the import finished")
+	}
+}
