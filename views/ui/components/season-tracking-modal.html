@@ -19,7 +19,7 @@
             <form 
                 id="episode-tracking-form" 
                 hx-post="/api/v1/database/show/episode/status" 
-                hx-vals='{"episode_ids": [{{ range $i, $id := .EpisodeIds }}{{ if $i }},{{ end }}{{ $id }}{{ end }}]}'
+                hx-vals='{"episode_ids": [{{ range $i, $id := .EpisodeIds }}{{ if $i }},{{ end }}{{ $id }}{{ end }}], "keep_existing": true}'
                 hx-include=".tracking-option input:checked"
                 hx-ext="json-enc-custom"
                 parse-types="true"

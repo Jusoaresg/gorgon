@@ -1781,6 +1781,10 @@ const docTemplate = `{
                         "type": "integer"
                     }
                 },
+                "keep_existing": {
+                    "description": "KeepExisting only matters when Tracking is \"wanted\". Episodes that are already\ndownloaded or downloading then keep their status, torrent and files. Without\nit, \"wanted\" discards the current download so another one can be found.",
+                    "type": "boolean"
+                },
                 "tracking": {
                     "type": "string"
                 }
