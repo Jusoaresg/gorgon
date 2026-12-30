@@ -288,6 +288,14 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 		)
 
 		if shouldBlacklist {
+			// Siblings are updated below, so keep status changes on them out until this is done.
+			if !hashLocked {
+				unlockHash, acquired := concurrency.TryLockTorrentHash(episodeTorrent.Hash)
+				if !acquired {
+					return nil
+				}
+				defer unlockHash()
+			}
 			existingContents, _ := episodeContentRepo.ListByEpisodeId(ep.ID)
 			hasDownloadedFallback := episodeTorrent.HasPrevious() || len(existingContents) > 0
 
@@ -808,6 +816,11 @@ func importBatchTorrent(
 				unlock()
 				continue
 			}
+			// The user may have discarded this download and started another one meanwhile.
+			if freshTorrent, torrErr := episodeTorrentRepo.GetByEpisodeID(targetEp.ID); torrErr != nil || !strings.EqualFold(freshTorrent.Hash, targetTorrent.Hash) {
+				unlock()
+				continue
+			}
 			targetEp = freshEp
 		}
 
@@ -829,7 +842,8 @@ func importBatchTorrent(
 			if targetTorrent.HasPrevious() || len(existingContents) > 0 {
 				_ = restorePreviousDownloaded(&targetEp, targetTorrent, episodeRepo, episodeTorrentRepo)
 			} else {
-				_ = resetToSkipped(&targetEp, episodeRepo)
+				// Nobody chose to skip this episode, so let the next search look for it again.
+				_ = resetToWanted(&targetEp, episodeRepo)
 				_ = concurrency.WithWriteLock(safeDB.Write, func() error {
 					return episodeTorrentRepo.DeleteByEpisodeID(targetEp.ID)
 				})
@@ -1156,13 +1170,21 @@ func restorePreviousDownloaded(
 }
 
 func resetToSkipped(ep *model.Episode, episodeRepo *episodeRepository.EpisodeRepository) error {
+	return resetTracking(ep, model.TrackingSkipped, episodeRepo)
+}
+
+func resetToWanted(ep *model.Episode, episodeRepo *episodeRepository.EpisodeRepository) error {
+	return resetTracking(ep, model.TrackingWanted, episodeRepo)
+}
+
+func resetTracking(ep *model.Episode, tracking string, episodeRepo *episodeRepository.EpisodeRepository) error {
 	logger := config.GetLogger()
 	safeDB := config.GetSafeDB()
 
 	if err := concurrency.WithWriteLock(safeDB.Write, func() error {
-		ep.Tracking = model.TrackingSkipped
+		ep.Tracking = tracking
 		if err := episodeRepo.Update(*ep); err != nil {
-			logger.Error("failed to reset episode tracking to skipped", slog.Int64("episode_id", ep.ID), slog.String("error", err.Error()))
+			logger.Error("failed to reset episode tracking", slog.Int64("episode_id", ep.ID), slog.String("tracking", tracking), slog.String("error", err.Error()))
 			return err
 		}
 		return nil
@@ -1170,7 +1192,7 @@ func resetToSkipped(ep *model.Episode, episodeRepo *episodeRepository.EpisodeRep
 		return err
 	}
 
-	episode.EmitEpisodeTrackingUpdatedEvent(ep.ID, model.TrackingSkipped, "")
+	episode.EmitEpisodeTrackingUpdatedEvent(ep.ID, tracking, "")
 
 	return nil
 }
