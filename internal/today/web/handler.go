@@ -27,28 +27,15 @@ type SetupStep struct {
 	ActionText string
 }
 
-type ArrivedItem struct {
-	ShowID        int64
-	ShowName      string
-	EpisodeID     int64
-	EpisodeCode   string
-	EpisodeName   string
-	BackdropURL   string
-	PosterURL     string
-	ArrivedAtText string
-	ReleaseTitle  string
-	EventType     string
-}
-
 type AttentionItem struct {
-	Kind        string // "service", "failed_import", "missing_episode"
-	Severity    string // "danger", "warning"
-	Title       string
-	Detail      string
-	ActionText  string
-	ActionURL   string
-	EpisodeID   int64 // non-zero for inline HTMX "Search Again"
-	ShowID      int64
+	Kind       string // "service", "failed_import", "missing_episode"
+	Severity   string // "danger", "warning"
+	Title      string
+	Detail     string
+	ActionText string
+	ActionURL  string
+	EpisodeID  int64 // non-zero for inline HTMX "Search Again"
+	ShowID     int64
 }
 
 type UpcomingEpisode struct {
@@ -159,52 +146,31 @@ func (h *Handler) TodayRoute(c echo.Context) error {
 	}
 	showSetup := setupDone < len(steps)
 
-	// 2. Band 1: Arrived (recently imported / upgraded in last 7 days)
-	arrived := make([]ArrivedItem, 0, 8)
+	// 2. Band 1: Arrived (imported or upgraded in the last 7 days, one card per show and day)
+	var arrived []ArrivedItem
 	if h.History != nil {
-		events, _, listErr := h.History.List(historyModel.ListFilter{
-			Limit: 30,
-		})
-		if listErr == nil {
-			cutoff := now.Add(-7 * 24 * time.Hour).Unix()
-			seenEp := make(map[int64]bool)
-			for _, ev := range events {
-				if ev.EventType != historyModel.EventImported && ev.EventType != historyModel.EventUpgraded {
-					continue
-				}
-				ts := ev.EffectiveTimestamp()
-				if ts < cutoff {
-					continue
-				}
-				if ev.EpisodeID > 0 && seenEp[ev.EpisodeID] {
-					continue
-				}
-				seenEp[ev.EpisodeID] = true
-
-				item := ArrivedItem{
-					ShowID:        ev.ShowID,
-					ShowName:      ev.ShowName,
-					EpisodeID:     ev.EpisodeID,
-					EpisodeCode:   ev.EpisodeCode(),
-					ArrivedAtText: formatHumanTime(ts, now),
-					ReleaseTitle:  ev.ReleaseTitle,
-					EventType:     ev.EventType,
-				}
-				if agg, ok := showByID[ev.ShowID]; ok {
-					item.BackdropURL = agg.Show.ImageOriginal
-					item.PosterURL = agg.Show.ImageMedium
-					if item.BackdropURL == "" {
-						item.BackdropURL = agg.Show.ImageMedium
-					}
-					for _, ep := range agg.Episodes {
-						if ep.ID == ev.EpisodeID {
-							item.EpisodeName = ep.Name
-							break
-						}
-					}
-				}
-				arrived = append(arrived, item)
-				if len(arrived) >= 6 {
+		var arrivedEvents []historyModel.ActivityEvent
+		for _, eventType := range []string{historyModel.EventImported, historyModel.EventUpgraded} {
+			events, _, listErr := h.History.List(historyModel.ListFilter{EventType: eventType, Limit: arrivedMaxEvents})
+			if listErr == nil {
+				arrivedEvents = append(arrivedEvents, events...)
+			}
+		}
+		arrived = groupArrived(arrivedEvents, now)
+		for i := range arrived {
+			item := &arrived[i]
+			agg, ok := showByID[item.ShowID]
+			if !ok {
+				continue
+			}
+			item.BackdropURL = agg.Show.ImageOriginal
+			item.PosterURL = agg.Show.ImageMedium
+			if item.EpisodeCount > 1 {
+				continue
+			}
+			for _, ep := range agg.Episodes {
+				if ep.ID == item.firstEpisodeID {
+					item.EpisodeName = ep.Name
 					break
 				}
 			}

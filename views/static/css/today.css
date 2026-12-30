@@ -69,12 +69,6 @@
     color: var(--text);
 }
 
-.band-subtitle {
-    font-size: 0.84rem;
-    color: var(--text-2);
-    margin-top: 0.1rem;
-}
-
 .band-link {
     font-size: 0.8125rem;
     color: var(--text-2);
@@ -183,11 +177,11 @@
     color: var(--text-2);
 }
 
-/* Band 1: Arrived (Fanart Cards) */
+/* Band 1: Arrived (compact poster rows) */
 .arrived-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-    gap: 1rem;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
+    gap: 0.75rem;
 }
 
 .arrived-card {
@@ -198,65 +192,61 @@
     text-decoration: none;
     color: inherit;
     display: flex;
-    flex-direction: column;
-    transition: border-color 0.14s ease, transform 0.14s ease, background-color 0.14s ease;
+    min-width: 0;
+    transition: border-color 0.14s ease, background-color 0.14s ease;
 }
 
 .arrived-card:hover {
     border-color: var(--accent-border);
     background-color: var(--surface-2);
-    transform: translateY(-1px);
 }
 
-.arrived-art {
-    position: relative;
-    aspect-ratio: 16 / 9;
+.arrived-poster {
+    flex: 0 0 60px;
+    height: 88px;
     background-color: var(--surface-3);
-    overflow: hidden;
 }
 
-.arrived-art img {
+.arrived-poster img {
     width: 100%;
     height: 100%;
     object-fit: cover;
     display: block;
 }
 
-.arrived-art-fade {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(to top, var(--surface) 0%, transparent 55%);
-}
-
-.arrived-ep-badge {
-    position: absolute;
-    left: 0.65rem;
-    bottom: 0.55rem;
-    padding: 0.14rem 0.45rem;
-    border-radius: var(--radius-sm);
-    background: rgba(18, 17, 19, 0.88);
-    border: 1px solid var(--accent-border);
-    color: var(--accent);
-    font-size: 0.72rem;
-    font-weight: 600;
-}
-
 .arrived-body {
-    padding: 0.75rem 0.9rem 0.85rem;
+    flex: 1;
+    min-width: 0;
+    padding: 0.5rem 0.85rem;
     display: flex;
     flex-direction: column;
-    gap: 0.2rem;
+    justify-content: center;
+    gap: 0.15rem;
 }
 
 .arrived-show-title {
     font-family: var(--font);
     font-variation-settings: var(--type-title);
-    font-size: 1.05rem;
+    font-size: 0.96rem;
     font-weight: 700;
     color: var(--text);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+.arrived-ep {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.arrived-ep-code {
+    flex-shrink: 0;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--accent);
 }
 
 .arrived-ep-title {
@@ -268,10 +258,11 @@
 }
 
 .arrived-meta {
-    margin-top: 0.35rem;
+    margin-top: 0.15rem;
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 0.5rem;
     font-size: 0.75rem;
     color: var(--text-2);
 }

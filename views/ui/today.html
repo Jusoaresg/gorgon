@@ -22,10 +22,7 @@
     {{ if $data.ShowSetup }}
     <section class="today-band setup-checklist" aria-label="Setup checklist">
         <div class="band-header">
-            <div>
-                <h2 class="band-title">Finish setting up Gorgon</h2>
-                <p class="band-subtitle">Complete these steps to start watching your library automatically.</p>
-            </div>
+            <h2 class="band-title">Finish setting up Gorgon</h2>
             <span class="setup-progress-pill mono">{{ $data.SetupDone }} / {{ $data.SetupTotal }}</span>
         </div>
         <div class="setup-steps-grid">
@@ -54,10 +51,7 @@
     <!-- Band 1: Arrived (Chegou) -->
     <section class="today-band" aria-label="Arrived">
         <div class="band-header">
-            <div>
-                <h2 class="band-title">Arrived</h2>
-                <p class="band-subtitle">New episodes ready to watch from the past 7 days</p>
-            </div>
+            <h2 class="band-title">Arrived</h2>
             <a href="/history?event_type=imported" class="band-link">Full history →</a>
         </div>
 
@@ -65,21 +59,22 @@
         <div class="arrived-grid">
             {{ range $data.Arrived }}
             <a href="/show/{{ .ShowID }}" class="arrived-card">
-                <div class="arrived-art">
-                    {{ if .BackdropURL }}
-                    <img src="{{ .BackdropURL }}" alt="{{ .ShowName }}" loading="lazy">
+                <div class="arrived-poster">
+                    {{ if .PosterURL }}
+                    <img src="{{ .PosterURL }}" alt="" loading="lazy">
+                    {{ else if .BackdropURL }}
+                    <img src="{{ .BackdropURL }}" alt="" loading="lazy">
                     {{ end }}
-                    <div class="arrived-art-fade"></div>
-                    <span class="arrived-ep-badge mono">{{ .EpisodeCode }}</span>
                 </div>
                 <div class="arrived-body">
                     <h3 class="arrived-show-title">{{ .ShowName }}</h3>
-                    {{ if .EpisodeName }}
-                    <p class="arrived-ep-title">{{ .EpisodeName }}</p>
-                    {{ end }}
+                    <p class="arrived-ep">
+                        <span class="arrived-ep-code mono">{{ .EpisodeCode }}</span>
+                        {{ if gt .EpisodeCount 1 }}<span class="arrived-ep-title">{{ .EpisodeCount }} episodes</span>{{ else if .EpisodeName }}<span class="arrived-ep-title">{{ .EpisodeName }}</span>{{ end }}
+                    </p>
                     <div class="arrived-meta mono">
                         <span>{{ .ArrivedAtText }}</span>
-                        {{ if eq .EventType "upgraded" }}
+                        {{ if .Upgraded }}
                         <span class="arrived-upgraded">Upgraded</span>
                         {{ end }}
                     </div>
@@ -99,10 +94,7 @@
     {{ if $data.NeedsYou }}
     <section class="today-band needs-you-band" aria-label="Needs you">
         <div class="band-header">
-            <div>
-                <h2 class="band-title">Needs you</h2>
-                <p class="band-subtitle">Only items that require attention or a retry</p>
-            </div>
+            <h2 class="band-title">Needs you</h2>
             <span class="needs-count mono">{{ len $data.NeedsYou }}</span>
         </div>
 
@@ -140,10 +132,7 @@
     <!-- Band 3: Coming Up (Vem aí) -->
     <section class="today-band" aria-label="Coming up">
         <div class="band-header">
-            <div>
-                <h2 class="band-title">Coming up</h2>
-                <p class="band-subtitle">Monitored episodes airing over the next 7 days</p>
-            </div>
+            <h2 class="band-title">Coming up</h2>
             <a href="/calendar" class="band-link">Full calendar →</a>
         </div>
 
