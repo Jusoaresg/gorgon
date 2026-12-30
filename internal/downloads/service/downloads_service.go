@@ -283,7 +283,7 @@ func (s *DownloadsService) EnrichBatchProgress(
 		}
 
 		videos, _ := utils.FilterAllMediaContents(rawContents)
-		videos = leaveOutUnclearSeasons(videos, epInfo, showCfg.mappings)
+		videos = s.leaveOutUnclearSeasons(videos, epInfo, showCfg.mappings)
 		bestByEp := matchBatchVideoProgress(videos, epInfo.BatchEpisodes, showCfg.showType, showCfg.mappings)
 		if len(bestByEp) == 0 && showCfg.showType != "anime" {
 			bestByEp = matchBatchVideoProgress(videos, epInfo.BatchEpisodes, "anime", showCfg.mappings)
@@ -303,7 +303,7 @@ func (s *DownloadsService) EnrichBatchProgress(
 }
 
 // leaveOutUnclearSeasons drops the videos the import will not use because their season is unknown.
-func leaveOutUnclearSeasons(videos []epContentModel.EpisodeContent, epInfo *EpisodeInfo, mappings []filter.SeasonMapping) []epContentModel.EpisodeContent {
+func (s *DownloadsService) leaveOutUnclearSeasons(videos []epContentModel.EpisodeContent, epInfo *EpisodeInfo, mappings []filter.SeasonMapping) []epContentModel.EpisodeContent {
 	episodes := make([]filter.PackEpisode, 0, len(epInfo.BatchEpisodes))
 	for _, ep := range epInfo.BatchEpisodes {
 		episodes = append(episodes, filter.PackEpisode{Season: ep.Season, Number: ep.Number})
@@ -312,7 +312,13 @@ func leaveOutUnclearSeasons(videos []epContentModel.EpisodeContent, epInfo *Epis
 	for _, v := range videos {
 		names = append(names, v.Name)
 	}
-	unclear := filter.UnclearSeasonFiles(names, nil, filter.PackReleaseSeasons(epInfo.Title, episodes, mappings))
+	if s.db != nil && filter.DetectBatch(epInfo.Title).AllSeasons {
+		var showEpisodes []filter.PackEpisode
+		if err := s.db.Select(&showEpisodes, "SELECT season, number FROM episodes WHERE show_id = ?", epInfo.ShowID); err == nil {
+			episodes = append(episodes, showEpisodes...)
+		}
+	}
+	unclear := filter.UnclearSeasonFiles(names, epInfo.Title, episodes, mappings)
 	return slices.DeleteFunc(videos, func(v epContentModel.EpisodeContent) bool { return unclear[v.Name] })
 }
 

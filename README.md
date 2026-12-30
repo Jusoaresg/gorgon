@@ -302,7 +302,7 @@ Mappings are used in manual and automatic search, the RSS worker, batch imports,
 
 - Releases containing multiple episodes (season packs, `01-12` ranges, etc.) are detected and highlighted in interactive search, with a confirmation before downloading.
 - **Several Seasons in One Download**: Packs such as `S01-S03`, `Seasons 1 to 3`, `S01+S02` or `Complete Series` are recognized. Interactive search shows which seasons the pack covers, and you choose which ones to add before downloading. The Add Magnet form has the same season choice.
-- **Files Go to the Right Season**: The season comes from the file name (`S02E05`) or from its folder (`Season 2`, `S02`). In a pack with several seasons, a file is left out instead of being guessed when its season is unclear, such as `Show 2/Show - 05.mkv`.
+- **Files Go to the Right Season**: The season comes from the file name (`S02E05`) or from its folder (`Season 2`, `S02`, `Season Two`). In a pack with several seasons, a file that does not say its season is left out instead of being guessed.
 - Packs numbered from the first to the last episode with no season (for example `01-48` across several seasons) are not split into seasons yet.
 - When a batch torrent completes, every matching episode is imported. Imports run incrementally and sequentially, with expandable progress in the UI.
 - Batch torrents are grouped on the Downloads page.

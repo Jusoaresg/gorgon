@@ -97,6 +97,9 @@ func TestDetectBatch_Seasons(t *testing.T) {
 		{"Show S00-S02", []int{1, 2}, false},
 		{"Show S01E01-S03E12", []int{1, 2, 3}, false},
 		{"Show S01-S03 Complete Series", []int{1, 2, 3}, false},
+		{"Show Seasons 1, 3-5", []int{1, 3, 4, 5}, false},
+		{"Show S01 Cour 2 + S02", []int{1, 2}, false},
+		{"Show S01 + S02 Cour 2", []int{1, 2}, false},
 		{"Show Complete Series", nil, true},
 		{"Show.Complete.Collection.1080p", nil, true},
 		{"Show Complete [BD 1080p]", nil, false},
@@ -146,6 +149,18 @@ func TestDetectBatch_DoesNotInventSeasons(t *testing.T) {
 		assert.Equal(t, []int{season}, got.Seasons, title)
 	}
 
+	// A number after one season starts an episode range, not a list of seasons.
+	for title, want := range map[string]BatchRelease{
+		"Friends S02, 13-24 [1080p]":               {IsBatch: true, Seasons: []int{2}, StartEp: 13, EndEp: 24},
+		"My Hero Academia Season 2, 13-25 [1080p]": {IsBatch: true, Seasons: []int{2}, StartEp: 13, EndEp: 25},
+		"Show S02 & 13-24":                         {IsBatch: true, Seasons: []int{2}, StartEp: 13, EndEp: 24},
+		"Show S01+S02, 13-24":                      {IsBatch: true, Seasons: []int{1, 2}},
+		"Show Season 2, 13 [1080p]":                {IsBatch: true, Seasons: []int{2}},
+		"Show Season 1 Part 1+2 [1080p]":           {IsBatch: true, Seasons: []int{1}},
+	} {
+		assert.Equal(t, want, DetectBatch(title), title)
+	}
+
 	sameSeason := DetectBatch("Show S01E01-S01E12 1080p")
 	assert.Equal(t, BatchRelease{IsBatch: true, Seasons: []int{1}, StartEp: 1, EndEp: 12}, sameSeason)
 }
@@ -168,6 +183,44 @@ func TestResolveBatchRelease_MapsEverySeason(t *testing.T) {
 		BatchRelease{IsBatch: true, Seasons: []int{2}, StartEp: 13, EndEp: 24},
 		ResolveBatchRelease("Show 2nd Season Part 2 [01-12]", sameSeasonParts))
 	assert.True(t, ResolveBatchRelease("Show Complete Series", sameSeasonParts).AllSeasons)
+}
+
+func TestResolveBatchRelease_KeepsThePartOfEachSeason(t *testing.T) {
+	cours := []SeasonMapping{
+		{TVMazeSeason: 3, ReleaseSeason: 2, ReleasePart: 1, ReleaseStartEpisode: 1},
+		{TVMazeSeason: 4, ReleaseSeason: 2, ReleasePart: 2, ReleaseStartEpisode: 1},
+	}
+	for title, want := range map[string][]int{
+		"Show S01 + S02 Cour 2":              {1, 4},
+		"Show S01 + S02 Cour 1":              {1, 3},
+		"Show S02 Cour 2 + S05":              {4, 5},
+		"Show S02 2nd Cour + S05":            {4, 5},
+		"Show S02 Part II + S05":             {4, 5},
+		"Show S02 Cour 1 + S02 Cour 2 + S05": {3, 4, 5},
+		"Show S02 Cour 1 & 2 + S05":          {3, 4, 5},
+		"Show S02 Cour 2":                    {4},
+	} {
+		assert.Equal(t, want, ResolveBatchRelease(title, cours).Seasons, title)
+	}
+	// Without a rule for the part, the season keeps its number.
+	assert.Equal(t, []int{1, 7}, ResolveBatchRelease("Show S01 + S07 Part 2", cours).Seasons)
+	assert.Equal(t, []int{1, 2}, ResolveBatchRelease("Show S01 + S02 Part 2", nil).Seasons)
+
+	// The part in the name of the pack belongs to one season, not to every file.
+	partOne := []SeasonMapping{{TVMazeSeason: 1, StartEpisode: 1, EndEpisode: 12, ReleaseSeason: 1, ReleasePart: 1, ReleaseStartEpisode: 1}}
+	assert.True(t, MatchBatchFileToEpisodeWithMappings("Show S01 + S02 Cour 2/Show S01 Cour 1/Show - 05.mkv", 1, 5, "anime", partOne))
+	assert.False(t, MatchBatchFileToEpisodeWithMappings("Show S01 + S02 Cour 2/Show S02 Cour 2/Show - 05.mkv", 1, 5, "anime", partOne))
+}
+
+func TestMatchBatchFileToEpisode_SeasonInWords(t *testing.T) {
+	for folder, season := range map[string]int{
+		"Season One": 1, "Season Two": 2, "season.three": 3, "Second Season": 2, "Show - The Fourth Season": 4,
+	} {
+		for s := 1; s <= 4; s++ {
+			assert.Equal(t, s == season, MatchBatchFileToEpisode("Show/"+folder+"/Show - 05.mkv", s, 5, "anime"), "%s as season %d", folder, s)
+		}
+	}
+	assert.True(t, MatchBatchFileToEpisode("Show/Season Onerous/Show - 05.mkv", 1, 5, "anime"))
 }
 
 func BenchmarkMatchBatchFileToEpisode(b *testing.B) {
