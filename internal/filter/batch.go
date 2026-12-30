@@ -20,10 +20,6 @@ var (
 	// Standard season + episode range: S01E01-E12, S01E01-12, S01E01~E12, S01E01~12, S01.E01-E12
 	batchSeasonEpRangeRe = regexp.MustCompile(`(?i)\b[sS](\d{1,2})[\s._\-]?[eE](\d{1,3})\s*[-–—~]\s*[eE]?(\d{1,3})\b`)
 
-	// Multi-season range: S01-S02, S01-02, S01~S03, Season 1-3, Seasons 1-3, Season 1 - Season 3
-	// Avoid matching "Season 2 - 03" (where " - " separates season from an anime episode number).
-	batchMultiSeasonRe = regexp.MustCompile(`(?i)(?:\b[sS](\d{1,2})(?:\s*[-–—~]\s*[sS]|[-–—~])(\d{1,2})\b|\bseasons?[\s._\-]*(\d{1,2})(?:\s*[-–—~]\s*season[\s._\-]*|[-–—~]|\s*~\s*)(\d{1,2})\b)`)
-
 	// Explicit episode-word range: E01-E12, E01-12, Ep 01-12, Episode 01-12, Episodes 01~12
 	batchEpWordRangeRe = regexp.MustCompile(`(?i)\b(?:[eE]|ep\.?|episodes?)[\s._\-]*(\d{1,4})\s*[-–—~]\s*(?:[eE]|ep\.?|episodes?)?[\s._\-]*(\d{1,4})\b`)
 
@@ -90,10 +86,19 @@ func cleanBatchNoise(s string) string {
 //   - isBatch: true if the release is a batch or season pack
 //   - season: detected season number (0 if not explicitly specified)
 //   - startEp, endEp: detected episode range (0, 0 if not an explicit episode range)
+//
+// It only reports the first season of a pack. Use DetectBatch to get all of them.
 func IsBatchRelease(title string) (isBatch bool, season int, startEp int, endEp int) {
+	batch := DetectBatch(title)
+	return batch.IsBatch, batch.FirstSeason(), batch.StartEp, batch.EndEp
+}
+
+// DetectBatch detects whether a release title is a batch, season pack or episode range,
+// and which seasons and episodes it covers.
+func DetectBatch(title string) BatchRelease {
 	sanitized := sanitizeTitleForBatch(title)
 	if sanitized == "" {
-		return false, 0, 0, 0
+		return BatchRelease{}
 	}
 
 	cleaned := cleanBatchNoise(sanitized)
@@ -105,23 +110,16 @@ func IsBatchRelease(title string) (isBatch bool, season int, startEp int, endEp 
 		ep1, _ := strconv.Atoi(m[2])
 		ep2, _ := strconv.Atoi(m[3])
 		if ep2 > ep1 {
-			return true, s, ep1, ep2
+			return batchOf(s, ep1, ep2)
 		}
 	}
 
-	// 2. Multi-season range: S01-S02, S01-02, Season 1-3
-	if m := batchMultiSeasonRe.FindStringSubmatch(cleaned); len(m) > 4 {
-		var s1, s2 int
-		if m[1] != "" && m[2] != "" {
-			s1, _ = strconv.Atoi(m[1])
-			s2, _ = strconv.Atoi(m[2])
-		} else if m[3] != "" && m[4] != "" {
-			s1, _ = strconv.Atoi(m[3])
-			s2, _ = strconv.Atoi(m[4])
-		}
-		if s1 > 0 && s2 > s1 {
-			return true, s1, 0, 0
-		}
+	// 2. Several seasons: S01E01-S03E12, S01-S03, S01-03, Seasons 1 to 3, S01+S02, Season 1 & 2
+	if batch, ok := detectCrossSeasonRange(sanitized); ok {
+		return batch
+	}
+	if seasons := detectSeasonSet(cleaned); seasons != nil {
+		return BatchRelease{IsBatch: true, Seasons: seasons}
 	}
 
 	// 3. Explicit episode word range: E01-E12, Ep 01-12, Episode 01-12
@@ -133,7 +131,7 @@ func IsBatchRelease(title string) (isBatch bool, season int, startEp int, endEp 
 			if hasExplicitSeason {
 				s = explicitSeason
 			}
-			return true, s, ep1, ep2
+			return batchOf(s, ep1, ep2)
 		}
 	}
 
@@ -146,7 +144,7 @@ func IsBatchRelease(title string) (isBatch bool, season int, startEp int, endEp 
 			if hasExplicitSeason {
 				s = explicitSeason
 			}
-			return true, s, 0, 0
+			return batchOf(s, 0, 0)
 		}
 	}
 
@@ -156,24 +154,25 @@ func IsBatchRelease(title string) (isBatch bool, season int, startEp int, endEp 
 		if hasExplicitSeason {
 			s = explicitSeason
 		}
-		return true, s, ep1, ep2
+		return batchOf(s, ep1, ep2)
 	}
 
 	// 6. Explicit batch / pack keywords: [Batch], (Batch), Complete, Season Pack, BD Box, etc.
 	if batchKeywordRe.MatchString(sanitized) {
-		s := 0
 		if hasExplicitSeason {
-			s = explicitSeason
+			return batchOf(explicitSeason, 0, 0)
 		}
-		return true, s, 0, 0
+		batch := batchOf(0, 0, 0)
+		batch.AllSeasons = wholeSeriesRe.MatchString(sanitized) && !hasSingleEpisodeIndicator(sanitized, cleaned)
+		return batch
 	}
 
 	// 7. Standalone season without any single-episode indicator (e.g. "Show.S01.1080p.BluRay", "Show Season 2 [1080p]")
 	if hasExplicitSeason && !hasSingleEpisodeIndicator(sanitized, cleaned) {
-		return true, explicitSeason, 0, 0
+		return batchOf(explicitSeason, 0, 0)
 	}
 
-	return false, 0, 0, 0
+	return BatchRelease{}
 }
 
 func extractBareEpisodeRange(cleaned string) (int, int, bool) {
@@ -326,36 +325,31 @@ func MatchBatchFileToEpisodeWithMappings(filePath string, season, episode int, s
 	hasBasePart := HasExplicitPart(base)
 
 	parentSeason := 0
+	if !hasBaseSeason {
+		folder := readBatchFolderSeason(filepath.Dir(normalized))
+		if folder.unknown {
+			return false
+		}
+		parentSeason = folder.season
+	} else if namesOnlyThePack(base) {
+		return false
+	}
+
 	parentPart := 0
-	if !hasBaseSeason || !hasBasePart {
+	if !hasBasePart {
 		dir := filepath.Dir(normalized)
 		for dir != "." && dir != "/" && dir != "" {
-			parent := filepath.Base(dir)
-			if parent != "" && parent != "." && parent != "/" {
-				if !hasBaseSeason && parentSeason == 0 {
-					if hasS, s := ExtractExplicitSeason(parent); hasS {
-						parentSeason = s
-					}
-				}
-				if !hasBasePart && parentPart == 0 {
-					if p, hasP := ExtractExplicitPartFromPath(parent); hasP {
-						parentPart = p
-					}
-				}
-				if (hasBaseSeason || parentSeason > 0) && (hasBasePart || parentPart > 0) {
-					break
-				}
-			}
-			nextDir := filepath.Dir(dir)
-			if nextDir == dir {
+			if p, hasP := ExtractExplicitPartFromPath(filepath.Base(dir)); hasP {
+				parentPart = p
 				break
 			}
-			dir = nextDir
+			dir = filepath.Dir(dir)
 		}
 	}
 
 	var prefixParts []string
 	if !hasBaseSeason && parentSeason > 0 {
+		base = expandBareEpisodeFile(base)
 		prefixParts = append(prefixParts, fmt.Sprintf("Season %d", parentSeason))
 	}
 	if !hasBasePart && parentPart > 0 {
