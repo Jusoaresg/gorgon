@@ -8,6 +8,28 @@
 
 Built in **Go** with a **HTML + HTMX** frontend, Gorgon allows users to automatically search, monitor, and organize episodes through a web interface. It integrates with torrent clients and indexers to automate the download and organization of content. Similar to projects like Sonarr or Pymedusa.
 
+![Today page with recently downloaded episodes](.github/screenshots/today.jpg)
+
+---
+
+## 📸 Screenshots
+
+| Library | Calendar |
+| --- | --- |
+| ![Library with posters and download progress for each show](.github/screenshots/shows.jpg) | ![Weekly calendar of aired and upcoming episodes](.github/screenshots/calendar.jpg) |
+| **Downloads** | **Interactive search** |
+| ![Downloads page with a season pack and two episodes in progress](.github/screenshots/downloads.jpg) | ![Interactive search results with scores and season packs](.github/screenshots/interactive-search.jpg) |
+
+**On the phone**
+
+<p>
+  <img src=".github/screenshots/mobile-today.jpg" alt="Today page on a phone" width="30%">
+  <img src=".github/screenshots/mobile-calendar.jpg" alt="Calendar on a phone" width="30%">
+  <img src=".github/screenshots/mobile-downloads.jpg" alt="Downloads page on a phone" width="30%">
+</p>
+
+<sub>Screenshots use a demo library with sample releases. Show artwork comes from TVMaze and belongs to its owners.</sub>
+
 ---
 
 ## 🧠 Key Features
@@ -20,7 +42,7 @@ Built in **Go** with a **HTML + HTMX** frontend, Gorgon allows users to automati
 - 🏷️ Custom aliases per show, searched alongside the canonical name
 - 🌸 **Anime support & auto-detection**: Automatic anime classification from genres, dedicated anime search patterns, absolute episode numbering (`- 12`, `Ep 12`, `[12]`), ordinal seasons (`2nd Season`), `Part` / `Cour` parsing, and CRC32 hash stripping
 - 🗺️ **Season mappings**: Map TVMaze seasons/episode ranges to how releases are actually named (different season, part, or episode offset). Used in search, RSS, and import
-- 📦 **Season packs & batches**: Detects batch releases, highlights them in interactive search, and imports every episode from a completed batch torrent
+- 📦 **Season packs & batches**: Detects batch releases, including packs with several seasons. You choose which seasons to add, and Gorgon imports the matching episodes when the torrent completes
 - ⬆️ **Upgrades**: Automatic score-based upgrades, and manual searches on downloaded episodes count as upgrades. A release you pick yourself (interactive search, magnet or manual import) is never replaced automatically. The previous release is restored if an upgrade is cancelled, stalls, or gets blacklisted
 - 🚫 **Blacklist**: Stalled releases are blacklisted automatically. Entries can be reviewed and removed in Settings or on the show page
 
@@ -39,7 +61,7 @@ Built in **Go** with a **HTML + HTMX** frontend, Gorgon allows users to automati
 - 💽 **Backup & restore**: Consistent SQLite backups on demand or on a schedule, with retention
 - 🩺 **Health page**: System checks (Prowlarr, qBittorrent, Telegram, disk space, background workers), issues on hover of the sidebar status, and on-demand background worker runs
 - 📜 **Activity history**: Snatches, imports, upgrades, blacklists, failures and deletions with filtering, plus a per-episode search timeline
-- 📝 File-based logging with a dedicated Logs page
+- 📝 **Logs page**: Live log stream with search and filters by level, component and time. Each show page links to its own logs, and logs can be exported for bug reports with credentials removed
 - 🧠 Background scheduler with graceful shutdown, periodic sync, cleanup, backup and update routines
 - ✈️ **Telegram bot**: Remote control without port forwarding (`/downloads`, `/shows`, `/wanted`, `/add`, `/history`, `/summary`) with a persistent 2x2 quick keyboard, slash-command autocomplete, release upgrade alerts (`Old → New` score & cutoff progress), and blacklist notifications
 
@@ -53,12 +75,6 @@ Built in **Go** with a **HTML + HTMX** frontend, Gorgon allows users to automati
 - ⚡ Live UI updates via WebSocket and Idiomorph DOM morphing (episode tracking buttons update in real time)
 - 💻 Responsive Web UI built with HTML + HTMX (mobile navigation drawer, fonts and front-end libraries served by Gorgon itself, no CDN needed)
 - 📖 Open API docs served at `/api/v1/docs` (Swagger)
-
----
-
-## 📸 Screenshots
-
-![Shows Page](https://i.imgur.com/fFum9P2.png)
 
 ---
 
@@ -173,9 +189,10 @@ Multi-architecture images are provided for `linux/amd64` and `linux/arm64`.
 
 | Variable | Description |
 | --- | --- |
-| `GORGON_PORT` | HTTP port (default `8080`) |
+| `GORGON_PORT` | HTTP port (default `8080` in the Docker image, `8181` when running the binary) |
 | `GORGON_DATA_DIR` | Single directory used for both config/database and base paths (takes precedence over `GORGON_BASE_DIR`) |
 | `GORGON_BASE_DIR` | Base path containing the `configs`, `downloads` and `shows` folders |
+| `GORGON_LOG_LEVEL` | Log level at startup: `ERROR`, `WARN`, `INFO` (default), `DEBUG` or `TRACE`. It can also be changed on the Logs page while Gorgon is running |
 | `IN_DOCKER` | Set to `true` to use the container layout (`/configs`, `/downloads`, `/shows`). Already set in the official image |
 
 ---
@@ -193,7 +210,7 @@ make build      # outputs ./tmp/main
 ./tmp/main
 ```
 
-Other useful targets: `make run` (run with `go run`), `make test`, `make lint`, `make docs` (regenerate Swagger). By default, data is stored under `./configs` in the working directory.
+Other useful targets: `make run` (run with `go run`), `make test`, `make lint`, `make docs` (regenerate Swagger). By default, Gorgon runs at `http://localhost:8181` and stores its data under `./configs` in the working directory.
 
 ---
 
@@ -357,7 +374,7 @@ Latest release: **v0.3.0**. Gorgon is under active development, but usable for p
 
 Current highlights: the filter engine (profiles, per-show patterns, scoring), anime auto-detection & absolute numbering, custom aliases, live UI updates via WebSocket, search → download → organize automation, and the Telegram bot.
 
-Unreleased on `main` (available in the `latest` image): season packs & batch imports, season mappings with Part/Cour support, magnet links, library scan, orphaned torrent management, seed cleanup, hardlink mode and naming templates, optional authentication, backup & restore, health checks, activity history, the Today page, command palette, and a reworked visual identity.
+Unreleased on `main` (available in the `latest` image): season packs & batch imports (including packs with several seasons), season mappings with Part/Cour support, magnet links, library scan, orphaned torrent management, seed cleanup, hardlink mode and naming templates, optional authentication, backup & restore, health checks, activity history, the new Logs page, the Today page, command palette, and a reworked visual identity.
 
 ---
 
@@ -374,6 +391,7 @@ What's done and what's planned next.
   - [X] Support anime auto-detection, absolute numbering, and CRC checksum stripping.
   - [X] Support standalone episode matching with Season 1 fallback.
   - [X] Detect season packs and batch releases.
+  - [X] Choose seasons when a pack covers more than one.
   - [X] Support per-show season mappings, ordinal seasons, and Part/Cour numbering.
   - [X] Manual upgrades with automatic restore of the previous release on failure.
   - [X] Blacklist management in the UI and API.
@@ -389,14 +407,13 @@ What's done and what's planned next.
   - [ ] Add a "Bulk Edit" feature for managing multiple shows at once.
 - **User Interface:**
   - [X] Create a "Calendar" page to display upcoming episode releases for tracked shows.
-  - [X] Persist the user's choice of Grid or List view on the shows page.
   - [X] Update episode buttons in real time via WebSocket.
   - [X] Configurable application timezone with localized calendar and release dates.
   - [X] Responsive mobile UI with drawer navigation and glassmorphic toast notifications.
   - [X] Today home screen with guided setup checklist.
   - [X] Command palette (`Ctrl+K`) with quick add.
 - **System & Management:**
-  - [X] Implement file-based logging with a dedicated page in the UI for viewing logs.
+  - [X] Logs page with live stream, search, filters and export.
   - [X] Periodic TVMaze sync every 6 hours with cleanup of unsnatched removed episodes.
   - [X] Centralized scheduler manager with graceful shutdown and context cancellation.
   - [X] Optional Web UI authentication and API key.
@@ -414,7 +431,7 @@ What's done and what's planned next.
 - **Indexers:**
   - [ ] Add support for Jackett as an alternative to Prowlarr.
 - **Automation:**
-  - [ ] Make the RSS feed worker honor filter profiles and per-show search patterns.
+  - [X] Make the RSS feed worker honor filter profiles.
 
 ### 🧪 Development & DevOps
 - **Testing:**
