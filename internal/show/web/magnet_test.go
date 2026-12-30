@@ -3,13 +3,19 @@ package web
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"testing"
+	"time"
 
+	prowlarrSchema "github.com/jusoaresg/gorgon/external/prowlarr/schema"
+	blacklistModel "github.com/jusoaresg/gorgon/internal/blacklist/model"
+	blacklistRepository "github.com/jusoaresg/gorgon/internal/blacklist/repository"
 	episodeModel "github.com/jusoaresg/gorgon/internal/episode/model"
 	episodeRepository "github.com/jusoaresg/gorgon/internal/episode/repository"
+	episodeService "github.com/jusoaresg/gorgon/internal/episode/service"
 	episodeTorrentRepository "github.com/jusoaresg/gorgon/internal/episode_torrent/repository"
 	seasonRepository "github.com/jusoaresg/gorgon/internal/season/repository"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
@@ -17,6 +23,7 @@ import (
 	showSeasonMappingsRepository "github.com/jusoaresg/gorgon/internal/show_season_mappings/repository"
 	showSettingsModel "github.com/jusoaresg/gorgon/internal/show_settings/model"
 	showSettingsRepository "github.com/jusoaresg/gorgon/internal/show_settings/repository"
+	"github.com/jusoaresg/gorgon/pkg/concurrency"
 	"github.com/jusoaresg/gorgon/testutils"
 	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/assert"
@@ -277,4 +284,135 @@ func TestAddMagnetHTMX_SingleAndBatchModes(t *testing.T) {
 			assert.Equal(t, episodeModel.TrackingSnatched, ep.Tracking)
 		}
 	})
+}
+
+func postPickedMagnet(t *testing.T, h *Handler, showID int64, body addMagnetRequest) *httptest.ResponseRecorder {
+	t.Helper()
+	payload, err := json.Marshal(body)
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(payload))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := echo.New().NewContext(req, rec)
+	c.SetParamNames("id")
+	c.SetParamValues(strconv.FormatInt(showID, 10))
+	require.NoError(t, h.AddMagnetHTMX(c))
+	return rec
+}
+
+const (
+	pickedHash   = "3333333333333333333333333333333333333333"
+	pickedMagnet = "magnet:?xt=urn:btih:" + pickedHash + "&dn=My.Pick"
+)
+
+func trackDeletes(h *Handler) *[]string {
+	var deleted []string
+	h.AddTorrentFunc = func(string) error { return nil }
+	h.DeleteTorrentFunc = func(hash string, deleteFiles bool) error {
+		deleted = append(deleted, hash)
+		return nil
+	}
+	return &deleted
+}
+
+func TestAddMagnetHTMX_WaitsForAutomaticSearch(t *testing.T) {
+	h, showID, epIDs, epRepo, etRepo := setupMagnetTestHandler(t)
+	deleted := trackDeletes(h)
+	ep, err := epRepo.GetByID(epIDs[0])
+	require.NoError(t, err)
+
+	// The automatic search holds the episode while it talks to qBittorrent.
+	unlock := concurrency.LockEpisode(ep.ID)
+	done := make(chan int, 1)
+	go func() {
+		done <- postPickedMagnet(t, h, showID, addMagnetRequest{Magnet: pickedMagnet, Mode: "episode", EpisodeID: ep.ID}).Code
+	}()
+	select {
+	case <-done:
+		t.Fatal("magnet was added while the automatic search held the episode")
+	case <-time.After(100 * time.Millisecond):
+	}
+	require.NoError(t, episodeService.SnatchEpisode(&ep, prowlarrSchema.SearchResponse{Title: "Auto", InfoHash: "auto"}, 50))
+	unlock()
+
+	require.Equal(t, http.StatusOK, <-done)
+	et, err := etRepo.GetByEpisodeID(ep.ID)
+	require.NoError(t, err)
+	assert.Equal(t, pickedHash, et.Hash)
+	assert.True(t, et.IsManual)
+	assert.Equal(t, []string{"auto"}, *deleted)
+}
+
+func TestAddMagnetHTMX_BusyEpisodeAddsNothing(t *testing.T) {
+	h, showID, epIDs, _, _ := setupMagnetTestHandler(t)
+	added := false
+	h.AddTorrentFunc = func(string) error { added = true; return nil }
+	oldLimit := episodeService.ManualPickWaitLimit
+	episodeService.ManualPickWaitLimit = 50 * time.Millisecond
+	defer func() { episodeService.ManualPickWaitLimit = oldLimit }()
+	defer concurrency.LockEpisode(epIDs[1])()
+	blRepo := blacklistRepository.NewBlacklistRepository(h.DB)
+	_, err := blRepo.Create(blacklistModel.ReleaseBlacklist{ShowID: showID, InfoHash: pickedHash, ReleaseTitle: "My.Pick", CreatedAt: 1})
+	require.NoError(t, err)
+
+	assert.Equal(t, http.StatusConflict, postPickedMagnet(t, h, showID, addMagnetRequest{Magnet: pickedMagnet, Mode: "episode", EpisodeID: epIDs[1]}).Code)
+	assert.Equal(t, http.StatusConflict, postPickedMagnet(t, h, showID, addMagnetRequest{Magnet: pickedMagnet, Mode: "batch", Season: 1}).Code)
+	assert.False(t, added)
+	var blacklisted int
+	require.NoError(t, h.DB.Get(&blacklisted, "SELECT COUNT(*) FROM release_blacklist"))
+	assert.Equal(t, 1, blacklisted, "a rejected request must not change the blacklist")
+}
+
+func TestAddMagnetHTMX_SupersededTorrents(t *testing.T) {
+	setup := func(t *testing.T) (*Handler, int64, []episodeModel.Episode, *[]string, func(tracking string)) {
+		h, showID, epIDs, epRepo, _ := setupMagnetTestHandler(t)
+		eps, err := epRepo.GetAllByID(epIDs...)
+		require.NoError(t, err)
+		require.NoError(t, episodeService.SnatchBatchEpisodes(eps, prowlarrSchema.SearchResponse{Title: "Old", InfoHash: "old"}, 10, false))
+		setFirst := func(tracking string) {
+			ep, err := epRepo.GetByID(epIDs[0])
+			require.NoError(t, err)
+			ep.Tracking = tracking
+			require.NoError(t, epRepo.Update(ep))
+		}
+		return h, showID, eps, trackDeletes(h), setFirst
+	}
+
+	t.Run("kept while other episodes use it", func(t *testing.T) {
+		h, showID, eps, deleted, _ := setup(t)
+		require.Equal(t, http.StatusOK, postPickedMagnet(t, h, showID, addMagnetRequest{Magnet: pickedMagnet, Mode: "episode", EpisodeID: eps[0].ID}).Code)
+		assert.Empty(t, *deleted)
+	})
+	t.Run("removed once when a batch replaces every use", func(t *testing.T) {
+		h, showID, _, deleted, _ := setup(t)
+		require.Equal(t, http.StatusOK, postPickedMagnet(t, h, showID, addMagnetRequest{Magnet: pickedMagnet, Mode: "batch", Season: 1}).Code)
+		assert.Equal(t, []string{"old"}, *deleted)
+	})
+	t.Run("kept as fallback of a downloaded episode", func(t *testing.T) {
+		h, showID, _, deleted, setFirst := setup(t)
+		setFirst(episodeModel.TrackingDownloaded)
+		require.Equal(t, http.StatusOK, postPickedMagnet(t, h, showID, addMagnetRequest{Magnet: pickedMagnet, Mode: "batch", Season: 1}).Code)
+		assert.Empty(t, *deleted)
+	})
+}
+
+func TestAddMagnetHTMX_BlacklistChangesOnlyOnSuccess(t *testing.T) {
+	h, showID, epIDs, _, _ := setupMagnetTestHandler(t)
+	_, err := blacklistRepository.NewBlacklistRepository(h.DB).Create(blacklistModel.ReleaseBlacklist{ShowID: showID, InfoHash: pickedHash, ReleaseTitle: "My.Pick", CreatedAt: 1})
+	require.NoError(t, err)
+	count := func() (n int) {
+		require.NoError(t, h.DB.Get(&n, "SELECT COUNT(*) FROM release_blacklist"))
+		return n
+	}
+	for _, body := range []addMagnetRequest{
+		{Magnet: pickedMagnet, Mode: "episode", EpisodeID: epIDs[0]},
+		{Magnet: pickedMagnet, Mode: "batch", Season: 1},
+	} {
+		h.AddTorrentFunc = func(string) error { return errors.New("client offline") }
+		assert.Equal(t, http.StatusInternalServerError, postPickedMagnet(t, h, showID, body).Code)
+		assert.Equal(t, 1, count())
+	}
+	h.AddTorrentFunc = func(string) error { return nil }
+	assert.Equal(t, http.StatusOK, postPickedMagnet(t, h, showID, addMagnetRequest{Magnet: pickedMagnet, Mode: "episode", EpisodeID: epIDs[0]}).Code)
+	assert.Zero(t, count())
 }
