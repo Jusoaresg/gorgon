@@ -47,3 +47,30 @@ func TestTestTelegramConnection_MissingData(t *testing.T) {
 	err := TestTelegramConnection(c)
 	assert.NoError(t, err)
 }
+
+func TestTelegramHandlers_RejectMalformedToken(t *testing.T) {
+	chatID := "42"
+	handlers := map[string]echo.HandlerFunc{
+		"test":           TestTelegramConnection,
+		"detect-chat-id": DetectTelegramChatID,
+	}
+	for name, handle := range handlers {
+		for _, token := range []string{"not-a-token", "123:abc/../../evil", "123:abc?x=1", "@evil.com", "123:"} {
+			t.Run(name+" "+token, func(t *testing.T) {
+				body, err := json.Marshal(schema.TestTelegramRequest{
+					TelegramBotApiKey: &token,
+					TelegramChatID:    &chatID,
+				})
+				assert.NoError(t, err)
+
+				req := httptest.NewRequest(http.MethodPost, "/api/v1/telegram/"+name, bytes.NewReader(body))
+				req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+				rec := httptest.NewRecorder()
+
+				assert.NoError(t, handle(echo.New().NewContext(req, rec)))
+				assert.Equal(t, http.StatusBadRequest, rec.Code)
+				assert.Contains(t, rec.Body.String(), "BotFather")
+			})
+		}
+	}
+}
