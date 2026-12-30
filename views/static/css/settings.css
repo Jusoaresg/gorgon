@@ -129,6 +129,10 @@
     color: var(--text);
 }
 
+.section-header h3:last-child {
+    margin-bottom: 0;
+}
+
 .section-header p {
     font-size: 0.84rem;
     color: var(--text-2);
