@@ -469,3 +469,36 @@ func TestChangeEpisodeStatus_InvalidStatusTouchesNothing(t *testing.T) {
 		})
 	}
 }
+
+type pickingDeleter struct {
+	*fakeTorrentDeleter
+	onDelete func()
+}
+
+func (d *pickingDeleter) DeleteTorrents(hashes []string, deleteFile bool) error {
+	d.onDelete()
+	return d.fakeTorrentDeleter.DeleteTorrents(hashes, deleteFile)
+}
+
+// A pick of the same torrent must wait, or it would be saved and then deleted.
+func TestChangeEpisodeStatus_DiscardBlocksPickOfSameTorrent(t *testing.T) {
+	f := newStatusFixture(t)
+	id := f.episode(1, 1, "snatched", "single")
+	picked := make(chan struct{})
+	deleter := &pickingDeleter{fakeTorrentDeleter: f.qbit, onDelete: func() {
+		go func() {
+			concurrency.LockTorrentsInClient("SINGLE")()
+			close(picked)
+		}()
+		select {
+		case <-picked:
+			t.Error("the torrent could be picked while it was being deleted")
+		case <-time.After(100 * time.Millisecond):
+		}
+	}}
+	f.h.NewTorrentClient = func(*slog.Logger) (qbittorrentService.TorrentDeleter, error) { return deleter, nil }
+
+	require.Equal(t, http.StatusOK, f.change("wanted", id).Code)
+	f.requireDiscarded(id, "wanted")
+	<-picked
+}
