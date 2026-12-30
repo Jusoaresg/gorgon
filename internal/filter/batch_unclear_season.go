@@ -2,6 +2,7 @@ package filter
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -17,8 +18,8 @@ type PackEpisode struct {
 // is a guess, and a wrong one puts the video in the wrong episode, so those files are unclear.
 // The pack has several seasons when its title, its episodes or its files say so, as numbered by
 // the release. For a complete series, episodes must hold the whole show and not only what the
-// user chose.
-func UnclearSeasonFiles(files []string, title string, episodes []PackEpisode, mappings []SeasonMapping) map[string]bool {
+// user chose. Subtitles are checked too, but they do not tell how many seasons the pack has.
+func UnclearSeasonFiles(videos, subtitles []string, title string, episodes []PackEpisode, mappings []SeasonMapping) map[string]bool {
 	seasons := append([]int(nil), DetectBatch(title).Seasons...)
 	for _, ep := range episodes {
 		season := ep.Season
@@ -29,15 +30,15 @@ func UnclearSeasonFiles(files []string, title string, episodes []PackEpisode, ma
 	}
 
 	unclear := make(map[string]bool)
-	for _, file := range files {
+	for i, file := range slices.Concat(videos, subtitles) {
 		if IsExtraMediaFile(file) {
 			continue
 		}
 		season, named := batchFileSeason(file)
-		if named {
-			seasons = append(seasons, season)
-		} else {
+		if !named {
 			unclear[file] = true
+		} else if i < len(videos) {
+			seasons = append(seasons, season)
 		}
 	}
 	if len(regularSeasons(seasons)) < 2 {
@@ -49,7 +50,7 @@ func UnclearSeasonFiles(files []string, title string, episodes []PackEpisode, ma
 // batchFileSeason returns the season written in the file name or in one of its folders.
 func batchFileSeason(path string) (season int, named bool) {
 	path = strings.ReplaceAll(path, "\\", "/")
-	base := filepath.Base(path)
+	base := numberSeasons(filepath.Base(path))
 	if ok, s, _, _ := extractStandardSeasonEp(sanitizeReleaseName(base)); ok {
 		return s, true
 	}

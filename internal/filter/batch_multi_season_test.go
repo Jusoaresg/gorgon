@@ -100,6 +100,9 @@ func TestDetectBatch_Seasons(t *testing.T) {
 		{"Show Seasons 1, 3-5", []int{1, 3, 4, 5}, false},
 		{"Show S01 Cour 2 + S02", []int{1, 2}, false},
 		{"Show S01 + S02 Cour 2", []int{1, 2}, false},
+		{"Show S01 (Part 2) + S02 + S03", []int{1, 2, 3}, false},
+		{"Show S01 + S02 (Cour 2) + S03", []int{1, 2, 3}, false},
+		{"Show S01 + S02 [Cour 2] + S03 [1080p]", []int{1, 2, 3}, false},
 		{"Show Complete Series", nil, true},
 		{"Show.Complete.Collection.1080p", nil, true},
 		{"Show Complete [BD 1080p]", nil, false},
@@ -154,6 +157,7 @@ func TestDetectBatch_DoesNotInventSeasons(t *testing.T) {
 		"Friends S02, 13-24 [1080p]":               {IsBatch: true, Seasons: []int{2}, StartEp: 13, EndEp: 24},
 		"My Hero Academia Season 2, 13-25 [1080p]": {IsBatch: true, Seasons: []int{2}, StartEp: 13, EndEp: 25},
 		"Show S02 & 13-24":                         {IsBatch: true, Seasons: []int{2}, StartEp: 13, EndEp: 24},
+		"Show S02 & 13 to 24":                      {IsBatch: true, Seasons: []int{2}},
 		"Show S01+S02, 13-24":                      {IsBatch: true, Seasons: []int{1, 2}},
 		"Show Season 2, 13 [1080p]":                {IsBatch: true, Seasons: []int{2}},
 		"Show Season 1 Part 1+2 [1080p]":           {IsBatch: true, Seasons: []int{1}},
@@ -202,6 +206,15 @@ func TestResolveBatchRelease_KeepsThePartOfEachSeason(t *testing.T) {
 	} {
 		assert.Equal(t, want, ResolveBatchRelease(title, cours).Seasons, title)
 	}
+	for title, want := range map[string][]int{
+		"Show S02 (Cour 2) + S05 + S06":   {4, 5, 6},
+		"Show S01 + S02 (Cour 2) + S06":   {1, 4, 6},
+		"Show S01 + S02 [Cour 2] + S06":   {1, 4, 6},
+		"Show S01 + S05 + S02 (2nd Cour)": {1, 4, 5},
+		"Show S02 (Part 1 & 2) + S05":     {3, 4, 5},
+	} {
+		assert.Equal(t, want, ResolveBatchRelease(title, cours).Seasons, title)
+	}
 	// Without a rule for the part, the season keeps its number.
 	assert.Equal(t, []int{1, 7}, ResolveBatchRelease("Show S01 + S07 Part 2", cours).Seasons)
 	assert.Equal(t, []int{1, 2}, ResolveBatchRelease("Show S01 + S02 Part 2", nil).Seasons)
@@ -219,6 +232,10 @@ func TestMatchBatchFileToEpisode_SeasonInWords(t *testing.T) {
 		for s := 1; s <= 4; s++ {
 			assert.Equal(t, s == season, MatchBatchFileToEpisode("Show/"+folder+"/Show - 05.mkv", s, 5, "anime"), "%s as season %d", folder, s)
 		}
+	}
+	for _, file := range []string{"Show/Show Season Two - 05.mkv", "Show_Season_Two_-_05.mkv", "Show/Season 1/Show Second Season - 05.mkv"} {
+		assert.True(t, MatchBatchFileToEpisode(file, 2, 5, "anime"), file)
+		assert.False(t, MatchBatchFileToEpisode(file, 1, 5, "anime"), file)
 	}
 	assert.True(t, MatchBatchFileToEpisode("Show/Season Onerous/Show - 05.mkv", 1, 5, "anime"))
 }

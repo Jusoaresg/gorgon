@@ -60,16 +60,18 @@ var (
 	// A number followed by one of these counts something else: "Season 1 + 2 OVAs"
 	notASeasonCountRe = regexp.MustCompile(`(?i)^[\s.\-]*(?:ovas?|oads?|onas?|movies?|films?|specials?|sp|extras?|bonus|ep|eps|episodes?|parts?|cours?|dis[ck]s?|dvds?|bds?|gb|mb|bits?|fps)\b`)
 
-	// An episode range right after a number: "13-24", "13 ~ 24"
-	episodeRangeTailRe = regexp.MustCompile(`^\s*[-–—~]\s*\d`)
+	// An episode range right after a number: "13-24", "13 ~ 24", "13 to 24"
+	episodeRangeTailRe = regexp.MustCompile(`(?i)^(?:\s*[-–—~]\s*|[\s.]+(?:to|thru|through)[\s.]+)\d`)
+	// The end of a part written in brackets: "(Cour 2)"
+	closingBracketRe = regexp.MustCompile(`^\s*[)\]]`)
 	// More parts of the same season: "Part 1 & 2", "Cour 1+2"
 	morePartsRe = regexp.MustCompile(`^(?:[\s.]*[+&,\-][\s.]*\d{1,2}\b)+`)
 
 	anyNumberRe = regexp.MustCompile(`\d+`)
 
-	// Folder names that spell the season: "Season Two", "Second Season"
-	wordSeasonFolderRe = regexp.MustCompile(`(?i)\bseason[\s._\-]+(one|two|three|four|five|six|seven|eight|nine|ten)\b|\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)[\s._\-]+season\b`)
-	seasonWords        = map[string]int{
+	// Files and folders that spell the season: "Season Two", "Second Season"
+	wordSeasonRe = regexp.MustCompile(`(?i)\bseason[\s._\-]+(one|two|three|four|five|six|seven|eight|nine|ten)\b|\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)[\s._\-]+season\b`)
+	seasonWords  = map[string]int{
 		"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
 		"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9, "tenth": 10,
 	}
@@ -146,10 +148,10 @@ func detectSeasonSet(title string) ([]int, map[int][]int) {
 }
 
 // partsAfterSeason reads the parts named right after a season, as in "S02 Cour 2" or
-// "S02 Part 1 & 2". consumed is 0 when no part follows.
+// "S02 (Part 1 & 2)". consumed is 0 when no part follows.
 func partsAfterSeason(rest string) (parts []int, consumed int) {
 	loc := partRe.FindStringIndex(rest)
-	if loc == nil || strings.Trim(rest[:loc[0]], " .,-(") != "" {
+	if loc == nil || strings.Trim(rest[:loc[0]], " .,-([") != "" {
 		return nil, 0
 	}
 	if ok, part := extractExplicitPart(rest[loc[0]:loc[1]]); ok {
@@ -160,7 +162,11 @@ func partsAfterSeason(rest string) (parts []int, consumed int) {
 		part, _ := strconv.Atoi(number)
 		parts = append(parts, part)
 	}
-	return parts, loc[1] + len(more)
+	consumed = loc[1] + len(more)
+	if strings.ContainsAny(rest[:loc[0]], "([") {
+		consumed += len(closingBracketRe.FindString(rest[consumed:]))
+	}
+	return parts, consumed
 }
 
 // namesSeveralSeasons reports whether a name covers two or more seasons.
@@ -335,15 +341,12 @@ func readBatchFolderSeason(dir string) batchFolderSeason {
 	parts := strings.Split(strings.Trim(dir, "/"), "/")
 	numberedFolder := false
 	for i := len(parts) - 1; i >= 0; i-- {
-		folder := cleanTokens(parts[i])
+		folder := cleanTokens(numberSeasons(parts[i]))
 		if namesSeveralSeasons(folder) {
 			return batchFolderSeason{unknown: true}
 		}
 		if ok, season := extractExplicitSeason(folder); ok {
 			return batchFolderSeason{season: season}
-		}
-		if m := wordSeasonFolderRe.FindStringSubmatch(folder); m != nil {
-			return batchFolderSeason{season: seasonWords[strings.ToLower(m[1]+m[2])]}
 		}
 		// "Complete Series/Show 2/Show - 05.mkv": the number may be a season, so do not guess.
 		if numberedFolder && wholeSeriesRe.MatchString(folder) {
@@ -355,6 +358,19 @@ func readBatchFolderSeason(dir string) batchFolderSeason {
 		}
 	}
 	return batchFolderSeason{}
+}
+
+// numberSeasons rewrites a season spelled in a file or folder name with its number, so
+// "Show Second Season - 05" reads as "Show Season 2 - 05".
+func numberSeasons(name string) string {
+	spaced := underscoreReplacer.Replace(name)
+	if !wordSeasonRe.MatchString(spaced) {
+		return name
+	}
+	return wordSeasonRe.ReplaceAllStringFunc(spaced, func(match string) string {
+		m := wordSeasonRe.FindStringSubmatch(match)
+		return fmt.Sprintf("Season %d", seasonWords[strings.ToLower(m[1]+m[2])])
+	})
 }
 
 // namesOnlyThePack reports whether a file repeats the seasons of the pack without its own,

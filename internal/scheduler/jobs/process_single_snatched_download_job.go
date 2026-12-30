@@ -784,8 +784,8 @@ func importBatchTorrent(
 		targetEpisodes = append(targetEpisodes, ep)
 	}
 
-	rawContents = leaveOutUnclearSeasons(rawContents, triggerTorrent.Title, show.ID, siblings, episodeRepo, seasonMappings)
-	matchedByEpID := MatchBatchFilesToEpisodesWithMappings(rawContents, targetEpisodes, showType, seasonMappings)
+	matchable := leaveOutUnclearSeasons(rawContents, triggerTorrent.Title, show.ID, siblings, episodeRepo, seasonMappings)
+	matchedByEpID := MatchBatchFilesToEpisodesWithMappings(matchable, targetEpisodes, showType, seasonMappings)
 	if len(matchedByEpID) == 0 {
 		if partial {
 			return nil
