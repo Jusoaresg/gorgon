@@ -444,3 +444,28 @@ func TestChangeEpisodeStatus_BusyEpisodeStaysIntact(t *testing.T) {
 	f.requireIntact(busy, "snatched", "busy-hash")
 	f.requireDiscarded(free, "skipped")
 }
+
+// Saving the form without picking a status used to discard the downloads.
+func TestChangeEpisodeStatus_InvalidStatusTouchesNothing(t *testing.T) {
+	bodies := map[string]map[string]any{
+		"missing":              {},
+		"missing, season form": {"keep_existing": true},
+		"empty":                {"tracking": ""},
+		"unknown":              {"tracking": "Wanted "},
+	}
+	for name, body := range bodies {
+		t.Run(name, func(t *testing.T) {
+			f := newStatusFixture(t)
+			downloaded := f.episode(1, 1, episodeModel.TrackingDownloaded, "single")
+			skipped := f.episode(1, 2, episodeModel.TrackingSkipped, "")
+
+			body["episode_ids"] = []int64{downloaded, skipped}
+			rec := f.post(body)
+
+			assert.Equal(t, http.StatusBadRequest, rec.Code)
+			assert.Empty(t, f.qbit.deletedBatches)
+			f.requireIntact(downloaded, episodeModel.TrackingDownloaded, "single")
+			f.requireTracking(skipped, episodeModel.TrackingSkipped)
+		})
+	}
+}

@@ -33,6 +33,13 @@ func (h *Handler) ChangeEpisodeStatus(c echo.Context) error {
 		return err
 	}
 
+	// Any other value would fall into the path that discards downloads.
+	if !episodeModel.IsValidTracking(request.Tracking) {
+		h.Logger.Warn("Rejected episode status change without a valid status", slog.String("tracking", request.Tracking))
+		schemas.SendError(c, 400, "Pick a status before saving.")
+		return nil
+	}
+
 	cfg, _ := h.loadConfig()
 
 	episodeIDs := utils.ToInt64Slice(request.EpisodeIds)
