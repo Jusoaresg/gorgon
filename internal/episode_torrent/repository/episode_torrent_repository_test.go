@@ -199,7 +199,7 @@ func TestEpisodeTorrentRepository_PreviousSnapshot_RestoreAndClear(t *testing.T)
 	assert.Equal(t, oldTorrent.PublishDate, saved.PreviousPublishDate)
 	assert.Equal(t, oldTorrent.Score, saved.PreviousScore)
 
-	// RestorePrevious should revert back to oldTorrent and clear previous_* & is_manual
+	// RestorePrevious should revert back to oldTorrent and clear previous_*. The old one was automatic, so is_manual goes too.
 	restored, err := repo.RestorePrevious(oldTorrent.EpisodeId)
 	assert.NoError(t, err)
 	assert.Equal(t, oldTorrent.Hash, restored.Hash)
@@ -323,4 +323,28 @@ func TestEpisodeTorrentRepository_Upsert_ReturnsCorrectIDOnConflictUpdate(t *tes
 	assert.NoError(t, err)
 	assert.NoError(t, tx.Commit())
 	assert.Equal(t, id1, txUpdatedID)
+}
+
+func TestEpisodeTorrentRepository_RestorePrevious_KeepsManualFlag(t *testing.T) {
+	db, repo := getEpTorrentRepo()
+
+	picked := MakeEpisodeTorrentWithDeps(db)
+	picked.IsManual = true
+	_, err := repo.Upsert(picked)
+	assert.NoError(t, err)
+
+	replacement := model.EpisodeTorrent{EpisodeId: picked.EpisodeId, Hash: "secondpick", IsManual: true}
+	replacement.SnapshotPreviousFrom(picked)
+	_, err = repo.Upsert(replacement)
+	assert.NoError(t, err)
+
+	// A third pick without a snapshot keeps the fallback and its flag.
+	_, err = repo.Upsert(model.EpisodeTorrent{EpisodeId: picked.EpisodeId, Hash: "thirdpick", IsManual: true})
+	assert.NoError(t, err)
+
+	restored, err := repo.RestorePrevious(picked.EpisodeId)
+	assert.NoError(t, err)
+	assert.Equal(t, picked.Hash, restored.Hash)
+	assert.True(t, restored.IsManual)
+	assert.False(t, restored.PreviousIsManual)
 }

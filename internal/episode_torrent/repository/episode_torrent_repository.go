@@ -36,7 +36,8 @@ func (s *EpisodeTorrentRepository) Upsert(t model.EpisodeTorrent) (int64, error)
 		previous_indexer,
 		previous_info_url,
 		previous_publish_date,
-		previous_score
+		previous_score,
+		previous_is_manual
 	)
 	VALUES (
 		:episode_id,
@@ -54,7 +55,8 @@ func (s *EpisodeTorrentRepository) Upsert(t model.EpisodeTorrent) (int64, error)
 		:previous_indexer,
 		:previous_info_url,
 		:previous_publish_date,
-		:previous_score
+		:previous_score,
+		:previous_is_manual
 	)
 	ON CONFLICT(episode_id) DO UPDATE SET
 		previous_hash = CASE
@@ -80,6 +82,10 @@ func (s *EpisodeTorrentRepository) Upsert(t model.EpisodeTorrent) (int64, error)
 		previous_score = CASE
 			WHEN :previous_hash != '' THEN :previous_score
 			ELSE episode_torrents.previous_score
+		END,
+		previous_is_manual = CASE
+			WHEN :previous_hash != '' THEN :previous_is_manual
+			ELSE episode_torrents.previous_is_manual
 		END,
 		hash = :hash,
 		title = :title,
@@ -123,7 +129,8 @@ func (s *EpisodeTorrentRepository) UpsertTx(tx *sqlx.Tx, t model.EpisodeTorrent)
 		previous_indexer,
 		previous_info_url,
 		previous_publish_date,
-		previous_score
+		previous_score,
+		previous_is_manual
 	)
 	VALUES (
 		:episode_id,
@@ -141,7 +148,8 @@ func (s *EpisodeTorrentRepository) UpsertTx(tx *sqlx.Tx, t model.EpisodeTorrent)
 		:previous_indexer,
 		:previous_info_url,
 		:previous_publish_date,
-		:previous_score
+		:previous_score,
+		:previous_is_manual
 	)
 	ON CONFLICT(episode_id) DO UPDATE SET
 		previous_hash = CASE
@@ -167,6 +175,10 @@ func (s *EpisodeTorrentRepository) UpsertTx(tx *sqlx.Tx, t model.EpisodeTorrent)
 		previous_score = CASE
 			WHEN :previous_hash != '' THEN :previous_score
 			ELSE episode_torrents.previous_score
+		END,
+		previous_is_manual = CASE
+			WHEN :previous_hash != '' THEN :previous_is_manual
+			ELSE episode_torrents.previous_is_manual
 		END,
 		hash = :hash,
 		title = :title,
@@ -275,7 +287,8 @@ func (s *EpisodeTorrentRepository) ClearPreviousTx(tx *sqlx.Tx, episodeID int64)
 		    previous_indexer = '',
 		    previous_info_url = '',
 		    previous_publish_date = '',
-		    previous_score = 0
+		    previous_score = 0,
+		    previous_is_manual = 0
 		WHERE episode_id = ?
 	`, episodeID)
 	return err
@@ -289,7 +302,8 @@ func (s *EpisodeTorrentRepository) ClearPrevious(episodeID int64) error {
 		    previous_indexer = '',
 		    previous_info_url = '',
 		    previous_publish_date = '',
-		    previous_score = 0
+		    previous_score = 0,
+		    previous_is_manual = 0
 		WHERE episode_id = ?
 	`, episodeID)
 	return err
@@ -306,14 +320,15 @@ func (s *EpisodeTorrentRepository) RestorePrevious(episodeID int64) (model.Episo
 		    score = previous_score,
 		    stalled_since = 0,
 		    last_amount_left = -1,
-		    is_manual = 0,
+		    is_manual = previous_is_manual,
 		    is_batch = 0,
 		    previous_hash = '',
 		    previous_title = '',
 		    previous_indexer = '',
 		    previous_info_url = '',
 		    previous_publish_date = '',
-		    previous_score = 0
+		    previous_score = 0,
+		    previous_is_manual = 0
 		WHERE episode_id = ? AND previous_hash != ''
 	`, episodeID)
 	if err != nil {

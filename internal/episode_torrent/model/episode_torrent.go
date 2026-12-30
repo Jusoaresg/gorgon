@@ -29,6 +29,7 @@ type EpisodeTorrent struct {
 	PreviousInfoUrl     string `db:"previous_info_url"`
 	PreviousPublishDate string `db:"previous_publish_date"`
 	PreviousScore       int    `db:"previous_score"`
+	PreviousIsManual    bool   `db:"previous_is_manual"`
 }
 
 func (e EpisodeTorrent) HasPrevious() bool {
@@ -42,6 +43,7 @@ func (e *EpisodeTorrent) SnapshotPreviousFrom(prev EpisodeTorrent) {
 	e.PreviousInfoUrl = prev.InfoUrl
 	e.PreviousPublishDate = prev.PublishDate
 	e.PreviousScore = prev.Score
+	e.PreviousIsManual = prev.IsManual
 }
 
 func (e *EpisodeTorrent) CopyPreviousFrom(prev EpisodeTorrent) {
@@ -51,6 +53,7 @@ func (e *EpisodeTorrent) CopyPreviousFrom(prev EpisodeTorrent) {
 	e.PreviousInfoUrl = prev.PreviousInfoUrl
 	e.PreviousPublishDate = prev.PreviousPublishDate
 	e.PreviousScore = prev.PreviousScore
+	e.PreviousIsManual = prev.PreviousIsManual
 }
 
 // AllHashes returns all non-empty, deduplicated torrent hashes associated with
