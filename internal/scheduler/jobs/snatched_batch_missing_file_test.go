@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jusoaresg/gorgon/config"
 	"github.com/jusoaresg/gorgon/external/qbittorrent/service"
@@ -20,6 +21,7 @@ import (
 	episodeTorrentRepository "github.com/jusoaresg/gorgon/internal/episode_torrent/repository"
 	seasonRepository "github.com/jusoaresg/gorgon/internal/season/repository"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
+	"github.com/jusoaresg/gorgon/pkg/concurrency"
 	"github.com/jusoaresg/gorgon/pkg/schemas"
 	"github.com/jusoaresg/gorgon/testutils"
 	"github.com/stretchr/testify/require"
@@ -33,6 +35,8 @@ type batchFixture struct {
 	first       int64
 	second      int64
 	files       []map[string]any // what the torrent contains
+	state       string           // state of the torrent, finished by default
+	onDelete    func()
 }
 
 // sharedTestConfig is installed once. Imports send notifications in the background
@@ -69,11 +73,19 @@ func newBatchFixture(t *testing.T, inClient bool) *batchFixture {
 		case "/api/v2/torrents/info":
 			torrents := []map[string]any{}
 			if inClient {
-				torrents = append(torrents, map[string]any{"hash": "batch", "name": "Show S01", "progress": 1.0, "state": "stalledUP"})
+				if f.state == "" {
+					torrents = append(torrents, map[string]any{"hash": "batch", "name": "Show S01", "progress": 1.0, "state": "stalledUP"})
+				} else if r.URL.Query().Get("filter") != "completed" {
+					torrents = append(torrents, map[string]any{"hash": "batch", "name": "Show S01", "progress": 0.1, "amount_left": 100, "state": f.state})
+				}
 			}
 			_ = json.NewEncoder(w).Encode(torrents)
 		case "/api/v2/torrents/files":
 			_ = json.NewEncoder(w).Encode(f.files)
+		case "/api/v2/torrents/delete":
+			if f.onDelete != nil {
+				f.onDelete()
+			}
 		default:
 			http.NotFound(w, r)
 		}
@@ -187,5 +199,76 @@ func TestFinishedBatch_EmptyFileListIsRetried(t *testing.T) {
 	require.Error(t, ProcessSingleSnatchedDownload(&ep, f.client))
 
 	f.requireTracking(f.first, model.TrackingSnatched)
+	f.requireTracking(f.second, model.TrackingSnatched)
+}
+
+func TestStalledBatch_KeepsReleasePickedForSibling(t *testing.T) {
+	f := newBatchFixture(t, true)
+	f.state = "stalledDL"
+	for _, id := range []int64{f.first, f.second} {
+		// Manual, so the job does not start a new search in the background.
+		_, err := f.torrentRepo.Upsert(episodeTorrentModel.EpisodeTorrent{EpisodeId: id, Hash: "batch", IsBatch: true, IsManual: true, CreatedAt: 1})
+		require.NoError(t, err)
+		require.NoError(t, f.torrentRepo.UpdateStallState(id, 1, 100))
+	}
+	third := testutils.MakeFakeEpisode()
+	first, err := f.episodeRepo.GetByID(f.first)
+	require.NoError(t, err)
+	third.ShowID, third.SeasonID, third.Season, third.Number, third.Tracking = first.ShowID, first.SeasonID, 1, 3, model.TrackingSnatched
+	third.ID, err = f.episodeRepo.Create(third)
+	require.NoError(t, err)
+	_, err = f.torrentRepo.Upsert(episodeTorrentModel.EpisodeTorrent{EpisodeId: third.ID, Hash: "batch", IsBatch: true, IsManual: true})
+	require.NoError(t, err)
+
+	deleted := false
+	f.onDelete = func() {
+		deleted = true
+		if unlock, ok := concurrency.TryLockEpisode(third.ID); ok {
+			unlock()
+			t.Error("sibling could be changed while its batch was being removed")
+		}
+	}
+
+	// The user is picking another release for the second episode when the cleanup starts.
+	unlock := concurrency.LockEpisode(f.second)
+	done := make(chan error, 1)
+	go func() { done <- ProcessSingleSnatchedDownload(&first, f.client) }()
+	time.Sleep(100 * time.Millisecond)
+	_, err = f.torrentRepo.Upsert(episodeTorrentModel.EpisodeTorrent{EpisodeId: f.second, Hash: "picked", IsManual: true})
+	require.NoError(t, err)
+	unlock()
+	require.NoError(t, <-done)
+
+	require.True(t, deleted)
+	f.requireTracking(f.first, model.TrackingWanted)
+	f.requireTracking(f.second, model.TrackingSnatched)
+	f.requireTracking(third.ID, model.TrackingWanted)
+	torrent, err := f.torrentRepo.GetByEpisodeID(f.second)
+	require.NoError(t, err)
+	require.Equal(t, "picked", torrent.Hash)
+}
+
+func TestStalledBatch_KeepsTorrentPickedByAnotherEpisode(t *testing.T) {
+	f := newBatchFixture(t, true)
+	f.state = "stalledDL"
+	require.NoError(t, f.torrentRepo.DeleteByEpisodeID(f.second))
+	_, err := f.torrentRepo.Upsert(episodeTorrentModel.EpisodeTorrent{EpisodeId: f.first, Hash: "batch", IsBatch: true, IsManual: true, CreatedAt: 1})
+	require.NoError(t, err)
+	require.NoError(t, f.torrentRepo.UpdateStallState(f.first, 1, 100))
+	f.onDelete = func() { t.Error("deleted a torrent another episode just picked") }
+	first, err := f.episodeRepo.GetByID(f.first)
+	require.NoError(t, err)
+
+	// A magnet for the same torrent is being saved for the second episode.
+	unlock := concurrency.LockTorrentsInClient("batch")
+	done := make(chan error, 1)
+	go func() { done <- ProcessSingleSnatchedDownload(&first, f.client) }()
+	time.Sleep(100 * time.Millisecond)
+	_, err = f.torrentRepo.Upsert(episodeTorrentModel.EpisodeTorrent{EpisodeId: f.second, Hash: "batch", IsManual: true})
+	require.NoError(t, err)
+	unlock()
+
+	require.NoError(t, <-done)
+	f.requireTracking(f.first, model.TrackingWanted)
 	f.requireTracking(f.second, model.TrackingSnatched)
 }
