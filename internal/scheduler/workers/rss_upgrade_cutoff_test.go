@@ -253,3 +253,72 @@ func TestRssProcessRelease_SkipUpgradeWhenCutoffIsZero(t *testing.T) {
 	assert.False(t, mock.upgradeCalled, "Upgrade should NOT be called when cutoff is disabled (0)")
 	assert.False(t, mock.downloadCalled)
 }
+
+func TestRssProcessRelease_NeverReplacesManualPick(t *testing.T) {
+	better := []prowlarrSchema.SearchResponse{{
+		Title:    "Frieren S01E05 1080p WEB-DL",
+		Filename: "Frieren.S01E05.1080p.mkv",
+		InfoHash: "better_hash",
+		Guid:     "magnet:?xt=urn:btih:better_hash",
+		Seeders:  10,
+	}}
+
+	for _, tc := range []struct {
+		name     string
+		tracking string
+		score    int
+	}{
+		{"magnet still downloading", episodeModel.TrackingSnatched, 0},
+		{"magnet downloaded", episodeModel.TrackingDownloaded, 0},
+		{"interactive below cutoff", episodeModel.TrackingDownloaded, 20},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			processor, mock, _, ep := setupProcessorTest(t, 60)
+			defer processor.db.Close()
+			ep = saveTracking(t, processor, ep.ID, tc.tracking)
+			_, err := processor.episodeTorrentRepo.Upsert(episodeTorrentModel.EpisodeTorrent{
+				EpisodeId: ep.ID, Hash: "picked", Score: tc.score, IsManual: true,
+			})
+			require.NoError(t, err)
+
+			require.NoError(t, processor.RssProcessRelease(ep, better))
+			assert.False(t, mock.upgradeCalled)
+			assert.False(t, mock.downloadCalled)
+		})
+	}
+
+	t.Run("wanted again searches normally", func(t *testing.T) {
+		processor, mock, _, ep := setupProcessorTest(t, 60)
+		defer processor.db.Close()
+		ep = saveTracking(t, processor, ep.ID, episodeModel.TrackingWanted)
+		_, err := processor.episodeTorrentRepo.Upsert(episodeTorrentModel.EpisodeTorrent{
+			EpisodeId: ep.ID, Hash: "picked", IsManual: true,
+		})
+		require.NoError(t, err)
+
+		require.NoError(t, processor.RssProcessRelease(ep, better))
+		assert.True(t, mock.downloadCalled)
+	})
+
+	t.Run("picked while the search was running", func(t *testing.T) {
+		processor, mock, _, ep := setupProcessorTest(t, 60)
+		defer processor.db.Close()
+		stale := saveTracking(t, processor, ep.ID, episodeModel.TrackingWanted)
+		picked := stale
+		require.NoError(t, episodeService.SnatchEpisodeManual(&picked, prowlarrSchema.SearchResponse{Title: "My pick", InfoHash: "picked"}, 0))
+
+		require.NoError(t, processor.RssProcessRelease(stale, better))
+		assert.False(t, mock.upgradeCalled)
+		assert.False(t, mock.downloadCalled)
+	})
+}
+
+func saveTracking(t *testing.T, processor RssReleaseProcessor, epID int64, tracking string) episodeModel.Episode {
+	t.Helper()
+	repo := episodeRepository.NewEpisodeRepository(processor.db)
+	ep, err := repo.GetByID(epID)
+	require.NoError(t, err)
+	ep.Tracking = tracking
+	require.NoError(t, repo.Update(ep))
+	return ep
+}

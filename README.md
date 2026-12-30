@@ -21,7 +21,7 @@ Built in **Go** with a **HTML + HTMX** frontend, Gorgon allows users to automati
 - 🌸 **Anime support & auto-detection**: Automatic anime classification from genres, dedicated anime search patterns, absolute episode numbering (`- 12`, `Ep 12`, `[12]`), ordinal seasons (`2nd Season`), `Part` / `Cour` parsing, and CRC32 hash stripping
 - 🗺️ **Season mappings**: Map TVMaze seasons/episode ranges to how releases are actually named (different season, part, or episode offset). Used in search, RSS, and import
 - 📦 **Season packs & batches**: Detects batch releases, highlights them in interactive search, and imports every episode from a completed batch torrent
-- ⬆️ **Upgrades**: Automatic score-based upgrades, and manual searches on downloaded episodes count as upgrades. The previous release is restored if an upgrade is cancelled, stalls, or gets blacklisted
+- ⬆️ **Upgrades**: Automatic score-based upgrades, and manual searches on downloaded episodes count as upgrades. A release you pick yourself (interactive search, magnet or manual import) is never replaced automatically. The previous release is restored if an upgrade is cancelled, stalls, or gets blacklisted
 - 🚫 **Blacklist**: Stalled releases are blacklisted automatically. Entries can be reviewed and removed in Settings or on the show page
 
 ### 💾 Downloads & Library

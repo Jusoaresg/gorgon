@@ -453,6 +453,9 @@
             case 'noResults':
                 displayToast(label + ' — No results found', 'info');
                 break;
+            case 'manualPick':
+                displayToast(label + ' — Kept the release you picked. Use interactive search to change it.', 'info');
+                break;
             case 'notAired':
                 displayToast(label + ' — Not aired yet', 'info');
                 break;

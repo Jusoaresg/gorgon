@@ -1,6 +1,8 @@
 package service
 
 import (
+	"database/sql"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -26,6 +28,7 @@ const (
 	SearchResultNoResults        = "noResults"
 	SearchResultNotAired         = "notAired"
 	SearchResultError            = "error"
+	SearchResultManualPick       = "manualPick"
 	maxConcurrentEpisodeSearches = 4
 )
 
@@ -85,6 +88,14 @@ func (s *EpisodeSearchService) ProcessSingleEpisode(episodeID int) error {
 		return err
 	}
 
+	if manual, err := s.hasManualPick(episode); err != nil {
+		s.emitSearchFinished(episode, show, SearchResultError, err.Error())
+		return err
+	} else if manual {
+		s.reportManualPick(episode, show, true)
+		return nil
+	}
+
 	traceID := logging.NewTraceID("search")
 	searchLogger := s.logger.With(
 		slog.String("component", "search"),
@@ -128,6 +139,29 @@ func (s *EpisodeSearchService) ProcessSingleEpisode(episodeID int) error {
 	return err
 }
 
+// hasManualPick reports whether the episode's current release was chosen by the user.
+// Automatic searches must not replace it.
+func (s *EpisodeSearchService) hasManualPick(episode model.Episode) (bool, error) {
+	if s.db == nil || (episode.Tracking != model.TrackingDownloaded && episode.Tracking != model.TrackingSnatched) {
+		return false, nil
+	}
+	torrent, err := episodeTorrentRepository.NewEpisodeTorrentRepository(s.db).GetByEpisodeID(episode.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return torrent.IsManual, err
+}
+
+func (s *EpisodeSearchService) reportManualPick(episode model.Episode, show showModel.Show, emitEvents bool) {
+	s.logger.Debug("Keeping the release picked by the user, automatic search skipped",
+		slog.Int64("episode_id", episode.ID),
+		slog.Int64("show_id", episode.ShowID),
+	)
+	if emitEvents {
+		s.emitSearchFinished(episode, show, SearchResultManualPick, "Kept the release you picked")
+	}
+}
+
 // ProcessEpisodeReleases is the unified pipeline for evaluating candidate releases against a show's filter profile,
 // scoring them, checking upgrade cutoffs, and triggering either a fresh download or an upgrade.
 func (s *EpisodeSearchService) ProcessEpisodeReleases(episode model.Episode, show showModel.Show, responses []schema.SearchResponse, emitEvents bool) (bool, error) {
@@ -139,6 +173,17 @@ func (s *EpisodeSearchService) ProcessEpisodeReleases(episode model.Episode, sho
 				episode.Tracking = latest.Tracking
 			}
 		}
+	}
+
+	// Checked under the lock: the user may have picked a release while the search was running.
+	if manual, err := s.hasManualPick(episode); err != nil {
+		if emitEvents {
+			s.emitSearchFinished(episode, show, SearchResultError, err.Error())
+		}
+		return false, err
+	} else if manual {
+		s.reportManualPick(episode, show, emitEvents)
+		return false, nil
 	}
 
 	settings, err := filterService.ResolveSettings(s.db, show.ID)
