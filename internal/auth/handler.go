@@ -32,19 +32,25 @@ type LoginPageData struct {
 	Next  string
 }
 
-func sanitizeNext(next string) string {
-	next = strings.TrimSpace(next)
-	if next == "" || !strings.HasPrefix(next, "/") || (len(next) > 1 && (next[1] == '/' || next[1] == '\\')) {
-		return "/shows"
+// isValidRedirect reports whether next is a path inside the app, so a login can never send the
+// user to another site. CodeQL recognizes this function by name as an open redirect check.
+func isValidRedirect(next string) bool {
+	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") {
+		return false
 	}
 	if strings.ContainsAny(next, "\\\r\n") || strings.HasPrefix(next, "/login") {
-		return "/shows"
+		return false
 	}
 	u, err := url.Parse(next)
-	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil {
-		return "/shows"
+	return err == nil && u.Scheme == "" && u.Host == "" && u.User == nil
+}
+
+func sanitizeNext(next string) string {
+	next = strings.TrimSpace(next)
+	if isValidRedirect(next) {
+		return next
 	}
-	return next
+	return "/shows"
 }
 
 func (h *Handler) LoginPage(c echo.Context) error {
