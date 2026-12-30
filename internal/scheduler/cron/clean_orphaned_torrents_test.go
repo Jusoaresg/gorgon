@@ -13,6 +13,7 @@ import (
 	episodeTorrentRepository "github.com/jusoaresg/gorgon/internal/episode_torrent/repository"
 	seasonRepository "github.com/jusoaresg/gorgon/internal/season/repository"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
+	"github.com/jusoaresg/gorgon/pkg/concurrency"
 	"github.com/jusoaresg/gorgon/pkg/schemas"
 	"github.com/jusoaresg/gorgon/testutils"
 	"github.com/stretchr/testify/assert"
@@ -153,4 +154,29 @@ func TestCleanOrphanedTorrentsOnce_ClampsAgeToAtLeastOneHour(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, cleaned)
 	assert.Equal(t, []string{"old_2h"}, client.deletedHashes)
+}
+
+func TestCleanOrphanedTorrentsOnce_KeepsTorrentPickedMeanwhile(t *testing.T) {
+	db := testutils.GetTestDB()
+	defer db.Close()
+	now := time.Unix(1_700_000_000, 0)
+	old := now.Add(-48 * time.Hour).Unix()
+	client := &fakeOrphanTorrentClient{torrents: []schema.CheckTorrentResponse{
+		{Name: "Picked", Hash: "picked", Category: "gorgon", AddedOn: old},
+		{Name: "Orphan", Hash: "orphan", Category: "gorgon", AddedOn: old},
+	}}
+
+	// A magnet for the first torrent is being saved when the cleanup starts.
+	unlock := concurrency.LockTorrentsInClient("picked")
+	done := make(chan error, 1)
+	go func() {
+		_, err := CleanOrphanedTorrentsOnce(db, &schemas.ConfigFile{AutoCleanOrphanedTorrents: true, OrphanCleanupAgeHours: 1}, client, now, slog.Default())
+		done <- err
+	}()
+	time.Sleep(100 * time.Millisecond)
+	seedTrackedEpisodeTorrent(t, db, "picked", "")
+	unlock()
+
+	require.NoError(t, <-done)
+	assert.Equal(t, []string{"orphan"}, client.deletedHashes)
 }
