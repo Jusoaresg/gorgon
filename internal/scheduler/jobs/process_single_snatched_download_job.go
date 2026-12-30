@@ -797,7 +797,11 @@ func importBatchTorrent(
 		if partial {
 			return nil
 		}
-		return fmt.Errorf("batch torrent %s for show %s matched no episodes", triggerTorrent.Hash, show.Name)
+		if len(rawContents) == 0 {
+			return fmt.Errorf("batch torrent %s for show %s has no files yet", triggerTorrent.Hash, show.Name)
+		}
+		// Go on, so every episode is released below instead of staying snatched for good.
+		logger.Warn("Finished batch torrent matched no episodes", slog.String("hash", triggerTorrent.Hash), slog.String("show", show.Name))
 	}
 
 	var firstErr error

@@ -32,6 +32,7 @@ type batchFixture struct {
 	torrentRepo *episodeTorrentRepository.EpisodeTorrentRepository
 	first       int64
 	second      int64
+	files       []map[string]any // what the torrent contains
 }
 
 // sharedTestConfig is installed once. Imports send notifications in the background
@@ -60,6 +61,7 @@ func newBatchFixture(t *testing.T, inClient bool) *batchFixture {
 
 	require.NoError(t, cfgSvc.Save(&schemas.ConfigFile{QBittorrentDownloadFolder: downloads, ShowsFolder: shows, LinkMode: "symlink"}))
 
+	f := &batchFixture{t: t, files: []map[string]any{{"name": "Show.S01E01.1080p.mkv", "size": 5, "progress": 1.0}}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v2/auth/login":
@@ -71,7 +73,7 @@ func newBatchFixture(t *testing.T, inClient bool) *batchFixture {
 			}
 			_ = json.NewEncoder(w).Encode(torrents)
 		case "/api/v2/torrents/files":
-			_ = json.NewEncoder(w).Encode([]map[string]any{{"name": "Show.S01E01.1080p.mkv", "size": 5, "progress": 1.0}})
+			_ = json.NewEncoder(w).Encode(f.files)
 		default:
 			http.NotFound(w, r)
 		}
@@ -88,12 +90,9 @@ func newBatchFixture(t *testing.T, inClient bool) *batchFixture {
 	seasonID, err := seasonRepository.NewSeasonRepository(db).Create(season)
 	require.NoError(t, err)
 
-	f := &batchFixture{
-		t:           t,
-		client:      client,
-		episodeRepo: episodeRepository.NewEpisodeRepository(db),
-		torrentRepo: episodeTorrentRepository.NewEpisodeTorrentRepository(db),
-	}
+	f.client = client
+	f.episodeRepo = episodeRepository.NewEpisodeRepository(db)
+	f.torrentRepo = episodeTorrentRepository.NewEpisodeTorrentRepository(db)
 	add := func(number int) int64 {
 		ep := testutils.MakeFakeEpisode()
 		ep.ShowID, ep.SeasonID, ep.Season, ep.Number = showID, seasonID, 1, number
@@ -161,4 +160,32 @@ func TestSnatchedEpisode_TorrentRemovedByUserIsSkipped(t *testing.T) {
 	f.process(f.first)
 
 	f.requireTracking(f.first, model.TrackingSkipped)
+}
+
+// Without any matching file the episodes used to stay snatched for good.
+func TestFinishedBatch_NoMatchingFileReleasesEveryEpisode(t *testing.T) {
+	f := newBatchFixture(t, true)
+	f.files = []map[string]any{{"name": "Show.S07E09.1080p.mkv", "size": 5, "progress": 1.0}}
+	_, err := f.torrentRepo.Upsert(episodeTorrentModel.EpisodeTorrent{EpisodeId: f.second, Hash: "batch", IsBatch: true, PreviousHash: "older"})
+	require.NoError(t, err)
+
+	f.process(f.first)
+
+	f.requireTracking(f.first, model.TrackingWanted)
+	_, err = f.torrentRepo.GetByEpisodeID(f.first)
+	require.Error(t, err)
+	f.requireTracking(f.second, model.TrackingDownloaded)
+}
+
+// An empty file list means the client is not ready, not that the batch lacks the episodes.
+func TestFinishedBatch_EmptyFileListIsRetried(t *testing.T) {
+	f := newBatchFixture(t, true)
+	f.files = []map[string]any{}
+
+	ep, err := f.episodeRepo.GetByID(f.first)
+	require.NoError(t, err)
+	require.Error(t, ProcessSingleSnatchedDownload(&ep, f.client))
+
+	f.requireTracking(f.first, model.TrackingSnatched)
+	f.requireTracking(f.second, model.TrackingSnatched)
 }
