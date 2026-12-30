@@ -56,6 +56,7 @@ type ParseMagnetResponse struct {
 	EpisodeID   int64  `json:"episodeId"`
 	StartEp     int    `json:"startEp"`
 	EndEp       int    `json:"endEp"`
+	Seasons     []int  `json:"seasons,omitempty"` // every season of a batch
 }
 
 type addMagnetRequest struct {
@@ -65,6 +66,7 @@ type addMagnetRequest struct {
 	EpisodeID int64  `json:"episodeId"`
 	StartEp   int    `json:"startEp"`
 	EndEp     int    `json:"endEp"`
+	Seasons   []int  `json:"seasons,omitempty"` // replaces Season in batch mode
 }
 
 func (h *Handler) AddMagnetModalHTMX(c echo.Context) error {
@@ -174,21 +176,8 @@ func (h *Handler) ParseMagnetHTMX(c echo.Context) error {
 	}
 
 	if displayName != "" {
-		if isBatch, batchSeason, startEp, endEp := filter.IsBatchRelease(displayName); isBatch {
-			resp.Detected = true
-			resp.Mode = "batch"
-			if _, batchPart := filter.ExtractExplicitPart(displayName); len(seasonMappings) > 0 && (batchPart > 0 || batchSeason > 0) {
-				if mappedS, mappedStart, mappedEnd, mapped := filter.MapBatchToEpisodes(seasonMappings, batchSeason, batchPart, startEp, endEp); mapped {
-					batchSeason = mappedS
-					startEp = mappedStart
-					endEp = mappedEnd
-				}
-			}
-			if batchSeason > 0 {
-				resp.Season = batchSeason
-			}
-			resp.StartEp = startEp
-			resp.EndEp = endEp
+		if batch := filter.ResolveBatchRelease(displayName, seasonMappings); batch.IsBatch {
+			applyDetectedBatch(&resp, batch, episodes)
 		} else if found, s, epNum := filter.ExtractSingleEpisodeWithMappings(displayName, showType, seasonMappings); found {
 			resp.Detected = true
 			resp.Mode = "episode"
@@ -311,20 +300,7 @@ func (h *Handler) AddMagnetHTMX(c echo.Context) error {
 		return nil
 	}
 
-	var targetEpisodes []episodeModel.Episode
-	for _, ep := range allEpisodes {
-		if req.Season > 0 && ep.Season != req.Season {
-			continue
-		}
-		if req.StartEp > 0 && ep.Number < req.StartEp {
-			continue
-		}
-		if req.EndEp > 0 && ep.Number > req.EndEp {
-			continue
-		}
-		targetEpisodes = append(targetEpisodes, ep)
-	}
-
+	targetEpisodes := selectMagnetBatchEpisodes(req, allEpisodes)
 	if len(targetEpisodes) == 0 {
 		schemas.SendError(c, http.StatusBadRequest, "No episodes match the selected season/range")
 		return nil

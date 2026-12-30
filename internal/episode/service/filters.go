@@ -60,6 +60,7 @@ type EvaluatedResult struct {
 	Score           int
 	RejectionReason string
 	Metadata        filter.ReleaseMetadata
+	BatchCoverage
 }
 
 // CheckBlacklisted checks whether a release matches any active entry in ctx.Blacklist by InfoHash or normalized title.
@@ -233,6 +234,7 @@ func EvaluateResponse(response schema.SearchResponse, profile *filter.Profile, c
 		Score:          score,
 		Metadata:       meta,
 	}
+	item.applyBatchCoverage(name, ctx.SeasonMappings)
 
 	if !epMatch {
 		item.PassedFilter = false

@@ -1,0 +1,77 @@
+{{ define "batch-season-picker" }}
+<style>
+    .season-picker {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        max-height: 11rem;
+        overflow-y: auto;
+    }
+    .season-picker label.season-picker-option {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        padding: 0.35rem 0.6rem;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--bg);
+        color: var(--text);
+        font-family: inherit;
+        white-space: nowrap;
+        font-size: 0.8rem;
+        letter-spacing: normal;
+        margin: 0;
+        cursor: pointer;
+    }
+    .season-picker .season-picker-option input { flex: none; width: 13px; height: 13px; margin: 0; }
+    .season-picker label.season-picker-option:has(input:checked) {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+    }
+    .season-picker-option:has(input:focus-visible) {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+    }
+</style>
+<script>
+    // Fills container with one checkbox per season and returns { get, set }.
+    // onChange receives the selected season numbers in ascending order.
+    window.createSeasonPicker = function(container, seasons, onChange) {
+        container.classList.add('season-picker');
+        container.setAttribute('role', 'group');
+        container.textContent = '';
+
+        var boxes = seasons.map(function(number) {
+            var label = document.createElement('label');
+            label.className = 'season-picker-option';
+            var box = document.createElement('input');
+            box.type = 'checkbox';
+            box.value = String(number);
+            box.onchange = notify;
+            var text = document.createElement('span');
+            text.textContent = number === 0 ? 'Specials' : 'Season ' + number;
+            label.appendChild(box);
+            label.appendChild(text);
+            container.appendChild(label);
+            return box;
+        });
+
+        function get() {
+            return boxes
+                .filter(function(box) { return box.checked; })
+                .map(function(box) { return parseInt(box.value, 10); });
+        }
+        function notify() { if (onChange) onChange(get()); }
+
+        return {
+            get: get,
+            set: function(selected) {
+                boxes.forEach(function(box) {
+                    box.checked = selected.indexOf(parseInt(box.value, 10)) !== -1;
+                });
+                notify();
+            }
+        };
+    };
+</script>
+{{ end }}
