@@ -23,12 +23,13 @@
                 hx-ext="json-enc-custom"
                 parse-types="true"
                 hx-swap="none"
+                onchange="document.getElementById('tracking-save').disabled = false"
                 hx-on::after-request="showToast(event); if (event.detail.successful) { closeModal(null); }"
             >
                 <div class="tracking-options">
                     <!-- Wanted Option -->
                     <label class="tracking-option wanted">
-                        <input type="radio" name="tracking" value="wanted" {{ if eq .Tracking "wanted" }}checked{{ end }}>
+                        <input type="radio" name="tracking" required value="wanted" {{ if eq .Tracking "wanted" }}checked{{ end }}>
                         <div class="tracking-card">
                             <div class="icon-wrapper">
                                 <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.5"/></svg>
@@ -40,7 +41,7 @@
 
                     <!-- Skipped Option -->
                     <label class="tracking-option skipped">
-                        <input type="radio" name="tracking" value="skipped" {{ if eq .Tracking "skipped" }}checked{{ end }}>
+                        <input type="radio" name="tracking" required value="skipped" {{ if eq .Tracking "skipped" }}checked{{ end }}>
                         <div class="tracking-card">
                             <div class="icon-wrapper">
                                 <svg width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M3 3l18 18"/></svg>
@@ -58,7 +59,7 @@
         <div class="modal-footer">
             <div class="footer-actions-right">
                 <button class="btn btn-outline" onclick="closeModal(null)">Cancel</button>
-                <button class="btn btn-primary" type="submit" form="episode-tracking-form">
+                <button class="btn btn-primary" type="submit" form="episode-tracking-form" id="tracking-save"{{ if not (or (eq .Tracking "wanted") (eq .Tracking "skipped")) }} disabled{{ end }}>
                     Save
                 </button>
             </div>

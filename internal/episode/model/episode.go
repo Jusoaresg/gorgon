@@ -12,6 +12,15 @@ const (
 	TrackingDownloaded string = "downloaded"
 )
 
+// IsValidTracking reports whether tracking is one of the known statuses.
+func IsValidTracking(tracking string) bool {
+	switch tracking {
+	case TrackingWanted, TrackingMissing, TrackingSkipped, TrackingSnatched, TrackingDownloaded:
+		return true
+	}
+	return false
+}
+
 type Episode struct {
 	ID       int64 `db:"id"`
 	ShowID   int64 `db:"show_id"`
