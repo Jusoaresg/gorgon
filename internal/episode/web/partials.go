@@ -282,9 +282,12 @@ func (h *Handler) DownloadEpisodeTorrent(c echo.Context) error {
 		PublishDate: request.PublishDate,
 	}
 
-	// If the user manually forces a download in interactive search, clear any matching blacklist entry
-	blRepo := blacklistRepository.NewBlacklistRepository(h.DB)
-	_ = blRepo.DeleteByHashOrTitle(ep.ShowID, request.InfoHash, request.Title)
+	// A release the user picks leaves the blacklist. Only once the pick is saved,
+	// a failed request must not change it.
+	allowRelease := func() {
+		blRepo := blacklistRepository.NewBlacklistRepository(h.DB)
+		_ = blRepo.DeleteByHashOrTitle(ep.ShowID, request.InfoHash, request.Title)
+	}
 
 	show, _ := h.ShowRepo.GetById(ep.ShowID)
 	settings, _ := filterService.ResolveSettings(h.DB, show.ID)
@@ -312,13 +315,36 @@ func (h *Handler) DownloadEpisodeTorrent(c echo.Context) error {
 			return nil
 		}
 
+		unlock, ok := episodeService.LockForManualPick(targetEpisodes...)
+		if !ok {
+			schemas.SendError(c, http.StatusConflict, episodeService.EpisodeBusyMessage)
+			return nil
+		}
+		defer unlock()
+
 		if err := h.EpisodeSearchSvc.Downloader.DownloadBatchTorrent(targetEpisodes, searchResponse, manualScore, true); err != nil {
 			logger.Error("failed to download batch torrent", slog.Int64("episode_id", ep.ID), slog.String("error", err.Error()))
 			schemas.SendError(c, 500, "Failed to start batch download: "+err.Error())
 			return nil
 		}
 
+		allowRelease()
 		schemas.SendSuccess(c, "Batch download started", nil)
+		return nil
+	}
+
+	unlock, ok := episodeService.LockForManualPick(ep)
+	if !ok {
+		schemas.SendError(c, http.StatusConflict, episodeService.EpisodeBusyMessage)
+		return nil
+	}
+	defer unlock()
+
+	// An automatic search may have changed the episode while this request waited.
+	ep, err = h.EpisodeRepo.GetByID(epId)
+	if err != nil {
+		logger.Error("error reading episode before manual download", slog.Int64("episode_id", epId), slog.String("error", err.Error()))
+		schemas.SendError(c, 500, "Failed to load episode")
 		return nil
 	}
 
@@ -350,6 +376,7 @@ func (h *Handler) DownloadEpisodeTorrent(c echo.Context) error {
 			return nil
 		}
 
+		allowRelease()
 		schemas.SendSuccess(c, "Upgrade started", nil)
 		return nil
 	}
@@ -360,6 +387,7 @@ func (h *Handler) DownloadEpisodeTorrent(c echo.Context) error {
 		return nil
 	}
 
+	allowRelease()
 	schemas.SendSuccess(c, "Download started", nil)
 	return nil
 }
