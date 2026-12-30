@@ -382,19 +382,45 @@
     background: var(--accent-border);
 }
 
-/* Already aired and settled: step back. Aired but still wanted/missing stays loud. */
-.cal-card.is-aired.status-downloaded,
-.cal-card.is-aired.status-skipped {
-    opacity: 0.55;
+/* Already aired: the card loses its own surface and sits flat on the day column, so
+   upcoming ones stand out. Poster, title and status color stay at full strength. */
+.cal-card.is-aired {
+    background-color: transparent;
+    border-top-color: transparent;
+    border-right-color: transparent;
+    border-bottom-color: transparent;
 }
 
-.cal-card.is-aired.status-downloaded:hover,
-.cal-card.is-aired.status-skipped:hover {
-    opacity: 1;
+.cal-card.is-aired:hover {
+    background-color: var(--surface-2);
+    border-top-color: var(--border);
+    border-right-color: var(--border);
+    border-bottom-color: var(--border);
 }
 
-.cal-day-col-past .cal-day-header {
-    opacity: 0.6;
+.cal-card.is-aired .cal-card-ep {
+    color: var(--text-2);
+}
+
+/* With enlarged text the time wraps below "Aired" instead of being clipped */
+.cal-card.is-aired .cal-card-airtime {
+    color: var(--text-muted);
+    white-space: normal;
+    flex-shrink: 1;
+}
+
+/* Always in the markup: events.js only flips .is-aired when an episode airs */
+.cal-card-aired {
+    display: none;
+}
+
+.cal-card.is-aired .cal-card-aired {
+    display: inline;
+}
+
+.cal-day-col-past .cal-day-name,
+.cal-day-col-past .cal-day-date {
+    color: var(--text-muted);
 }
 
 /* Seven columns only once each day column is wide enough for a full card */
@@ -402,6 +428,23 @@
     .cal-grid {
         grid-template-columns: repeat(7, 1fr);
         gap: 0.5rem;
+    }
+}
+
+/* "Aired 21:00" needs more room than a bare time: give it its own line sooner */
+@container cal-day (max-width: 300px) {
+    .cal-card.is-aired .cal-card-footer {
+        align-items: flex-end;
+    }
+
+    .cal-card.is-aired .cal-card-meta-inline {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.1rem;
+    }
+
+    .cal-card.is-aired .cal-card-dot {
+        display: none;
     }
 }
 

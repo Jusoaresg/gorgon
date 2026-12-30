@@ -64,7 +64,7 @@
                                 <div class="cal-card-meta-inline">
                                     <span class="cal-card-ep">S{{ $ep.Season }}E{{ printf "%02d" $ep.Number }}</span>
                                     <span class="cal-card-dot">•</span>
-                                    <span class="cal-card-airtime">{{ airTimeUnix $ep.AirStamp }}</span>
+                                    <span class="cal-card-airtime"><span class="cal-card-aired">Aired </span>{{ airTimeUnix $ep.AirStamp }}</span>
                                 </div>
                                 {{ $label := "Unknown" }}
                                 {{ if eq $ep.Tracking "downloaded" }}{{ $label = "Downloaded" }}
