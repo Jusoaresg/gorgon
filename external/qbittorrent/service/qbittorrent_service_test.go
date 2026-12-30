@@ -1069,3 +1069,39 @@ func TestAddBatchTorrent_SetsSequentialDownloadAndGetContentProgress(t *testing.
 	assert.InDelta(t, 1.0, contents[0].Progress, 1e-6)
 	assert.InDelta(t, 0.42, contents[1].Progress, 1e-6)
 }
+
+func TestEnsureTorrent_ConflictIsOnlyADuplicateWhenTheHashExists(t *testing.T) {
+	for name, tc := range map[string]struct {
+		infoStatus int
+		info       string
+		wantErr    bool
+	}{
+		"already in the client": {http.StatusOK, `[{"hash":"already"}]`, false},
+		"rejected":              {http.StatusOK, `[]`, true},
+		"other torrent":         {http.StatusOK, `[{"hash":"other"}]`, true},
+		"lookup failed":         {http.StatusBadRequest, `[]`, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/v2/auth/login":
+					http.SetCookie(w, &http.Cookie{Name: "SID", Value: "test-sid", Path: "/"})
+				case "/api/v2/torrents/add":
+					w.WriteHeader(http.StatusConflict)
+				case "/api/v2/torrents/info":
+					w.WriteHeader(tc.infoStatus)
+					_, _ = w.Write([]byte(tc.info))
+				}
+			}))
+			defer server.Close()
+
+			created, err := newTestService(server.URL, newTestLogger()).EnsureTorrent("magnet:?xt=urn:btih:already", "ALREADY", false)
+			assert.False(t, created, "callers must not delete a torrent they did not add")
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
