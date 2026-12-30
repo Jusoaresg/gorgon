@@ -144,6 +144,8 @@ func TestAuthHandler_LoginLogoutAndRotateKey(t *testing.T) {
 		`/\evil.com`,
 		`/shows\evil`,
 		"https://evil.com/path",
+		"/\t/evil.com",
+		"evil.com",
 		"/login",
 		"/login?next=/shows",
 	}
