@@ -385,6 +385,19 @@ func (s *Service) checkQBittorrent(ctx context.Context, cfg schemas.ConfigFile) 
 	return ServiceCheck{Name: "qBittorrent", Status: StatusHealthy, Message: "Connected", LatencyMs: latency}
 }
 
+// telegramErrorMessage describes a failed request without its URL, because the URL contains the
+// bot token and this message is shown on the health page.
+func telegramErrorMessage(err error) string {
+	var urlErr *url.Error
+	if !errors.As(err, &urlErr) {
+		return "Could not reach Telegram"
+	}
+	if urlErr.Timeout() {
+		return "Telegram took too long to answer"
+	}
+	return fmt.Sprintf("Could not reach Telegram: %v", urlErr.Err)
+}
+
 func (s *Service) checkTelegram(ctx context.Context, cfg schemas.ConfigFile) ServiceCheck {
 	token := strings.TrimSpace(cfg.TelegramBotApiKey)
 	if token == "" {
@@ -394,13 +407,13 @@ func (s *Service) checkTelegram(ctx context.Context, cfg schemas.ConfigFile) Ser
 	start := time.Now()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.telegram.org/bot"+token+"/getMe", nil)
 	if err != nil {
-		return ServiceCheck{Name: "Telegram", Status: StatusUnhealthy, Message: err.Error()}
+		return ServiceCheck{Name: "Telegram", Status: StatusUnhealthy, Message: "Bot token is not valid"}
 	}
 
 	resp, err := s.httpClient.Do(req)
 	latency := time.Since(start).Milliseconds()
 	if err != nil {
-		return ServiceCheck{Name: "Telegram", Status: StatusUnhealthy, Message: err.Error(), LatencyMs: latency}
+		return ServiceCheck{Name: "Telegram", Status: StatusUnhealthy, Message: telegramErrorMessage(err), LatencyMs: latency}
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, resp.Body)
