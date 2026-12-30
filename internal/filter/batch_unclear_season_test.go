@@ -22,7 +22,7 @@ func TestUnclearSeasonFiles(t *testing.T) {
 			episodes: twoSeasons,
 			clear: []string{
 				"Show/Season 1/Show - 05.mkv", "Show/S02/05.mkv", "Show/Season Two/Show - 06.mkv",
-				"Show/Show 2/Show S02E05.mkv", `Show\Season 2\Show - 05.ass`,
+				"Show/Show 2/Show S02E05.mkv", "Show/Show Season Two - 05.mkv", `Show\Season 2\Show - 05.ass`,
 			},
 			unclear: []string{
 				"Show/Show 2/Show - 05.mkv", "Show/Show 2 WEB-DL/Show - 07.mkv", "Show/Arc II/Show - 05.mkv",
@@ -54,7 +54,7 @@ func TestUnclearSeasonFiles(t *testing.T) {
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			got := UnclearSeasonFiles(append(append([]string{}, tc.clear...), tc.unclear...), tc.title, tc.episodes, tc.mappings)
+			got := UnclearSeasonFiles(append(append([]string{}, tc.clear...), tc.unclear...), nil, tc.title, tc.episodes, tc.mappings)
 			var names []string
 			for file := range got {
 				names = append(names, file)
@@ -62,4 +62,13 @@ func TestUnclearSeasonFiles(t *testing.T) {
 			assert.ElementsMatch(t, tc.unclear, names)
 		})
 	}
+}
+
+// The Downloads page only knows the videos, so a lone subtitle must not change the answer.
+func TestUnclearSeasonFiles_SubtitlesDoNotDecide(t *testing.T) {
+	videos, one := []string{"Show/Show - 05.mkv"}, []PackEpisode{{1, 5}}
+	assert.Empty(t, UnclearSeasonFiles(videos, []string{"Show/Show S02E05.ass"}, "Show [Batch]", one, nil))
+
+	unclear := UnclearSeasonFiles(videos, []string{"Subs/Show - 05.ass", "Subs/Show S02E05.ass"}, "Show S01-S02", one, nil)
+	assert.Equal(t, map[string]bool{"Show/Show - 05.mkv": true, "Subs/Show - 05.ass": true}, unclear)
 }

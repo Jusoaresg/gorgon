@@ -2,7 +2,6 @@ package jobs
 
 import (
 	"log/slog"
-	"slices"
 
 	"github.com/jusoaresg/gorgon/config"
 	episodeRepository "github.com/jusoaresg/gorgon/internal/episode/repository"
@@ -39,11 +38,7 @@ func leaveOutUnclearSeasons(
 	}
 
 	videos, subtitles := utils.FilterAllMediaContents(rawContents)
-	names := make([]string, 0, len(videos)+len(subtitles))
-	for _, c := range slices.Concat(videos, subtitles) {
-		names = append(names, c.Name)
-	}
-	unclear := filter.UnclearSeasonFiles(names, title, episodes, mappings)
+	unclear := filter.UnclearSeasonFiles(contentNames(videos), contentNames(subtitles), title, episodes, mappings)
 	if len(unclear) == 0 {
 		return rawContents
 	}
@@ -56,4 +51,12 @@ func leaveOutUnclearSeasons(
 	}
 	config.GetLogger().Info("Leaving out pack files that do not say their season", slog.String("title", title), slog.Int("files", len(unclear)))
 	return kept
+}
+
+func contentNames(contents []epContentModel.EpisodeContent) []string {
+	names := make([]string, 0, len(contents))
+	for _, c := range contents {
+		names = append(names, c.Name)
+	}
+	return names
 }

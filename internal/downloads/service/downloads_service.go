@@ -318,7 +318,7 @@ func (s *DownloadsService) leaveOutUnclearSeasons(videos []epContentModel.Episod
 			episodes = append(episodes, showEpisodes...)
 		}
 	}
-	unclear := filter.UnclearSeasonFiles(names, epInfo.Title, episodes, mappings)
+	unclear := filter.UnclearSeasonFiles(names, nil, epInfo.Title, episodes, mappings)
 	return slices.DeleteFunc(videos, func(v epContentModel.EpisodeContent) bool { return unclear[v.Name] })
 }
 

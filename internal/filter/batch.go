@@ -320,7 +320,7 @@ func MatchBatchFileToEpisode(filePath string, season, episode int, showType stri
 // to the specified TVMaze (season, episode), applying optional SeasonMappings.
 func MatchBatchFileToEpisodeWithMappings(filePath string, season, episode int, showType string, mappings []SeasonMapping) bool {
 	normalized := strings.ReplaceAll(filePath, "\\", "/")
-	base := filepath.Base(normalized)
+	base := numberSeasons(filepath.Base(normalized))
 	hasBaseSeason := HasExplicitSeason(base)
 	hasBasePart := HasExplicitPart(base)
 
