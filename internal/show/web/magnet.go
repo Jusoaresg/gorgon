@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"log/slog"
@@ -248,9 +249,11 @@ func (h *Handler) AddMagnetHTMX(c echo.Context) error {
 		Indexer:   "Magnet",
 	}
 
-	if h.DB != nil {
-		blRepo := blacklistRepository.NewBlacklistRepository(h.DB)
-		_ = blRepo.DeleteByHashOrTitle(showID, infoHash, title)
+	// Only once the pick is saved, a failed request must not change the blacklist.
+	allowRelease := func() {
+		if h.DB != nil {
+			_ = blacklistRepository.NewBlacklistRepository(h.DB).DeleteByHashOrTitle(showID, infoHash, title)
+		}
 	}
 
 	if mode == "episode" {
@@ -264,27 +267,31 @@ func (h *Handler) AddMagnetHTMX(c echo.Context) error {
 			return nil
 		}
 
-		if err := h.addMagnetTorrent(magnetURL); err != nil {
-			logger.Error("failed to add direct magnet torrent to qBittorrent",
+		unlock, ok := episodeService.LockForManualPick(ep)
+		if !ok {
+			schemas.SendError(c, http.StatusConflict, episodeService.EpisodeBusyMessage)
+			return nil
+		}
+		defer unlock()
+
+		superseded := episodeService.FindSupersededTorrents(h.DB, []episodeModel.Episode{ep}, infoHash)
+		if err := episodeService.AddAndSaveTorrent(h.DB, infoHash,
+			func() (bool, error) { return h.addMagnetTorrent(magnetURL, infoHash, false) },
+			func() error { return episodeService.SnatchEpisodeManual(&ep, searchResponse, 0) },
+			h.deleteMagnetTorrent,
+		); err != nil {
+			logger.Error("failed to add magnet for episode",
 				slog.Int64("show_id", showID),
 				slog.Int64("episode_id", ep.ID),
 				slog.String("hash", infoHash),
 				slog.String("error", err.Error()),
 			)
-			schemas.SendError(c, http.StatusInternalServerError, "Failed to add magnet to qBittorrent: "+err.Error())
+			sendMagnetError(c, err)
 			return nil
 		}
 
-		if err := episodeService.SnatchEpisodeManual(&ep, searchResponse, 0); err != nil {
-			_ = h.deleteMagnetTorrent(infoHash, true)
-			logger.Error("failed to record manual magnet episode snatch",
-				slog.Int64("episode_id", ep.ID),
-				slog.String("hash", infoHash),
-				slog.String("error", err.Error()),
-			)
-			schemas.SendError(c, http.StatusInternalServerError, "Failed to track magnet download")
-			return nil
-		}
+		allowRelease()
+		episodeService.RemoveSupersededTorrents(h.DB, superseded, h.deleteMagnetTorrent)
 
 		schemas.SendSuccess(c, fmt.Sprintf("Magnet added for S%02dE%02d", ep.Season, ep.Number), map[string]any{
 			"infoHash":  infoHash,
@@ -306,26 +313,30 @@ func (h *Handler) AddMagnetHTMX(c echo.Context) error {
 		return nil
 	}
 
-	if err := h.addBatchMagnetTorrent(magnetURL); err != nil {
-		logger.Error("failed to add direct batch magnet torrent to qBittorrent",
+	unlock, ok := episodeService.LockForManualPick(targetEpisodes...)
+	if !ok {
+		schemas.SendError(c, http.StatusConflict, episodeService.EpisodeBusyMessage)
+		return nil
+	}
+	defer unlock()
+
+	superseded := episodeService.FindSupersededTorrents(h.DB, targetEpisodes, infoHash)
+	if err := episodeService.AddAndSaveTorrent(h.DB, infoHash,
+		func() (bool, error) { return h.addMagnetTorrent(magnetURL, infoHash, true) },
+		func() error { return episodeService.SnatchBatchEpisodes(targetEpisodes, searchResponse, 0, true) },
+		h.deleteMagnetTorrent,
+	); err != nil {
+		logger.Error("failed to add batch magnet",
 			slog.Int64("show_id", showID),
 			slog.String("hash", infoHash),
 			slog.String("error", err.Error()),
 		)
-		schemas.SendError(c, http.StatusInternalServerError, "Failed to add magnet to qBittorrent: "+err.Error())
+		sendMagnetError(c, err)
 		return nil
 	}
 
-	if err := episodeService.SnatchBatchEpisodes(targetEpisodes, searchResponse, 0, true); err != nil {
-		_ = h.deleteMagnetTorrent(infoHash, true)
-		logger.Error("failed to record manual batch magnet snatch",
-			slog.Int64("show_id", showID),
-			slog.String("hash", infoHash),
-			slog.String("error", err.Error()),
-		)
-		schemas.SendError(c, http.StatusInternalServerError, "Failed to track batch magnet download")
-		return nil
-	}
+	allowRelease()
+	episodeService.RemoveSupersededTorrents(h.DB, superseded, h.deleteMagnetTorrent)
 
 	schemas.SendSuccess(c, fmt.Sprintf("Batch magnet added for %d episodes", len(targetEpisodes)), map[string]any{
 		"infoHash":     infoHash,
@@ -334,26 +345,23 @@ func (h *Handler) AddMagnetHTMX(c echo.Context) error {
 	return nil
 }
 
-func (h *Handler) addMagnetTorrent(magnetURL string) error {
-	if h.AddTorrentFunc != nil {
-		return h.AddTorrentFunc(magnetURL)
+func sendMagnetError(c echo.Context, err error) {
+	if errors.Is(err, episodeService.ErrSaveSnatch) {
+		schemas.SendError(c, http.StatusInternalServerError, "Failed to track magnet download")
+		return
 	}
-	torrentService, err := qbittorrentService.NewQBittorrentService(config.GetLogger())
-	if err != nil {
-		return err
-	}
-	return torrentService.AddTorrent(magnetURL)
+	schemas.SendError(c, http.StatusInternalServerError, "Failed to add magnet to qBittorrent: "+err.Error())
 }
 
-func (h *Handler) addBatchMagnetTorrent(magnetURL string) error {
+func (h *Handler) addMagnetTorrent(magnetURL, hash string, batch bool) (created bool, err error) {
 	if h.AddTorrentFunc != nil {
-		return h.AddTorrentFunc(magnetURL)
+		return true, h.AddTorrentFunc(magnetURL)
 	}
 	torrentService, err := qbittorrentService.NewQBittorrentService(config.GetLogger())
 	if err != nil {
-		return err
+		return false, err
 	}
-	return torrentService.AddBatchTorrent(magnetURL)
+	return torrentService.EnsureTorrent(magnetURL, hash, batch)
 }
 
 func (h *Handler) deleteMagnetTorrent(hash string, deleteFiles bool) error {
