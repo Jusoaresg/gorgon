@@ -15,6 +15,9 @@ type BatchRelease struct {
 	// Seasons lists every regular season named by the title, in ascending order.
 	// It is empty when the title does not name a season.
 	Seasons []int
+	// parts holds the parts (cours) named right after a season, as in "S01 + S02 Cour 2".
+	// A season that is not here is in the pack as a whole.
+	parts map[int][]int
 	// AllSeasons is true for titles such as "Complete Series" that name no season number.
 	AllSeasons bool
 	// StartEp and EndEp hold an explicit episode range (0 when absent). They are never
@@ -57,6 +60,20 @@ var (
 	// A number followed by one of these counts something else: "Season 1 + 2 OVAs"
 	notASeasonCountRe = regexp.MustCompile(`(?i)^[\s.\-]*(?:ovas?|oads?|onas?|movies?|films?|specials?|sp|extras?|bonus|ep|eps|episodes?|parts?|cours?|dis[ck]s?|dvds?|bds?|gb|mb|bits?|fps)\b`)
 
+	// An episode range right after a number: "13-24", "13 ~ 24"
+	episodeRangeTailRe = regexp.MustCompile(`^\s*[-–—~]\s*\d`)
+	// More parts of the same season: "Part 1 & 2", "Cour 1+2"
+	morePartsRe = regexp.MustCompile(`^(?:[\s.]*[+&,\-][\s.]*\d{1,2}\b)+`)
+
+	anyNumberRe = regexp.MustCompile(`\d+`)
+
+	// Folder names that spell the season: "Season Two", "Second Season"
+	wordSeasonFolderRe = regexp.MustCompile(`(?i)\bseason[\s._\-]+(one|two|three|four|five|six|seven|eight|nine|ten)\b|\b(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)[\s._\-]+season\b`)
+	seasonWords        = map[string]int{
+		"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+		"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9, "tenth": 10,
+	}
+
 	wholeSeriesRe = regexp.MustCompile(`(?i)\bcomplete[\s._\-]*(?:series|collection)\b`)
 
 	bracketTagRe       = regexp.MustCompile(`\[[^\]]*\]|\([^)]*\)`)
@@ -67,8 +84,9 @@ var (
 )
 
 // detectSeasonSet finds the first range or list of seasons in a title and returns its regular
-// seasons in ascending order. It returns nil when the title names fewer than two seasons.
-func detectSeasonSet(title string) []int {
+// seasons in ascending order, with the parts named for each one. It returns nil when the title
+// names fewer than two seasons.
+func detectSeasonSet(title string) ([]int, map[int][]int) {
 	s := underscoreReplacer.Replace(title)
 
 	for _, idx := range seasonSetStartRe.FindAllStringSubmatchIndex(s, -1) {
@@ -79,8 +97,22 @@ func detectSeasonSet(title string) []int {
 		seasons := []int{prev}
 		rest := s[idx[1]:]
 
+		parts := make(map[int][]int)
+		whole := make(map[int]bool)
+		readPart := func() (found bool) {
+			named, consumed := partsAfterSeason(rest)
+			if len(named) > 0 {
+				parts[prev] = append(parts[prev], named...)
+			} else {
+				whole[prev] = true
+			}
+			rest = rest[consumed:]
+			return consumed > 0
+		}
+		afterPart := readPart()
+
 		for {
-			next, isRange, consumed := nextSeasonInSet(rest, prevText, word, plural)
+			next, isRange, consumed := nextSeasonInSet(rest, prevText, word, plural, afterPart)
 			if consumed == 0 {
 				break
 			}
@@ -97,18 +129,53 @@ func detectSeasonSet(title string) []int {
 			}
 			prev, prevText = n, next
 			rest = rest[consumed:]
+			afterPart = readPart()
 		}
 
 		if seasons = regularSeasons(seasons); len(seasons) > 1 {
-			return seasons
+			for season := range whole {
+				delete(parts, season)
+			}
+			if len(parts) == 0 {
+				parts = nil
+			}
+			return seasons, parts
 		}
 	}
-	return nil
+	return nil, nil
+}
+
+// partsAfterSeason reads the parts named right after a season, as in "S02 Cour 2" or
+// "S02 Part 1 & 2". consumed is 0 when no part follows.
+func partsAfterSeason(rest string) (parts []int, consumed int) {
+	loc := partRe.FindStringIndex(rest)
+	if loc == nil || strings.Trim(rest[:loc[0]], " .,-(") != "" {
+		return nil, 0
+	}
+	if ok, part := extractExplicitPart(rest[loc[0]:loc[1]]); ok {
+		parts = append(parts, part)
+	}
+	more := morePartsRe.FindString(rest[loc[1]:])
+	for _, number := range anyNumberRe.FindAllString(more, -1) {
+		part, _ := strconv.Atoi(number)
+		parts = append(parts, part)
+	}
+	return parts, loc[1] + len(more)
+}
+
+// namesSeveralSeasons reports whether a name covers two or more seasons.
+func namesSeveralSeasons(name string) bool {
+	if seasons, _ := detectSeasonSet(name); seasons != nil {
+		return true
+	}
+	release, ok := detectCrossSeasonRange(name)
+	return ok && release.IsMultiSeason()
 }
 
 // nextSeasonInSet reads the season that continues a range or list right after the previous one.
-// consumed is 0 when the set ends here.
-func nextSeasonInSet(rest, prevText string, word, plural bool) (number string, isRange bool, consumed int) {
+// consumed is 0 when the set ends here. After a part, a bare number could be another part, so
+// only a named season continues the set.
+func nextSeasonInSet(rest, prevText string, word, plural, afterPart bool) (number string, isRange bool, consumed int) {
 	match := func(re *regexp.Regexp) bool {
 		m := re.FindStringSubmatchIndex(rest)
 		if m == nil {
@@ -118,18 +185,25 @@ func nextSeasonInSet(rest, prevText string, word, plural bool) (number string, i
 		return true
 	}
 
-	if match(seasonRangeNamedRe) || match(seasonRangeBareRe) ||
-		(word && match(seasonRangeTildeRe)) || (plural && match(seasonRangePluralRe)) {
+	if match(seasonRangeNamedRe) || (!afterPart && (match(seasonRangeBareRe) ||
+		(word && match(seasonRangeTildeRe)) || (plural && match(seasonRangePluralRe)))) {
 		return number, true, consumed
 	}
 	if match(seasonListNamedRe) {
 		return number, false, consumed
 	}
-	if match(seasonListBareRe) {
+	if !afterPart && match(seasonListBareRe) {
 		prev, _ := strconv.Atoi(prevText)
 		n, _ := strconv.Atoi(number)
 		// "Season 2, 05" is an episode, and "Season 1 + 2 OVAs" is one season with extras.
 		paddingChanged := strings.HasPrefix(number, "0") && !strings.HasPrefix(prevText, "0")
+		if !plural {
+			// "S02, 13-24" and "Season 2, 13" name episodes of one season.
+			comma := strings.HasPrefix(strings.TrimLeft(rest, " ."), ",")
+			if episodeRangeTailRe.MatchString(rest[consumed:]) || (comma && n != prev+1) {
+				return "", false, 0
+			}
+		}
 		if n > prev && !paddingChanged && !notASeasonCountRe.MatchString(rest[consumed:]) {
 			return number, false, consumed
 		}
@@ -189,7 +263,15 @@ func ResolveBatchRelease(title string, mappings []SeasonMapping) BatchRelease {
 		return batch
 	}
 	if batch.IsMultiSeason() {
-		batch.Seasons = MapReleaseSeasons(mappings, batch.Seasons)
+		var seasons []int
+		for _, season := range batch.Seasons {
+			if parts := batch.parts[season]; len(parts) > 0 {
+				seasons = append(seasons, mapReleaseParts(mappings, season, parts)...)
+			} else {
+				seasons = append(seasons, MapReleaseSeasons(mappings, []int{season})...)
+			}
+		}
+		batch.Seasons = regularSeasons(seasons)
 		return batch
 	}
 	_, part := ExtractExplicitPart(title)
@@ -223,6 +305,24 @@ func MapReleaseSeasons(mappings []SeasonMapping, releaseSeasons []int) []int {
 	return regularSeasons(out)
 }
 
+// mapReleaseParts returns the TVMaze seasons that hold the given parts of a release season.
+func mapReleaseParts(mappings []SeasonMapping, releaseSeason int, parts []int) []int {
+	var out []int
+	for _, part := range parts {
+		found := false
+		for _, m := range mappings {
+			if m.EffectiveReleaseSeason() == releaseSeason && mappingMatchesReleasePart(mappings, m, part) {
+				out = append(out, m.TVMazeSeason)
+				found = true
+			}
+		}
+		if !found {
+			out = append(out, releaseSeason) // no rule for this part, so the season keeps its number
+		}
+	}
+	return out
+}
+
 // batchFolderSeason describes what the folders above a file say about its season.
 type batchFolderSeason struct {
 	season  int  // the season named by the closest folder, 0 when none is named
@@ -236,20 +336,21 @@ func readBatchFolderSeason(dir string) batchFolderSeason {
 	numberedFolder := false
 	for i := len(parts) - 1; i >= 0; i-- {
 		folder := cleanTokens(parts[i])
-		if detectSeasonSet(folder) != nil {
-			return batchFolderSeason{unknown: true}
-		}
-		if release, ok := detectCrossSeasonRange(folder); ok && release.IsMultiSeason() {
+		if namesSeveralSeasons(folder) {
 			return batchFolderSeason{unknown: true}
 		}
 		if ok, season := extractExplicitSeason(folder); ok {
 			return batchFolderSeason{season: season}
 		}
+		if m := wordSeasonFolderRe.FindStringSubmatch(folder); m != nil {
+			return batchFolderSeason{season: seasonWords[strings.ToLower(m[1]+m[2])]}
+		}
 		// "Complete Series/Show 2/Show - 05.mkv": the number may be a season, so do not guess.
 		if numberedFolder && wholeSeriesRe.MatchString(folder) {
 			return batchFolderSeason{unknown: true}
 		}
-		if folderNumber(folder) > 0 {
+		name := strings.TrimSpace(bracketTagRe.ReplaceAllString(folder, " "))
+		if numberedFolderRe.MatchString(name) && !mediaPartFolderRe.MatchString(name) {
 			numberedFolder = true
 		}
 	}
@@ -263,7 +364,8 @@ func namesOnlyThePack(base string) bool {
 	if hasOwnSeason, _, _, _ := extractStandardSeasonEp(name); hasOwnSeason {
 		return false
 	}
-	return detectSeasonSet(cleanTokens(name)) != nil
+	seasons, _ := detectSeasonSet(cleanTokens(name))
+	return seasons != nil
 }
 
 // expandBareEpisodeFile turns a file named only by its number, such as "05.mkv", into "E05.mkv".

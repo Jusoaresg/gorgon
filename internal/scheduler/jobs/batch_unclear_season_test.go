@@ -43,10 +43,16 @@ func TestLeaveOutUnclearSeasons_CountsImportedSeasons(t *testing.T) {
 		{Name: "Show/Show 2/Show - 05.ass", Size: 1},
 	}
 	require.Len(t, MatchBatchFilesToEpisodes(files, waiting, "anime"), 1, "without the pack's seasons the file looks like S01E05")
-	require.Empty(t, MatchBatchFilesToEpisodes(leaveOutUnclearSeasons(files, "Show", siblings, repo, nil), waiting, "anime"))
+	require.Empty(t, MatchBatchFilesToEpisodes(leaveOutUnclearSeasons(files, "Show", showID, siblings, repo, nil), waiting, "anime"))
 
-	files = append(files, epContentModel.EpisodeContent{Name: "Show/Show/Show - 05.mkv", Size: 1_000})
-	matched := MatchBatchFilesToEpisodes(leaveOutUnclearSeasons(files, "Show", siblings, repo, nil), waiting, "anime")
+	files = append(files, epContentModel.EpisodeContent{Name: "Show/Season 1/Show - 05.mkv", Size: 1_000})
+	matched := MatchBatchFilesToEpisodes(leaveOutUnclearSeasons(files, "Show", showID, siblings, repo, nil), waiting, "anime")
 	require.Len(t, matched[waiting[0].ID], 1)
-	require.Equal(t, "Show/Show/Show - 05.mkv", matched[waiting[0].ID][0].Name)
+	require.Equal(t, "Show/Season 1/Show - 05.mkv", matched[waiting[0].ID][0].Name)
+
+	// Only season 1 was chosen from a complete series, but the show has two seasons.
+	chosen := []episodeTorrentModel.EpisodeTorrent{{EpisodeId: waiting[0].ID}}
+	unnamed := files[:1]
+	require.Len(t, leaveOutUnclearSeasons(unnamed, "Show [Batch]", showID, chosen, repo, nil), 1)
+	require.Empty(t, leaveOutUnclearSeasons(unnamed, "Show Complete Series", showID, chosen, repo, nil))
 }

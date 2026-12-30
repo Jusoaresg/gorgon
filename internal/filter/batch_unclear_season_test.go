@@ -6,66 +6,60 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestPackReleaseSeasons(t *testing.T) {
-	twoSeasons := []PackEpisode{{0, 1}, {1, 1}, {1, 2}, {2, 1}}
-	assert.Equal(t, []int{1, 2}, PackReleaseSeasons("Show Complete Series", twoSeasons, nil))
-	assert.Equal(t, []int{1, 2, 3}, PackReleaseSeasons("Show S01-S03", []PackEpisode{{1, 1}}, nil), "the title counts even if only one season was chosen")
-	assert.Equal(t, []int{1}, PackReleaseSeasons("Show S01", []PackEpisode{{0, 1}, {1, 1}}, nil), "specials are not a season of the pack")
-
-	// TVMaze splits in two what the release calls one season.
-	split := []SeasonMapping{{TVMazeSeason: 2, StartEpisode: 1, EndEpisode: 12, ReleaseSeason: 1, ReleaseStartEpisode: 13}}
-	assert.Equal(t, []int{1}, PackReleaseSeasons("Show", twoSeasons, split))
-}
-
 func TestUnclearSeasonFiles(t *testing.T) {
+	oneSeason := []PackEpisode{{1, 5}, {1, 6}, {1, 7}}
+	twoSeasons := append([]PackEpisode{{2, 5}, {2, 6}}, oneSeason...)
+
 	cases := map[string]struct {
-		videos, subtitles, unclear []string
-		seasons                    []int
+		title    string
+		episodes []PackEpisode
+		mappings []SeasonMapping
+		clear    []string
+		unclear  []string
 	}{
-		"numbered folder is not season 1": {
-			videos:    []string{"Show/Show/Show - 05.mkv", "Show/Show 2/Show - 05.mkv", "Show/Show 3 [1080p]/Show - 05.mkv"},
-			subtitles: []string{"Show/Show 2/Subs/Show - 05.ass", "Show/Subs/Show - 05.ass"},
-			unclear:   []string{"Show/Show 2/Show - 05.mkv", "Show/Show 3 [1080p]/Show - 05.mkv", "Show/Show 2/Subs/Show - 05.ass"},
-			seasons:   []int{1, 2, 3},
+		"only files that say their season": {
+			title:    "Show Complete Series",
+			episodes: twoSeasons,
+			clear: []string{
+				"Show/Season 1/Show - 05.mkv", "Show/S02/05.mkv", "Show/Season Two/Show - 06.mkv",
+				"Show/Show 2/Show S02E05.mkv", `Show\Season 2\Show - 05.ass`,
+			},
+			unclear: []string{
+				"Show/Show 2/Show - 05.mkv", "Show/Show 2 WEB-DL/Show - 07.mkv", "Show/Arc II/Show - 05.mkv",
+				"Show/Show/Show - 05.mkv", "Show/Show - 05.mkv", `Show\Show 2\Show - 05.ass`,
+			},
 		},
-		"windows paths": {
-			videos:  []string{`Show\Show 2\Show - 05.mkv`},
-			unclear: []string{`Show\Show 2\Show - 05.mkv`},
-			seasons: []int{1, 2},
+		"the title counts when only one season was chosen": {
+			title: "Show S01-S03", episodes: oneSeason,
+			unclear: []string{"Show/Show 2/Show - 05.mkv"},
 		},
-		"same number in two folders": {
-			videos:  []string{"Show/First/Show - 05.mkv", "Show/Second/Show - 05.mkv", "Show/Second/Show - 06.mkv"},
-			unclear: []string{"Show/First/Show - 05.mkv", "Show/Second/Show - 05.mkv"},
-			seasons: []int{1, 2},
+		"the files count when only one season was chosen": {
+			title: "Show [Batch]", episodes: oneSeason,
+			clear:   []string{"Show/S02/06.mkv"},
+			unclear: []string{"Show/Show 2/Show - 05.mkv"},
 		},
-		"extras do not repeat an episode": {
-			videos:  []string{"Show/Show - 05.mkv", "Show/Extras/Show - 05.mkv"},
-			seasons: []int{1, 2},
+		"one season needs no season in the files": {
+			title: "Show [Batch]", episodes: append([]PackEpisode{{0, 1}}, oneSeason...),
+			clear: []string{"Show/Show - 05.mkv", "Show 2/Show - 06.mkv", "Show/Specials/Show S00E01.mkv"},
 		},
-		"named seasons are clear": {
-			videos:  []string{"Show 2/Season 1/Show - 05.mkv", "Show/S02/05.mkv", "Show/Show 2/Show S02E05.mkv"},
-			seasons: []int{1, 2},
+		"extras do not make it a pack of several seasons": {
+			title: "Show [Batch]", episodes: oneSeason,
+			clear: []string{"Show/Show - 05.mkv", "Show/Extras/Show S02 Trailer.mkv"},
 		},
-		"one flat folder": {
-			videos:  []string{"Show/Show - 05.mkv", "Show/Show - 05v2.mkv", "Show/Show - 13.mkv"},
-			seasons: []int{1, 2},
-		},
-		"the number is not a season of the pack": {
-			videos:  []string{"Kaiju No. 8/Show - 05.mkv", "Show/Disc 2/Show - 06.mkv"},
-			seasons: []int{1, 2},
-		},
-		"pack with one season": {
-			videos:  []string{"Show 2/Show - 05.mkv"},
-			seasons: []int{2},
+		"two TVMaze seasons that the release calls one": {
+			title: "Show [Batch]", episodes: twoSeasons,
+			mappings: []SeasonMapping{{TVMazeSeason: 2, StartEpisode: 1, EndEpisode: 12, ReleaseSeason: 1, ReleaseStartEpisode: 13}},
+			clear:    []string{"Show/Show - 05.mkv", "Show/Show - 17.mkv"},
 		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			var got []string
-			for file := range UnclearSeasonFiles(tc.videos, tc.subtitles, tc.seasons) {
-				got = append(got, file)
+			got := UnclearSeasonFiles(append(append([]string{}, tc.clear...), tc.unclear...), tc.title, tc.episodes, tc.mappings)
+			var names []string
+			for file := range got {
+				names = append(names, file)
 			}
-			assert.ElementsMatch(t, tc.unclear, got)
+			assert.ElementsMatch(t, tc.unclear, names)
 		})
 	}
 }

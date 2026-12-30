@@ -118,8 +118,8 @@ func DetectBatch(title string) BatchRelease {
 	if batch, ok := detectCrossSeasonRange(sanitized); ok {
 		return batch
 	}
-	if seasons := detectSeasonSet(cleaned); seasons != nil {
-		return BatchRelease{IsBatch: true, Seasons: seasons}
+	if seasons, parts := detectSeasonSet(cleaned); seasons != nil {
+		return BatchRelease{IsBatch: true, Seasons: seasons, parts: parts}
 	}
 
 	// 3. Explicit episode word range: E01-E12, Ep 01-12, Episode 01-12
@@ -339,7 +339,9 @@ func MatchBatchFileToEpisodeWithMappings(filePath string, season, episode int, s
 	if !hasBasePart {
 		dir := filepath.Dir(normalized)
 		for dir != "." && dir != "/" && dir != "" {
-			if p, hasP := ExtractExplicitPartFromPath(filepath.Base(dir)); hasP {
+			// The name of a pack with several seasons gives the part of one of them, not of the file.
+			folder := filepath.Base(dir)
+			if p, hasP := ExtractExplicitPartFromPath(folder); hasP && !namesSeveralSeasons(cleanTokens(folder)) {
 				parentPart = p
 				break
 			}
