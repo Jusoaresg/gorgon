@@ -189,3 +189,34 @@ func TestPartialBatchImportEligibilityAndDiskReadiness(t *testing.T) {
 		{Name: missingFile, Progress: 1.0},
 	}))
 }
+
+func TestMatchBatchFilesToEpisodes_SeveralSeasons(t *testing.T) {
+	var episodes []model.Episode
+	for season := 1; season <= 3; season++ {
+		for number := 1; number <= 2; number++ {
+			episodes = append(episodes, model.Episode{ID: int64(season*100 + number), Season: season, Number: number})
+		}
+	}
+	files := map[int64]string{
+		101: "Show S01-S03/Season 1/Show - 01.mkv",
+		102: "Show S01-S03/Season 1/Show - 02.mkv",
+		201: "Show S01-S03/S02/01.mkv",
+		202: "Show S01-S03/S02/02.mkv",
+		301: "Show S01-S03/Show S03E01.mkv",
+	}
+	rawContents := []epContentModel.EpisodeContent{
+		// Bigger than the real files, so a wrong match would win.
+		{Name: "Show S01-S03/Show 3/Show - 01.mkv", Size: 9_000_000_000},
+		{Name: "Show S01-S03/Show - 02.mkv", Size: 9_000_000_000},
+	}
+	for _, name := range files {
+		rawContents = append(rawContents, epContentModel.EpisodeContent{Name: name, Size: 1_000_000_000})
+	}
+
+	matched := MatchBatchFilesToEpisodes(rawContents, episodes, "anime")
+	require.Len(t, matched, len(files))
+	for id, name := range files {
+		require.Len(t, matched[id], 1)
+		assert.Equal(t, name, matched[id][0].Name)
+	}
+}
