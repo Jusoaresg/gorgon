@@ -311,7 +311,8 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 				slog.Bool("has_downloaded_fallback", hasDownloadedFallback),
 			)
 
-			siblings, _ := episodeTorrentRepo.ListByHash(episodeTorrent.Hash)
+			siblings, unlockSiblings := lockSiblings(ep.ID, episodeTorrent.Hash, episodeTorrentRepo)
+			defer unlockSiblings()
 			anyDownloadedSibling := hasDownloadedFallback
 			if !anyDownloadedSibling {
 				for _, sib := range siblings {
@@ -325,7 +326,12 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 				}
 			}
 
-			_ = qbittorrentService.DeleteTorrent(episodeTorrent.Hash, !anyDownloadedSibling)
+			// Another episode may have picked this torrent after the siblings were read.
+			unlockClient := concurrency.LockTorrentsInClient(episodeTorrent.Hash)
+			users, usersErr := episodeTorrentRepo.CountOtherEpisodesByHash(episodeTorrent.Hash, ep.ID)
+			if usersErr == nil && users <= len(siblings)-1 {
+				_ = qbittorrentService.DeleteTorrent(episodeTorrent.Hash, !anyDownloadedSibling)
+			}
 
 			releaseTitle := episodeTorrent.Title
 			if releaseTitle == "" {
@@ -400,6 +406,8 @@ func ProcessSingleSnatchedDownload(ep *model.Episode, qbittorrentService *servic
 				}
 				return nil
 			})
+
+			unlockClient()
 
 			episode.EmitEpisodeTrackingUpdatedEvent(ep.ID, ep.Tracking, restoredInfoUrl)
 			for _, su := range siblingUpdates {
@@ -741,6 +749,34 @@ func matchBatchFileToEpisode(filePath string, season, episode int, showType stri
 	return filter.MatchBatchFileToEpisodeWithMappings(filePath, season, episode, showType, mappings)
 }
 
+// lockSiblings locks the other episodes of a torrent and returns the rows that still
+// point to it. The user may have picked another release for one of them meanwhile.
+// The caller holds triggerID and the torrent hash lock, like importBatchTorrent.
+func lockSiblings(triggerID int64, hash string, repo *episodeTorrentRepository.EpisodeTorrentRepository) ([]episodeTorrentModel.EpisodeTorrent, func()) {
+	rows, _ := repo.ListByHash(hash)
+	siblings := make([]episodeTorrentModel.EpisodeTorrent, 0, len(rows))
+	var held []func()
+	for _, row := range rows {
+		if row.EpisodeId == triggerID {
+			siblings = append(siblings, row)
+			continue
+		}
+		unlock := concurrency.LockEpisode(row.EpisodeId)
+		fresh, err := repo.GetByEpisodeID(row.EpisodeId)
+		if err != nil || !strings.EqualFold(fresh.Hash, hash) {
+			unlock()
+			continue
+		}
+		held = append(held, unlock)
+		siblings = append(siblings, fresh)
+	}
+	return siblings, func() {
+		for _, unlock := range held {
+			unlock()
+		}
+	}
+}
+
 func importBatchTorrent(
 	triggerEp *model.Episode,
 	triggerTorrent episodeTorrentModel.EpisodeTorrent,
@@ -1024,7 +1060,9 @@ func importSingleEpisodeFiles(
 	}
 
 	previousHashShared := false
+	unlockPrevious := func() {}
 	if hasDistinctPrevious {
+		unlockPrevious = concurrency.LockTorrentsInClient(episodeTorrent.PreviousHash)
 		if others, countErr := episodeTorrentRepo.CountOtherEpisodesByHash(episodeTorrent.PreviousHash, ep.ID); countErr == nil && others > 0 {
 			previousHashShared = true
 		}
@@ -1074,6 +1112,8 @@ func importSingleEpisodeFiles(
 			)
 		}
 	}
+
+	unlockPrevious()
 
 	episode.EmitEpisodeTrackingUpdatedEvent(ep.ID, model.TrackingDownloaded, episodeTorrent.InfoUrl)
 
