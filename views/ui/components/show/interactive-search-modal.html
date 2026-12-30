@@ -282,6 +282,7 @@
     .batch-confirm-dialog {
         width: 100%;
         max-width: 480px;
+        max-height: 100%;
         background: var(--surface);
         border: 1px solid var(--border-strong);
         border-top: 2px solid var(--warning);
@@ -297,7 +298,10 @@
         font-weight: 600;
         color: var(--warning);
     }
+    /* The text and seasons scroll, so the buttons stay on small screens */
     .batch-confirm-body {
+        min-height: 0;
+        overflow-y: auto;
         font-size: 0.84rem;
         color: var(--text-2);
         line-height: 1.55;
@@ -320,6 +324,7 @@
     }
     .batch-confirm-note { margin-top: 0.5rem; font-size: 0.78rem; }
     .batch-confirm-note:empty { display: none; }
+    .batch-confirm-header, .batch-confirm-actions { flex-shrink: 0; }
     .batch-confirm-actions {
         display: flex;
         flex-wrap: wrap;

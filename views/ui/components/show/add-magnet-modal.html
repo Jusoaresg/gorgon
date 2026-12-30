@@ -93,10 +93,20 @@
     .modal-content.modal-magnet {
         max-width: 600px;
         width: 94vw;
+        max-height: 100%;
         background: var(--secondary-bg);
         border: 1px solid var(--border-color);
     }
+    /* Only the fields scroll, so the buttons stay on small screens */
+    #add-magnet-form {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+    }
+    .modal-magnet .modal-header, .modal-magnet .modal-footer { flex-shrink: 0; }
     .magnet-modal-body {
+        min-height: 0;
+        overflow-y: auto;
         display: flex;
         flex-direction: column;
         gap: 14px;
