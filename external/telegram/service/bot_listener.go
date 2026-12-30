@@ -76,7 +76,10 @@ func ConsumeAwaitingAddShow(chatID string) bool {
 	return false
 }
 
+// RecordSeenChatID ignores spaces around the token, so a saved token with stray spaces still
+// matches the clean one the settings page sends.
 func RecordSeenChatID(token, chatID string) {
+	token = strings.TrimSpace(token)
 	if token == "" || chatID == "" {
 		return
 	}
@@ -88,7 +91,7 @@ func RecordSeenChatID(token, chatID string) {
 func GetLastSeenChatID(token string) string {
 	listenerStateMu.RLock()
 	defer listenerStateMu.RUnlock()
-	return lastSeenByToken[token]
+	return lastSeenByToken[strings.TrimSpace(token)]
 }
 
 func PauseBotListenerPolling(d time.Duration) {

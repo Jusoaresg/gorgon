@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +16,14 @@ import (
 )
 
 var ErrTelegramNotConfigured = errors.New("telegram bot api key or chat id not configured")
+
+var botTokenPattern = regexp.MustCompile(`^[0-9]+:[A-Za-z0-9_-]+$`)
+
+// IsValidBotToken reports whether token has the format BotFather hands out (123456:ABC-DEF).
+// The token becomes part of the request URL, so anything else must be rejected first.
+func IsValidBotToken(token string) bool {
+	return botTokenPattern.MatchString(token)
+}
 
 type TelegramService struct {
 	ApiService *apiService.APIService
@@ -269,7 +278,7 @@ func (s *TelegramService) GetLatestChatID(token string) (string, error) {
 		if cached := GetLastSeenChatID(token); cached != "" {
 			return cached, nil
 		}
-		if cfg, cfgErr := config.LoadConfig(); cfgErr == nil && cfg.TelegramBotApiKey == token && cfg.TelegramChatID != "" {
+		if cfg, cfgErr := config.LoadConfig(); cfgErr == nil && strings.TrimSpace(cfg.TelegramBotApiKey) == strings.TrimSpace(token) && cfg.TelegramChatID != "" {
 			return cfg.TelegramChatID, nil
 		}
 		return "", fmt.Errorf("failed to fetch updates from Telegram: %w", err)

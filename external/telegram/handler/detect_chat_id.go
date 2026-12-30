@@ -3,6 +3,7 @@ package handler
 import (
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/jusoaresg/gorgon/config"
 	"github.com/jusoaresg/gorgon/external/telegram/schema"
@@ -43,6 +44,14 @@ func DetectTelegramChatID(c echo.Context) error {
 	if apiKey == "" {
 		schemas.SendError(c, 400, "Bot API Token is required to detect Chat ID", DetectChatIDResponse{
 			ToastMessage: "Please enter your Bot API Token first",
+		})
+		return nil
+	}
+
+	apiKey = strings.TrimSpace(apiKey)
+	if !service.IsValidBotToken(apiKey) {
+		schemas.SendError(c, 400, "Invalid Telegram Bot API Token format", DetectChatIDResponse{
+			ToastMessage: "This bot token doesn't look right. Copy the full token from BotFather and try again",
 		})
 		return nil
 	}
