@@ -62,12 +62,11 @@ func searchShowsEpisodesHandler(c echo.Context, db *sqlx.DB) error {
 		schemas.SendError(c, 500, "error fetching show aliases from database")
 		return err
 	}
-	titles := []string{
-		utils.NormalizeTitle(show.Name),
-	}
+	names := []string{show.Name}
 	for _, alias := range aliases {
-		titles = append(titles, alias.Alias)
+		names = append(names, alias.Alias)
 	}
+	titles := utils.SearchTitles(names...)
 
 	searchService, err := service.NewProwlarrSearchService(logger)
 	if err != nil {

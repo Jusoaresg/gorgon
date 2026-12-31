@@ -424,3 +424,13 @@ func TestBuildSearchQueries_AnimeOrdinalAndPartMappings(t *testing.T) {
 		assert.Contains(t, queries, "Yozakura S02E21")
 	})
 }
+
+func TestBuildContext_OnlyLatinKeepsPunctuation(t *testing.T) {
+	db := testutils.GetTestDB()
+	show := createResolverShow(t, db)
+	createAliases(t, db, show.ID, "The Office (US)", "Law & Order", "Steins;Gate", "Fate/Zero")
+
+	ctx, err := BuildContext(db, show, 1, 4, EffectiveSettings{UseAliases: true, OnlyLatin: true})
+	require.NoError(t, err)
+	assert.Len(t, ctx.Aliases, 4)
+}

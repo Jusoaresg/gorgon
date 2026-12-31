@@ -66,6 +66,7 @@ func (rss *RssReleaseProcessor) MatchReleasesToEpisodes(episodes []model.Episode
 		byShow[ep.ShowID] = append(byShow[ep.ShowID], ep)
 	}
 
+	releases := episodeService.ParseReleases(responses)
 	var jobs []EpisodeJob
 	for showID, showEpisodes := range byShow {
 		show, err := rss.showRepo.GetById(showID)
@@ -84,16 +85,7 @@ func (rss *RssReleaseProcessor) MatchReleasesToEpisodes(episodes []model.Episode
 		}
 
 		// Filter RSS items that match this show's title or aliases
-		var showResponses []schema.SearchResponse
-		for _, r := range responses {
-			name := r.Filename
-			if name == "" {
-				name = r.Title
-			}
-			if episodeService.MatchShowTitle(name, showCtx) {
-				showResponses = append(showResponses, r)
-			}
-		}
+		showResponses := episodeService.FilterByShow(releases, showCtx)
 
 		if len(showResponses) == 0 {
 			continue

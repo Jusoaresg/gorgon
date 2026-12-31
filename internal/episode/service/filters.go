@@ -12,37 +12,6 @@ import (
 	"github.com/jusoaresg/gorgon/utils"
 )
 
-var tokenBracketReplacer = strings.NewReplacer("[", " ", "]", " ", "(", " ", ")", " ")
-
-func normalizeForTokenMatch(s string) string {
-	norm := utils.NormalizeTitle(s)
-	return strings.Join(strings.Fields(tokenBracketReplacer.Replace(norm)), " ")
-}
-
-// MatchShowTitle checks whether the release name contains the canonical show title or any configured alias on word boundaries.
-func MatchShowTitle(release string, ctx filter.Context) bool {
-	names := ctx.AllNames()
-	if len(names) == 0 {
-		return true
-	}
-
-	paddedRelease := " " + normalizeForTokenMatch(release) + " "
-	if strings.TrimSpace(paddedRelease) == "" {
-		return false
-	}
-
-	for _, candidate := range names {
-		normCandidate := normalizeForTokenMatch(candidate)
-		if normCandidate == "" {
-			continue
-		}
-		if strings.Contains(paddedRelease, " "+normCandidate+" ") {
-			return true
-		}
-	}
-	return false
-}
-
 type ScoredResponse struct {
 	Response schema.SearchResponse
 	Score    int
@@ -102,6 +71,7 @@ type RejectionSummary struct {
 }
 
 func SummarizeRejections(responses []schema.SearchResponse, profile *filter.Profile, ctx filter.Context) RejectionSummary {
+	ctx = withCountryCheck(ParseReleases(responses), knownForms(ctx), ctx)
 	summary := RejectionSummary{TotalReleases: len(responses)}
 	for _, response := range responses {
 		name := releaseName(response)
@@ -109,7 +79,7 @@ func SummarizeRejections(responses []schema.SearchResponse, profile *filter.Prof
 			summary.RejectedBlacklist++
 			continue
 		}
-		if !MatchShowTitle(name, ctx) || !filter.MatchEpisodeWithMappings(name, ctx.Season, ctx.Episode, ctx.ShowType, ctx.SeasonMappings) {
+		if !matchResponseTitle(response, ctx).ok || !filter.MatchEpisodeWithMappings(name, ctx.Season, ctx.Episode, ctx.ShowType, ctx.SeasonMappings) {
 			summary.RejectedMismatch++
 			continue
 		}
@@ -129,6 +99,7 @@ func SummarizeRejections(responses []schema.SearchResponse, profile *filter.Prof
 // sorting candidates by intrinsic quality with swarm health (seeders) used for tie-breaking.
 func FilterAndScoreResponses(responses []schema.SearchResponse, profile *filter.Profile, ctx filter.Context) []schema.SearchResponse {
 	logger := config.GetLogger()
+	ctx = withCountryCheck(ParseReleases(responses), knownForms(ctx), ctx)
 
 	var scored []ScoredResponse
 	for _, response := range responses {
@@ -143,7 +114,7 @@ func FilterAndScoreResponses(responses []schema.SearchResponse, profile *filter.
 			continue
 		}
 
-		if !MatchShowTitle(name, ctx) || !filter.MatchEpisodeWithMappings(name, ctx.Season, ctx.Episode, ctx.ShowType, ctx.SeasonMappings) {
+		if !matchResponseTitle(response, ctx).ok || !filter.MatchEpisodeWithMappings(name, ctx.Season, ctx.Episode, ctx.ShowType, ctx.SeasonMappings) {
 			logger.Debug(
 				"Release rejected by show or episode mismatch",
 				slog.String("filename", name),
@@ -194,7 +165,7 @@ func IsGoodResponse(response schema.SearchResponse, profile *filter.Profile, ctx
 		return false
 	}
 
-	if !MatchShowTitle(name, ctx) || !filter.MatchEpisodeWithMappings(name, ctx.Season, ctx.Episode, ctx.ShowType, ctx.SeasonMappings) {
+	if !matchResponseTitle(response, ctx).ok || !filter.MatchEpisodeWithMappings(name, ctx.Season, ctx.Episode, ctx.ShowType, ctx.SeasonMappings) {
 		return false
 	}
 
@@ -209,7 +180,8 @@ func IsGoodResponse(response schema.SearchResponse, profile *filter.Profile, ctx
 // EvaluateResponse computes episode matching, filter profile compliance, release metadata, and canonical score for a single release.
 func EvaluateResponse(response schema.SearchResponse, profile *filter.Profile, ctx filter.Context) EvaluatedResult {
 	name := releaseName(response)
-	epMatch := MatchShowTitle(name, ctx) && filter.MatchEpisodeWithMappings(name, ctx.Season, ctx.Episode, ctx.ShowType, ctx.SeasonMappings)
+	title := matchResponseTitle(response, ctx)
+	epMatch := title.ok && filter.MatchEpisodeWithMappings(name, ctx.Season, ctx.Episode, ctx.ShowType, ctx.SeasonMappings)
 	eval := filter.Evaluate(profile, ctx, name)
 	score := CalculateScore(response, profile, ctx)
 	meta := filter.ParseReleaseMetadata(name)
@@ -236,7 +208,10 @@ func EvaluateResponse(response schema.SearchResponse, profile *filter.Profile, c
 	}
 	item.applyBatchCoverage(name, ctx.SeasonMappings)
 
-	if !epMatch {
+	if !title.ok {
+		item.PassedFilter = false
+		item.RejectionReason = title.reason
+	} else if !epMatch {
 		item.PassedFilter = false
 		item.RejectionReason = "Episode mismatch"
 	} else if blacklisted, reason := CheckBlacklisted(response, ctx); blacklisted {
@@ -256,6 +231,7 @@ func EvaluateResponse(response schema.SearchResponse, profile *filter.Profile, c
 // EvaluateAndSortResponses evaluates all candidate responses and sorts them:
 // passed first, then episode matched, then by canonical score descending, and seeders as tie-breaker.
 func EvaluateAndSortResponses(responses []schema.SearchResponse, profile *filter.Profile, ctx filter.Context) []EvaluatedResult {
+	ctx = withCountryCheck(ParseReleases(responses), knownForms(ctx), ctx)
 	evaluated := make([]EvaluatedResult, 0, len(responses))
 	for _, r := range responses {
 		evaluated = append(evaluated, EvaluateResponse(r, profile, ctx))

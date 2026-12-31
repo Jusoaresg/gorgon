@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -145,6 +146,7 @@ func (s *EpisodeSearcher) SearchAliasForEpisode(episode episodeModel.Episode, sh
 	}
 	if normAlias := utils.NormalizeTitle(alias); normAlias != "" && normAlias != ctx.Show {
 		ctx.Aliases = append(ctx.Aliases, normAlias)
+		ctx.Titles = append(ctx.Titles, alias)
 	}
 
 	indexerIds, err := s.getEnabledIndexerIDs(logger)
@@ -169,7 +171,7 @@ func (s *EpisodeSearcher) SearchAliasForEpisode(episode episodeModel.Episode, sh
 		searchCtx = context.Background()
 	}
 
-	queries := filterService.BuildSearchQueries(profile, ctx, alias)
+	queries := searchQueries(profile, ctx, show.Name, alias)
 
 	const cooldownDuration = 5 * time.Minute
 	var activeQueries []string
@@ -286,6 +288,21 @@ func (s *EpisodeSearcher) SearchAliasForEpisode(episode episodeModel.Episode, sh
 	return EvaluateAndSortResponses(rawResults, profile, ctx), nil
 }
 
+// searchQueries returns the queries for one name of a show. Queries that do not use the name, such
+// as "{show} 1080p", are the same for every name, so only the show name itself sends them.
+func searchQueries(profile *filter.Profile, ctx filter.Context, showName, alias string) []string {
+	ctx.Show = utils.SearchTitle(showName)
+	title := utils.SearchTitle(alias)
+	queries := filterService.BuildSearchQueries(profile, ctx, title)
+	if strings.EqualFold(title, ctx.Show) {
+		return queries
+	}
+	alreadySent := filterService.BuildSearchQueries(profile, ctx, ctx.Show)
+	return slices.DeleteFunc(queries, func(query string) bool {
+		return title == "" || slices.Contains(alreadySent, query)
+	})
+}
+
 // SearchEpisodeAliases searches across all aliases and patterns for an episode.
 func (s *EpisodeSearcher) SearchEpisodeAliases(episode episodeModel.Episode, show showModel.Show, db *sqlx.DB, opts SearchOptions) ([]EvaluatedResult, error) {
 	logger := config.GetLogger()
@@ -305,13 +322,11 @@ func (s *EpisodeSearcher) SearchEpisodeAliases(episode episodeModel.Episode, sho
 		return nil, err
 	}
 
-	names := ctx.AllNames()
-	if len(names) == 0 {
-		names = []string{show.Name}
-	}
+	names := utils.SearchTitles(ctx.OriginalNames()...)
 
 	seen := make(map[string]struct{})
 	var allEvaluated []EvaluatedResult
+	countryInDoubt := false
 
 	for _, name := range names {
 		evaluated, err := s.SearchAliasForEpisode(episode, show, name, db, opts)
@@ -334,7 +349,12 @@ func (s *EpisodeSearcher) SearchEpisodeAliases(episode episodeModel.Episode, sho
 			}
 		}
 
-		if opts.StopOnGood {
+		// Another name may still find the version from the other country.
+		countryInDoubt = countryInDoubt || slices.ContainsFunc(evaluated, func(item EvaluatedResult) bool {
+			return matchResponseTitle(item.SearchResponse, ctx).inDoubt()
+		})
+
+		if opts.StopOnGood && !countryInDoubt {
 			for _, item := range evaluated {
 				if item.PassedFilter && IsGoodResponse(item.SearchResponse, profile, ctx) {
 					logger.Info("Good quality torrent found! Stopping extra searches", slog.String("used_name", name))
