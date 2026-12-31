@@ -117,6 +117,12 @@ func (h *Handler) DeleteShow(c echo.Context) error {
 		}
 	}
 
+	if getErr == nil {
+		if cfg, cfgErr := h.loadConfig(); cfgErr == nil && cfg != nil {
+			utils.RemoveEmptyShowFolders(cfg.ShowsFolder, show.Name)
+		}
+	}
+
 	err = h.ShowRepo.DeleteById(id)
 	if err != nil {
 		if errors.Is(err, repository.ErrShowNotFound) {

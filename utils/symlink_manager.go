@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
@@ -314,6 +316,7 @@ func DeleteSymlink(showsFolder, showName string, episode episodeModel.Episode, e
 	if episodeContent.FilePath != "" {
 		if storedPath, err := ResolveStoredLinkPath(showsFolder, showName, episode, episodeContent); err == nil {
 			removeMediaEntryIfValid(storedPath)
+			removeEmptyFoldersOfShow(showsFolder, showName, filepath.Dir(storedPath))
 		}
 	}
 
@@ -400,9 +403,119 @@ func CleanBrokenSymlinksInSeason(showsFolder, showName string, season int) error
 				_ = os.Remove(entryPath)
 			}
 		}
+		if _, ok := showFolderInside(showsFolder, showName); ok {
+			removeEmptyFolders(showsFolder, seasonFolder)
+		}
 	}
 
 	return nil
+}
+
+var seasonFolderPattern = regexp.MustCompile(`^Season \d+$`)
+
+// libraryFolders keeps the cleanup of empty folders away from a folder that was just created
+// and is about to receive a file. Creating takes the read side and the cleanup the write side.
+var libraryFolders sync.RWMutex
+
+// removeEmptyFolders removes dir and then its show folder while they are empty. A folder with
+// anything inside stays, and so does everything reached through a symlink or outside showsFolder.
+func removeEmptyFolders(showsFolder, dir string) {
+	if showsFolder == "" {
+		return
+	}
+	absShows, err := filepath.Abs(showsFolder)
+	if err != nil {
+		return
+	}
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return
+	}
+	rel, err := filepath.Rel(absShows, absDir)
+	if err != nil || !filepath.IsLocal(rel) || rel == "." {
+		return
+	}
+	// The library only has show folders with season folders inside.
+	parts := strings.Split(rel, string(filepath.Separator))
+	if len(parts) > 2 {
+		return
+	}
+
+	root, err := os.OpenRoot(absShows)
+	if err != nil {
+		return
+	}
+	defer root.Close()
+
+	libraryFolders.Lock()
+	defer libraryFolders.Unlock()
+
+	existing := 0
+	for existing < len(parts) {
+		info, err := root.Lstat(filepath.Join(parts[:existing+1]...))
+		if os.IsNotExist(err) {
+			break
+		}
+		if err != nil || !info.IsDir() {
+			return
+		}
+		existing++
+	}
+	for ; existing > 0; existing-- {
+		// Remove fails on a folder that has something inside, so nothing is lost.
+		if root.Remove(filepath.Join(parts[:existing]...)) != nil {
+			return
+		}
+	}
+}
+
+// showFolderInside returns the folder of a show, or false when the name does not lead to a
+// real folder directly inside showsFolder.
+func showFolderInside(showsFolder, showName string) (string, bool) {
+	if showsFolder == "" || showName == "" {
+		return "", false
+	}
+	absShows, err := filepath.Abs(showsFolder)
+	if err != nil {
+		return "", false
+	}
+	folder, err := ShowFolderPath(showsFolder, showName)
+	if err != nil || folder == absShows || filepath.Dir(folder) != absShows {
+		return "", false
+	}
+	info, err := os.Lstat(folder)
+	return folder, err == nil && info.IsDir()
+}
+
+// removeEmptyFoldersOfShow is removeEmptyFolders for a stored path, which may point to a
+// folder that does not belong to the show.
+func removeEmptyFoldersOfShow(showsFolder, showName, dir string) {
+	showFolder, ok := showFolderInside(showsFolder, showName)
+	if !ok {
+		return
+	}
+	if rel, err := filepath.Rel(showFolder, dir); err == nil && filepath.IsLocal(rel) {
+		removeEmptyFolders(showsFolder, dir)
+	}
+}
+
+// RemoveEmptyShowFolders removes the empty season folders of a show, and the show folder
+// when nothing else is left in it.
+func RemoveEmptyShowFolders(showsFolder, showName string) {
+	showFolder, ok := showFolderInside(showsFolder, showName)
+	if !ok {
+		return
+	}
+	entries, err := os.ReadDir(showFolder)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if entry.IsDir() && seasonFolderPattern.MatchString(entry.Name()) {
+			removeEmptyFolders(showsFolder, filepath.Join(showFolder, entry.Name()))
+		}
+	}
+	removeEmptyFolders(showsFolder, showFolder)
 }
 
 // MatchesEpisodeCode checks whether filename contains an exact SxxExx / SxEx token
@@ -456,6 +569,9 @@ func CreateMediaLink(downloadPath, destPath, linkMode string) error {
 		return err
 	}
 
+	libraryFolders.RLock()
+	defer libraryFolders.RUnlock()
+
 	destDir := filepath.Dir(destPath)
 	if err := CheckCreateAllFolders(destDir); err != nil {
 		return err
@@ -495,6 +611,16 @@ func CreateMediaLink(downloadPath, destPath, linkMode string) error {
 	return nil
 }
 
+// moveIntoFolder moves a library file, creating the folder it goes to.
+func moveIntoFolder(from, to string) error {
+	libraryFolders.RLock()
+	defer libraryFolders.RUnlock()
+	if err := CheckCreateAllFolders(filepath.Dir(to)); err != nil {
+		return err
+	}
+	return os.Rename(from, to)
+}
+
 func CreateHardlink(downloadPath, destPath string) error {
 	return CreateMediaLink(downloadPath, destPath, LinkModeHardlink)
 }
@@ -520,6 +646,9 @@ func MigrateShowFolder(showsFolder, oldShowName, newShowName string) error {
 	if showsFolder == "" || oldShowName == "" || newShowName == "" {
 		return nil
 	}
+
+	libraryFolders.RLock()
+	defer libraryFolders.RUnlock()
 
 	newDir, err := ShowFolderPath(showsFolder, newShowName)
 	if err != nil {
@@ -764,10 +893,7 @@ func ReconcileEpisodeLinkWithTemplate(
 
 		// Rename existing hardlink or symlink in-place if path changed
 		if currentPath != newDestPath {
-			if err := CheckCreateAllFolders(filepath.Dir(newDestPath)); err != nil {
-				return "", err
-			}
-			if err := os.Rename(currentPath, newDestPath); err != nil {
+			if err := moveIntoFolder(currentPath, newDestPath); err != nil {
 				return "", err
 			}
 		}

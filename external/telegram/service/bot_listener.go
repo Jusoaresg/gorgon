@@ -1146,9 +1146,13 @@ func handleBotCallback(
 			}
 		}
 		showRepo := showRepository.NewShowRepository(db)
+		show, showErr := showRepo.GetById(showID)
 		if err := showRepo.DeleteById(showID); err != nil {
 			_ = client.AnswerCallbackQuery(token, cb.ID, "⚠️ Failed to delete series")
 			return
+		}
+		if cfg, cfgErr := config.LoadConfig(); showErr == nil && cfgErr == nil && cfg != nil {
+			utils.RemoveEmptyShowFolders(cfg.ShowsFolder, show.Name)
 		}
 		_ = client.AnswerCallbackQuery(token, cb.ID, "🗑️ Series deleted")
 		var msgID int64

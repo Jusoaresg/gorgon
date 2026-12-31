@@ -33,9 +33,25 @@ func VerifyEpisodeWasDeletedWithDB(db *sqlx.DB) {
 	if err != nil {
 		return
 	}
+	removeEmptyShowFolders(db, configFile.ShowsFolder)
 	verifyEpisodeWasDeletedWithDeps(db, configFile, func(logger *slog.Logger) (qbittorrentService.TorrentDeleter, error) {
 		return qbittorrentService.NewQBittorrentService(logger)
 	})
+}
+
+// removeEmptyShowFolders cleans up folders left without episodes, such as the ones created
+// before Gorgon removed them by itself.
+func removeEmptyShowFolders(db *sqlx.DB, showsFolder string) {
+	if showsFolder == "" {
+		return
+	}
+	shows, err := showRepository.NewShowRepository(db).List()
+	if err != nil {
+		return
+	}
+	for _, show := range shows {
+		utils.RemoveEmptyShowFolders(showsFolder, show.Name)
+	}
 }
 
 func verifyFolderAccessible(path string) error {

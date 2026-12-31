@@ -417,6 +417,7 @@ What's done and what's planned next.
   - [X] Logs page with live stream, search, filters and export.
   - [X] Periodic TVMaze sync every 6 hours with cleanup of unsnatched removed episodes.
   - [X] Local copy of show covers, and automatic retries when TVMaze is offline.
+  - [X] Remove season and show folders when their last episode is gone.
   - [X] Centralized scheduler manager with graceful shutdown and context cancellation.
   - [X] Optional Web UI authentication and API key.
   - [X] SQLite backup & restore with scheduled backups.
