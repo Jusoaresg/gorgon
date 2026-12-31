@@ -5,8 +5,10 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/jusoaresg/gorgon/config"
 	"github.com/jusoaresg/gorgon/internal/health"
 	"github.com/jusoaresg/gorgon/testutils"
 	"github.com/stretchr/testify/assert"
@@ -14,36 +16,37 @@ import (
 )
 
 func TestStartDailyUpdate_Cancellation(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+	config.GetLogger()
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
 
-	var calls atomic.Int32
-	done := make(chan struct{})
+		var calls atomic.Int32
+		done := make(chan struct{})
+		go func() {
+			StartDailyUpdate(ctx, func() error {
+				// Simulate a startup update that takes longer than 20 ms.
+				time.Sleep(50 * time.Millisecond)
+				calls.Add(1)
+				return nil
+			})
+			close(done)
+		}()
 
-	go func() {
-		StartDailyUpdate(ctx, func() error {
-			calls.Add(1)
-			return nil
-		})
-		close(done)
-	}()
+		assert.Eventually(t, func() bool { return calls.Load() >= 1 }, time.Second, 5*time.Millisecond)
 
-	// Wait for the immediate initial call
-	time.Sleep(20 * time.Millisecond)
-	assert.GreaterOrEqual(t, calls.Load(), int32(1))
-
-	// Cancel context and verify it exits promptly
-	cancel()
-
-	select {
-	case <-done:
-		// Exited cleanly
-	case <-time.After(500 * time.Millisecond):
-		t.Fatal("StartDailyUpdate did not terminate within timeout after context cancellation")
-	}
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(500 * time.Millisecond):
+			t.Fatal("StartDailyUpdate did not terminate within timeout after context cancellation")
+		}
+	})
 }
 
 func TestStartShowsUpdate_PeriodicExecutionAndCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
 	var calls atomic.Int32
 	done := make(chan struct{})
@@ -57,9 +60,8 @@ func TestStartShowsUpdate_PeriodicExecutionAndCancellation(t *testing.T) {
 		close(done)
 	}()
 
-	// Wait for initial call + at least 1 ticker trigger
-	time.Sleep(75 * time.Millisecond)
-	assert.GreaterOrEqual(t, calls.Load(), int32(2), "expected initial call plus at least one periodic tick")
+	assert.Eventually(t, func() bool { return calls.Load() >= 2 }, time.Second, 5*time.Millisecond,
+		"expected initial call plus at least one periodic tick")
 
 	cancel()
 
@@ -90,7 +92,7 @@ func TestStartShowsUpdate_SmartCheck_RunsImmediatelyWhenNoRecord(t *testing.T) {
 	}()
 
 	// Should execute immediately on startup because no previous update exists
-	time.Sleep(30 * time.Millisecond)
+	assert.Eventually(t, func() bool { return calls.Load() != 0 }, time.Second, 5*time.Millisecond)
 	assert.Equal(t, int32(1), calls.Load(), "expected immediate execution on clean startup")
 
 	cancel()
@@ -121,8 +123,15 @@ func TestStartShowsUpdate_SmartCheck_SkipsWhenRecentlyUpdated(t *testing.T) {
 		close(done)
 	}()
 
-	// Wait briefly: should NOT have executed
-	time.Sleep(30 * time.Millisecond)
+	// The worker accepts manual runs after it has made its startup decision.
+	assert.Eventually(t, func() bool {
+		for _, worker := range health.DefaultTracker().Snapshot() {
+			if worker.Key == health.WorkerTVMazeSync {
+				return worker.CanRunNow
+			}
+		}
+		return false
+	}, time.Second, 5*time.Millisecond)
 	assert.Equal(t, int32(0), calls.Load(), "expected startup execution to be skipped when recently updated")
 
 	cancel()
@@ -153,7 +162,7 @@ func TestStartShowsUpdate_SmartCheck_RunsImmediatelyWhenOlderThanInterval(t *tes
 	}()
 
 	// Should execute immediately because last update was older than interval
-	time.Sleep(30 * time.Millisecond)
+	assert.Eventually(t, func() bool { return calls.Load() != 0 }, time.Second, 5*time.Millisecond)
 	assert.Equal(t, int32(1), calls.Load(), "expected immediate execution when last update is older than interval")
 
 	cancel()
@@ -162,14 +171,16 @@ func TestStartShowsUpdate_SmartCheck_RunsImmediatelyWhenOlderThanInterval(t *tes
 
 func TestStartVerifyEpisodeWasDeleted_Cancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
+	var started atomic.Bool
 	done := make(chan struct{})
 	go func() {
-		StartVerifyEpisodeWasDeleted(ctx, func() {})
+		StartVerifyEpisodeWasDeleted(ctx, func() { started.Store(true) })
 		close(done)
 	}()
 
-	time.Sleep(20 * time.Millisecond)
+	assert.Eventually(t, started.Load, time.Second, 5*time.Millisecond)
 	cancel()
 
 	select {
@@ -183,24 +194,27 @@ func TestStartVerifyEpisodeWasDeleted_Cancellation(t *testing.T) {
 func TestStartDailySummaryCron_Cancellation(t *testing.T) {
 	db := testutils.GetTestDB()
 	defer db.Close()
+	config.GetLogger()
 
-	ctx, cancel := context.WithCancel(context.Background())
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
 
-	done := make(chan struct{})
-	go func() {
-		StartDailySummaryCron(ctx, db)
-		close(done)
-	}()
+		done := make(chan struct{})
+		go func() {
+			StartDailySummaryCron(ctx, db)
+			close(done)
+		}()
 
-	time.Sleep(20 * time.Millisecond)
-	cancel()
+		synctest.Wait()
+		cancel()
 
-	select {
-	case <-done:
-		// Exited cleanly
-	case <-time.After(500 * time.Millisecond):
-		t.Fatal("StartDailySummaryCron did not terminate within timeout after context cancellation")
-	}
+		select {
+		case <-done:
+		case <-time.After(500 * time.Millisecond):
+			t.Fatal("StartDailySummaryCron did not terminate within timeout after context cancellation")
+		}
+	})
 }
 
 func TestStartShowsUpdate_ReportsFailure(t *testing.T) {

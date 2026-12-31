@@ -16,7 +16,12 @@ run-with-docs: docs
 
 build:
 	mkdir -p ./tmp
-	CGO_ENABLED=0 go build -o ./tmp/main .
+	@version=dev; \
+	if [ -z "$$(git status --porcelain 2>/dev/null)" ]; then \
+		version=$$(git describe --exact-match --tags --match 'v[0-9]*' 2>/dev/null) || version=dev; \
+	fi; \
+	commit=$$(git rev-parse --verify HEAD 2>/dev/null) || commit=; \
+	CGO_ENABLED=0 go build -ldflags="-X github.com/jusoaresg/gorgon/views.version=$$version -X github.com/jusoaresg/gorgon/views.commit=$$commit" -o ./tmp/main .
 
 cross-build:
 	set -e; \

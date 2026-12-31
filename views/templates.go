@@ -34,8 +34,10 @@ func (t *Template) Render(w io.Writer, name string, data any, c echo.Context) er
 
 func NewTemplate() *Template {
 	tmpl := template.New("")
+	versionLabel := buildVersion()
 
 	tmpl.Funcs(template.FuncMap{
+		"appVersion": func() string { return versionLabel },
 		"toLower": func(text string) string {
 			return strings.ToLower(text)
 		},

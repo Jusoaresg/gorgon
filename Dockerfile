@@ -1,5 +1,5 @@
 # Stage 1: Build the backend
-FROM --platform=$BUILDPLATFORM golang:1.26.11-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine AS builder
 
 ARG TARGETOS
 ARG TARGETARCH
@@ -12,10 +12,13 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 COPY . .
 
+ARG BUILD_VERSION=dev
+ARG BUILD_COMMIT
+
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
-    go build -trimpath -ldflags="-s -w" -o /app/main .
+    go build -trimpath -ldflags="-s -w -X github.com/jusoaresg/gorgon/views.version=${BUILD_VERSION} -X github.com/jusoaresg/gorgon/views.commit=${BUILD_COMMIT}" -o /app/main .
 
 
 # Stage 2: Create the final image
