@@ -44,8 +44,9 @@ func (h *Handler) UpdateShowInfo(c echo.Context) error {
 	updatedShow, err := UpdateSingleShowInfo(showRepo, tvMazeSvc, showManager, h.Logger, request.Id)
 	if err != nil {
 		h.Logger.Error("Failed to update show information", slog.Int("show_id", int(request.Id)))
-		schemas.SendError(c, 500, "Failed to update show info", UpdateShowData{
-			ToastMessage: "Failed to update show info",
+		message := tvMazeService.UserMessage(err, "Failed to update show info")
+		schemas.SendError(c, 500, message, UpdateShowData{
+			ToastMessage: message,
 		})
 		return nil
 	}
@@ -87,7 +88,7 @@ func UpdateSingleShowInfo(
 	}
 
 	// Stage 3: Fetch episodes from TVMaze
-	episodesDTO, err := showManager.GetEpisodes(show.TvMazeID)
+	episodesDTO, err := tvMazeService.SearchEpisodes(show.TvMazeID)
 	if err != nil {
 		logger.Error("Failed to fetch episodes from TVMaze",
 			slog.Int64("show_id", showId),
@@ -98,7 +99,7 @@ func UpdateSingleShowInfo(
 	}
 
 	// Stage 4: Fetch seasons from TVMaze
-	seasonsDTO, err := showManager.GetSeasons(show.TvMazeID)
+	seasonsDTO, err := tvMazeService.SearchSeasons(show.TvMazeID)
 	if err != nil {
 		logger.Error("Failed to fetch seasons from TVMaze",
 			slog.Int64("show_id", showId),

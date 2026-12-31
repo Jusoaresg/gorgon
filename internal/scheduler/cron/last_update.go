@@ -1,6 +1,7 @@
 package cron
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"strconv"
@@ -33,7 +34,7 @@ func GetLastShowsUpdateTime(db *sqlx.DB) (time.Time, error) {
 	return time.Unix(ts, 0), nil
 }
 
-func SetLastShowsUpdateTime(db *sqlx.DB, t time.Time) error {
+func SetLastShowsUpdateTime(ctx context.Context, db *sqlx.DB, t time.Time) error {
 	if db == nil {
 		return nil
 	}
@@ -44,6 +45,6 @@ func SetLastShowsUpdateTime(db *sqlx.DB, t time.Time) error {
 		VALUES (?, ?, 'scheduler', unixepoch())
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
 	`
-	_, err := db.Exec(query, TvMazeLastUpdateKey, valStr)
+	_, err := db.ExecContext(ctx, query, TvMazeLastUpdateKey, valStr)
 	return err
 }

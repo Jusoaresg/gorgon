@@ -10,17 +10,38 @@ import (
 	"github.com/jusoaresg/gorgon/internal/health"
 )
 
-const DefaultShowsUpdateInterval = 6 * time.Hour
+const (
+	DefaultShowsUpdateInterval = 6 * time.Hour
+	// showsUpdateRetryInterval is the wait after a failed update, usually because TVMaze is down.
+	showsUpdateRetryInterval = 30 * time.Minute
+)
 
-func StartDailyUpdate(ctx context.Context, callback func()) {
+func StartDailyUpdate(ctx context.Context, callback func() error) {
 	StartShowsUpdate(ctx, nil, DefaultShowsUpdateInterval, callback)
 }
 
-func StartShowsUpdate(ctx context.Context, db *sqlx.DB, interval time.Duration, callback func()) {
+func StartShowsUpdate(ctx context.Context, db *sqlx.DB, interval time.Duration, callback func() error) {
 	if interval <= 0 {
 		interval = DefaultShowsUpdateInterval
 	}
 	logger := config.GetLogger().WithGroup("scheduler").With("name", "StartShowsUpdate")
+
+	// run updates the shows and returns how long to wait for the next update.
+	run := func() time.Duration {
+		err := callback()
+		if ctx.Err() != nil {
+			return interval
+		}
+		if err != nil {
+			next := min(interval, showsUpdateRetryInterval)
+			health.RecordWorkerRun(health.WorkerTVMazeSync, "error", err.Error())
+			logger.Warn("shows update failed, will try again", slog.String("error", err.Error()), slog.Duration("next_update_in", next))
+			return next
+		}
+		health.RecordWorkerRun(health.WorkerTVMazeSync, "ok", "")
+		logger.Info("shows update completed")
+		return interval
+	}
 
 	lastUpdate, err := GetLastShowsUpdateTime(db)
 	if err != nil {
@@ -31,10 +52,7 @@ func StartShowsUpdate(ctx context.Context, db *sqlx.DB, interval time.Duration, 
 
 	if lastUpdate.IsZero() || time.Since(lastUpdate) >= interval {
 		logger.Info("running initial show update on startup")
-		callback()
-		health.RecordWorkerRun(health.WorkerTVMazeSync, "ok", "")
-		logger.Info("shows update completed")
-		initialDelay = interval
+		initialDelay = run()
 	} else {
 		elapsed := time.Since(lastUpdate)
 		initialDelay = interval - elapsed
@@ -66,9 +84,6 @@ func StartShowsUpdate(ctx context.Context, db *sqlx.DB, interval time.Duration, 
 			}
 		}
 		logger.Info("starting to updating shows")
-		callback()
-		health.RecordWorkerRun(health.WorkerTVMazeSync, "ok", "")
-		logger.Info("shows update completed")
-		timer.Reset(interval)
+		timer.Reset(run())
 	}
 }

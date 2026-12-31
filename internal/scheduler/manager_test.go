@@ -18,7 +18,7 @@ func TestManager_LifecycleGracefulShutdown(t *testing.T) {
 	mgr := NewManager(
 		db,
 		WithPollInterval(10*time.Millisecond),
-		WithUpdateAllShowsFunc(func() {}),
+		WithUpdateAllShowsFunc(func() error { return nil }),
 	)
 	mgr.Start(ctx)
 
@@ -42,7 +42,7 @@ func TestManager_Wait(t *testing.T) {
 	mgr := NewManager(
 		db,
 		WithPollInterval(10*time.Millisecond),
-		WithUpdateAllShowsFunc(func() {}),
+		WithUpdateAllShowsFunc(func() error { return nil }),
 	)
 	mgr.Start(ctx)
 
@@ -85,7 +85,7 @@ func TestManager_PanicRecovery(t *testing.T) {
 	mgr := NewManager(
 		db,
 		WithPollInterval(10*time.Millisecond),
-		WithUpdateAllShowsFunc(func() {}),
+		WithUpdateAllShowsFunc(func() error { return nil }),
 		WithVerifyDeletedFunc(func() {
 			panic("simulated cron panic")
 		}),

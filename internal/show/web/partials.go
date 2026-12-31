@@ -21,11 +21,10 @@ import (
 	"github.com/jusoaresg/gorgon/internal/library"
 	seasonModel "github.com/jusoaresg/gorgon/internal/season/model"
 	seasonRepository "github.com/jusoaresg/gorgon/internal/season/repository"
+	showModel "github.com/jusoaresg/gorgon/internal/show/model"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
 	showSchema "github.com/jusoaresg/gorgon/internal/show/schema"
-	showManager "github.com/jusoaresg/gorgon/internal/show/service"
 	showAliasModel "github.com/jusoaresg/gorgon/internal/show_aliases/model"
-	showModel "github.com/jusoaresg/gorgon/internal/show/model"
 	showSearchPatternsRepository "github.com/jusoaresg/gorgon/internal/show_search_patterns/repository"
 	showSeasonMappingsModel "github.com/jusoaresg/gorgon/internal/show_season_mappings/model"
 	showSeasonMappingsRepository "github.com/jusoaresg/gorgon/internal/show_season_mappings/repository"
@@ -48,7 +47,9 @@ func (h *Handler) SearchShowHTMX(c echo.Context) error {
 	if query != "" {
 		results, err := h.ShowManager.SearchAndEnrich(query)
 		if err != nil {
-			return err
+			return c.Render(http.StatusOK, "add-show-card", map[string]any{
+				"Error": tvMazeService.UserMessage(err, "The search did not work. Try again in a few minutes."),
+			})
 		}
 		if results != nil {
 			shows = *results
@@ -66,22 +67,21 @@ func (h *Handler) SearchShowHTMX(c echo.Context) error {
 func (h *Handler) addShowToLibrary(id64 int64, trackingType string, scanExisting bool) (int64, error) {
 	logger := config.GetLogger()
 
-	tvMazeSvc := tvMazeService.NewTvMazeSearchService(logger)
-	showManagerSvc := showManager.NewShowManagerService(logger, h.DB)
+	tvMazeSvc := tvMazeService.NewTvMazeSearchService(logger).ReuseRecent()
 
 	showDto, err := tvMazeSvc.SearchByTvMazeId(id64)
 	if err != nil {
 		return 0, err
 	}
 
-	episodesDto, err := showManagerSvc.GetEpisodes(showDto.TvMazeID)
+	episodesDto, err := tvMazeSvc.SearchEpisodes(showDto.TvMazeID)
 	if err != nil {
 		return 0, err
 	}
 
 	services.ApplyTrackingToEpisodes(episodesDto, trackingType)
 
-	seasonsDto, err := showManagerSvc.GetSeasons(showDto.TvMazeID)
+	seasonsDto, err := tvMazeSvc.SearchSeasons(showDto.TvMazeID)
 	if err != nil {
 		return 0, err
 	}
@@ -188,6 +188,17 @@ func (h *Handler) addShowToLibrary(id64 int64, trackingType string, scanExisting
 	return showID, nil
 }
 
+// sendAddShowError answers with a message the page shows as a toast.
+func sendAddShowError(c echo.Context, err error) error {
+	config.GetLogger().Error("Failed to add show", slog.String("error", err.Error()))
+	code := http.StatusInternalServerError
+	if tvMazeService.IsUnavailable(err) {
+		code = http.StatusServiceUnavailable
+	}
+	schemas.SendError(c, code, tvMazeService.UserMessage(err, "The show could not be added. Try again in a few minutes."))
+	return nil
+}
+
 func (h *Handler) AddShowHTMX(c echo.Context) error {
 	id, err := strconv.Atoi(c.FormValue("id"))
 	if err != nil {
@@ -214,7 +225,7 @@ func (h *Handler) AddShowHTMX(c echo.Context) error {
 	scanExisting := strings.EqualFold(c.FormValue("scan_existing"), "true") || strings.EqualFold(c.FormValue("scan_existing"), "on")
 	showID, err := h.addShowToLibrary(int64(request.Id), request.TrackingType, scanExisting)
 	if err != nil {
-		return err
+		return sendAddShowError(c, err)
 	}
 
 	c.Response().Header().Set("HX-Redirect", fmt.Sprintf("/show/%d", showID))
@@ -230,7 +241,7 @@ func (h *Handler) QuickAddShowHTMX(c echo.Context) error {
 
 	showID, err := h.addShowToLibrary(id64, "all", true)
 	if err != nil {
-		return err
+		return sendAddShowError(c, err)
 	}
 
 	return c.HTML(http.StatusOK, fmt.Sprintf(

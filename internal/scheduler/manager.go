@@ -27,7 +27,7 @@ func WithPollInterval(d time.Duration) ManagerOption {
 	}
 }
 
-func WithUpdateAllShowsFunc(fn func()) ManagerOption {
+func WithUpdateAllShowsFunc(fn func() error) ManagerOption {
 	return func(m *Manager) {
 		m.updateAllShowsFn = fn
 	}
@@ -59,7 +59,7 @@ type Manager struct {
 	wg                  sync.WaitGroup
 	pollInterval        time.Duration
 	showsUpdateInterval time.Duration
-	updateAllShowsFn    func()
+	updateAllShowsFn    func() error
 	verifyDeletedFn     func()
 }
 
@@ -105,7 +105,7 @@ func (m *Manager) Start(ctx context.Context) {
 		defer m.recoverPanic("showsUpdate")
 		updateFn := m.updateAllShowsFn
 		if updateFn == nil {
-			updateFn = func() { UpdateAllShowsWithContext(ctx, m.db) }
+			updateFn = func() error { return UpdateAllShowsWithContext(ctx, m.db) }
 		}
 		cron.StartShowsUpdate(ctx, m.db, m.showsUpdateInterval, updateFn)
 	}()

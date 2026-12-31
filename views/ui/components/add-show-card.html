@@ -1,5 +1,7 @@
 {{ define "add-show-card" }}
-    {{ if not .Shows }}
+    {{ if .Error }}
+        {{ template "add-show-error" .Error }}
+    {{ else if not .Shows }}
         <div class="search-empty-state">
             <svg width="44" height="44" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
             <h3>No results for "{{ .Query }}"</h3>
@@ -30,7 +32,8 @@
                                 hx-vals='{"id": "{{ .Show.TvMazeID }}"}'
                                 hx-target="closest .result-actions"
                                 hx-swap="innerHTML"
-                                hx-disabled-elt="this">
+                                hx-disabled-elt="this"
+                                hx-on::after-request="if (!event.detail.successful) showToast(event)">
                             + Add
                         </button>
                         <a href="/add-show/{{ .Show.TvMazeID }}/config" class="btn-config-small">Adjust</a>
@@ -40,4 +43,12 @@
         </div>
     {{ end }}
     {{ end }}
+{{ end }}
+
+{{ define "add-show-error" }}
+        <div class="search-empty-state" role="alert">
+            <svg width="44" height="44" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 9v4m0 4h.01M10.3 3.9L2.4 17.5A2 2 0 004.1 20.5h15.8a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z"></path></svg>
+            <h3>Something went wrong</h3>
+            <p>{{ . }}</p>
+        </div>
 {{ end }}

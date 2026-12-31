@@ -1,6 +1,7 @@
 package web
 
 import (
+	"log/slog"
 	"math"
 	"net/http"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jusoaresg/gorgon/config"
+	tvMazeService "github.com/jusoaresg/gorgon/external/tvmaze/service"
 	"github.com/jusoaresg/gorgon/internal/backup"
 	blacklistModel "github.com/jusoaresg/gorgon/internal/blacklist/model"
 	blacklistRepository "github.com/jusoaresg/gorgon/internal/blacklist/repository"
@@ -128,9 +130,15 @@ func (h *Handler) AddShowConfigRoute(c echo.Context) error {
 		return err
 	}
 
-	show, err := h.TvMazeService.SearchByTvMazeId(id)
+	show, err := h.TvMazeService.ReuseRecent().SearchByTvMazeId(id)
 	if err != nil {
-		return err
+		config.GetLogger().Error("Failed to load show from TVMaze", slog.String("error", err.Error()))
+		return views.Render(c, views.View{
+			Layout:  "layout",
+			Default: "add-show",
+			Data:    map[string]any{"Error": tvMazeService.UserMessage(err, "This show could not be loaded. Try again in a few minutes.")},
+			Styles:  []string{"add-show.css"},
+		})
 	}
 
 	return views.Render(c, views.View{

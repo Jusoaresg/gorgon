@@ -815,7 +815,12 @@ func sendAddShowResultsPaginated(
 	mgr := tvMazeService.NewShowManager(*tvMazeSvc, *showRepo, logger)
 
 	results, err := mgr.SearchAndEnrich(cleanQuery)
-	if err != nil || results == nil || len(*results) == 0 {
+	if err != nil {
+		message := tvMazeService.UserMessage(err, "The search did not work. Try again in a few minutes.")
+		sendOrEditBotMessage(client, token, chatID, "⚠️ "+html.EscapeString(message), nil, editMsgID...)
+		return
+	}
+	if results == nil || len(*results) == 0 {
 		sendOrEditBotMessage(
 			client,
 			token,
@@ -912,6 +917,16 @@ func sendAddShowResultsPaginated(
 	)
 }
 
+// tvMazeFailureText explains a failed TVMaze request in a bot message.
+func tvMazeFailureText(err error, fallback string) string {
+	return "⚠️ " + html.EscapeString(tvMazeService.UserMessage(err, fallback))
+}
+
+func sendSyncFailure(client *TelegramService, token, chatID, showName string, err error) {
+	text := tvMazeFailureText(err, "The information from TVMaze could not be read.")
+	_ = client.SendMessage(token, chatID, fmt.Sprintf("<b>%s</b> was not synced.\n%s", html.EscapeString(showName), text))
+}
+
 func sendAddShowControlCenter(
 	client *TelegramService,
 	token, chatID string,
@@ -922,10 +937,10 @@ func sendAddShowControlCenter(
 	returnQuery string,
 	editMsgID ...int64,
 ) {
-	tvMazeSvc := tvMazeService.NewTvMazeSearchService(logger)
+	tvMazeSvc := tvMazeService.NewTvMazeSearchService(logger).ReuseRecent()
 	showDto, err := tvMazeSvc.SearchByTvMazeId(tvMazeID)
 	if err != nil || showDto == nil {
-		sendOrEditBotMessage(client, token, chatID, "⚠️ <b>Failed to load show details from TVMaze.</b>", nil, editMsgID...)
+		sendOrEditBotMessage(client, token, chatID, tvMazeFailureText(err, "Failed to load show details from TVMaze."), nil, editMsgID...)
 		return
 	}
 
@@ -1262,15 +1277,17 @@ func handleBotCallback(
 			}
 			showDTO, err := tvMazeSvc.SearchByTvMazeId(show.TvMazeID)
 			if err != nil {
-				_ = client.SendMessage(token, chatID, fmt.Sprintf("⚠️ Failed to fetch TVMaze info for <b>%s</b>.", html.EscapeString(show.Name)))
+				sendSyncFailure(client, token, chatID, show.Name, err)
 				return
 			}
-			epsDTO, err := sm.GetEpisodes(show.TvMazeID)
+			epsDTO, err := tvMazeSvc.SearchEpisodes(show.TvMazeID)
 			if err != nil {
+				sendSyncFailure(client, token, chatID, show.Name, err)
 				return
 			}
-			seasonsDTO, err := sm.GetSeasons(show.TvMazeID)
+			seasonsDTO, err := tvMazeSvc.SearchSeasons(show.TvMazeID)
 			if err != nil {
+				sendSyncFailure(client, token, chatID, show.Name, err)
 				return
 			}
 			if err := sm.UpdateShowWithRelations(*showDTO, *seasonsDTO, *epsDTO); err != nil {
@@ -1759,25 +1776,24 @@ func addShowFromBot(
 		return
 	}
 
-	tvMazeSvc := tvMazeService.NewTvMazeSearchService(logger)
-	showManagerSvc := showManager.NewShowManagerService(logger, db)
+	tvMazeSvc := tvMazeService.NewTvMazeSearchService(logger).ReuseRecent()
 
 	showDto, err := tvMazeSvc.SearchByTvMazeId(tvMazeID)
 	if err != nil {
-		_ = client.SendMessage(token, chatID, "⚠️ Failed to fetch show details from TVMaze.")
+		_ = client.SendMessage(token, chatID, tvMazeFailureText(err, "Failed to fetch show details from TVMaze."))
 		return
 	}
 
-	episodesDto, err := showManagerSvc.GetEpisodes(showDto.TvMazeID)
+	episodesDto, err := tvMazeSvc.SearchEpisodes(showDto.TvMazeID)
 	if err != nil {
-		_ = client.SendMessage(token, chatID, "⚠️ Failed to fetch episodes from TVMaze.")
+		_ = client.SendMessage(token, chatID, tvMazeFailureText(err, "Failed to fetch episodes from TVMaze."))
 		return
 	}
 	services.ApplyTrackingToEpisodes(episodesDto, trackingType)
 
-	seasonsDto, err := showManagerSvc.GetSeasons(showDto.TvMazeID)
+	seasonsDto, err := tvMazeSvc.SearchSeasons(showDto.TvMazeID)
 	if err != nil {
-		_ = client.SendMessage(token, chatID, "⚠️ Failed to fetch seasons from TVMaze.")
+		_ = client.SendMessage(token, chatID, tvMazeFailureText(err, "Failed to fetch seasons from TVMaze."))
 		return
 	}
 

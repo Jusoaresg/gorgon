@@ -1,6 +1,7 @@
 package cron
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -20,7 +21,7 @@ func TestGetAndSetLastShowsUpdateTime(t *testing.T) {
 
 	// Set timestamp
 	now := time.Now().Truncate(time.Second)
-	err = SetLastShowsUpdateTime(db, now)
+	err = SetLastShowsUpdateTime(context.Background(), db, now)
 	require.NoError(t, err)
 
 	// Read back
@@ -30,7 +31,7 @@ func TestGetAndSetLastShowsUpdateTime(t *testing.T) {
 
 	// Update timestamp again (overwrite)
 	later := now.Add(2 * time.Hour)
-	err = SetLastShowsUpdateTime(db, later)
+	err = SetLastShowsUpdateTime(context.Background(), db, later)
 	require.NoError(t, err)
 
 	retrievedLater, err := GetLastShowsUpdateTime(db)
@@ -43,6 +44,6 @@ func TestGetAndSetLastShowsUpdateTime_NilDB(t *testing.T) {
 	assert.NoError(t, err)
 	assert.True(t, ts.IsZero())
 
-	err = SetLastShowsUpdateTime(nil, time.Now())
+	err = SetLastShowsUpdateTime(context.Background(), nil, time.Now())
 	assert.NoError(t, err)
 }

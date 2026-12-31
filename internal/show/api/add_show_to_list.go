@@ -14,7 +14,6 @@ import (
 	"github.com/jusoaresg/gorgon/internal/show/model"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
 	showSchema "github.com/jusoaresg/gorgon/internal/show/schema"
-	showManager "github.com/jusoaresg/gorgon/internal/show/service"
 	showAliasRepository "github.com/jusoaresg/gorgon/internal/show_aliases/repository"
 	showSettingsModel "github.com/jusoaresg/gorgon/internal/show_settings/model"
 	showSettingsRepository "github.com/jusoaresg/gorgon/internal/show_settings/repository"
@@ -70,8 +69,7 @@ func (h *Handler) addShowToListHandler(c echo.Context, request *showSchema.AddSh
 		return nil, echo.NewHTTPError(400, "Invalid tracking type")
 	}
 
-	tvMazeService := service.NewTvMazeSearchService(h.Logger)
-	showManagerService := showManager.NewShowManagerService(h.Logger, h.DB)
+	tvMazeService := service.NewTvMazeSearchService(h.Logger).ReuseRecent()
 
 	idString := strconv.Itoa(request.Id)
 	id64, err := strconv.ParseInt(idString, 10, 64)
@@ -82,21 +80,21 @@ func (h *Handler) addShowToListHandler(c echo.Context, request *showSchema.AddSh
 
 	showDto, err := tvMazeService.SearchByTvMazeId(id64)
 	if err != nil {
-		schemas.SendError(c, 500, err.Error())
+		schemas.SendError(c, 500, service.UserMessage(err, err.Error()))
 		return nil, err
 	}
 
-	episodesDto, err := showManagerService.GetEpisodes(showDto.TvMazeID)
+	episodesDto, err := tvMazeService.SearchEpisodes(showDto.TvMazeID)
 	if err != nil {
-		schemas.SendError(c, 500, err.Error())
+		schemas.SendError(c, 500, service.UserMessage(err, err.Error()))
 		return nil, err
 	}
 
 	services.ApplyTrackingToEpisodes(episodesDto, request.TrackingType)
 
-	seasonsDto, err := showManagerService.GetSeasons(showDto.TvMazeID)
+	seasonsDto, err := tvMazeService.SearchSeasons(showDto.TvMazeID)
 	if err != nil {
-		schemas.SendError(c, 500, err.Error())
+		schemas.SendError(c, 500, service.UserMessage(err, err.Error()))
 		return nil, err
 	}
 

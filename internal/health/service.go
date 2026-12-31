@@ -178,6 +178,17 @@ func (s *Service) Check(ctx context.Context) SystemHealth {
 		})
 	}
 
+	for _, w := range workers {
+		if w.Key == WorkerTVMazeSync && w.Status == "error" {
+			alerts = append(alerts, HealthAlert{
+				Severity: "warning",
+				Code:     "tvmaze_sync_failed",
+				Title:    "Show Information Is Not Up To Date",
+				Detail:   w.Detail,
+			})
+		}
+	}
+
 	for _, d := range disks {
 		if d.Status == StatusUnhealthy {
 			detail := d.Error
@@ -273,7 +284,7 @@ func (s *Service) hydratePersistedWorkerRuns(workers []WorkerStatus) {
 	for i := range workers {
 		if workers[i].Key == WorkerTVMazeSync && workers[i].LastRunAt == 0 {
 			var raw string
-			if err := s.db.Get(&raw, "SELECT value FROM app_settings WHERE key = 'shows_last_update'"); err == nil && raw != "" {
+			if err := s.db.Get(&raw, "SELECT value FROM app_settings WHERE key = 'tvmaze_last_update'"); err == nil && raw != "" {
 				if ts, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64); err == nil && ts > 0 {
 					workers[i].LastRunAt = ts
 					workers[i].Status = "ok"

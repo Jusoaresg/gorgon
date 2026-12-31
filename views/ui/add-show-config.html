@@ -48,7 +48,7 @@
                 {{ end }}
             </header>
 
-            <form id="add-show-form" class="config-form" hx-post="/front/add-show">
+            <form id="add-show-form" class="config-form" hx-post="/front/add-show" hx-on::after-request="if (!event.detail.successful) showToast(event)">
                 <!-- Hidden input for the show ID -->
                 <input type="hidden" name="id" value="{{ $show.TvMazeID }}">
 
