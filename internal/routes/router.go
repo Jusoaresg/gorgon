@@ -9,6 +9,7 @@ import (
 	"github.com/jusoaresg/gorgon/config"
 	"github.com/jusoaresg/gorgon/docs"
 	"github.com/jusoaresg/gorgon/internal/app"
+	"github.com/jusoaresg/gorgon/internal/artwork"
 	backupRouter "github.com/jusoaresg/gorgon/internal/backup/web"
 	blacklistRouter "github.com/jusoaresg/gorgon/internal/blacklist/web"
 	downloadsRouter "github.com/jusoaresg/gorgon/internal/downloads/web"
@@ -41,6 +42,8 @@ func InitializeRoutes(e *echo.Echo, deps *app.Dependencies) {
 
 	docs.SwaggerInfo.BasePath = basePath
 	logger.Info("Initializing routes", slog.String("basePath", basePath))
+
+	artwork.RegisterRoutes(e, deps.Artwork)
 
 	showRouter.RegisterShowRoutes(e, deps.Show)
 	logger.Debug("Show web routes initialized successfully")

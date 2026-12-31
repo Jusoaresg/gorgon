@@ -10,6 +10,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 	"github.com/jusoaresg/gorgon/config"
+	"github.com/jusoaresg/gorgon/internal/artwork"
 	"github.com/jusoaresg/gorgon/internal/backup"
 	"github.com/jusoaresg/gorgon/internal/scheduler/cron"
 	"github.com/jusoaresg/gorgon/internal/scheduler/workers"
@@ -44,7 +45,15 @@ func WithShowsUpdateInterval(d time.Duration) ManagerOption {
 	}
 }
 
+// WithArtwork keeps the posters of store up to date.
+func WithArtwork(store *artwork.Store) ManagerOption {
+	return func(m *Manager) {
+		m.artwork = store
+	}
+}
+
 type Manager struct {
+	artwork             *artwork.Store
 	logger              *slog.Logger
 	db                  *sqlx.DB
 	wg                  sync.WaitGroup
@@ -100,6 +109,15 @@ func (m *Manager) Start(ctx context.Context) {
 		}
 		cron.StartShowsUpdate(ctx, m.db, m.showsUpdateInterval, updateFn)
 	}()
+
+	if m.artwork != nil {
+		m.wg.Add(1)
+		go func() {
+			defer m.wg.Done()
+			defer m.recoverPanic("artworkSync")
+			m.artwork.StartSync(ctx, 10*time.Minute)
+		}()
+	}
 
 	m.wg.Add(1)
 	go func() {

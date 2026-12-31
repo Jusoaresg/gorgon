@@ -53,7 +53,7 @@
                 <a href="/show/{{ $ep.ShowID }}" class="cal-card-link" data-airstamp="{{ $ep.AirStamp }}">
                     <div class="cal-card status-{{ $ep.Tracking }}{{ if $ep.Aired }} is-aired{{ end }}">
                         <div class="cal-card-poster">
-                            <img src="{{ $ep.ShowImage }}" alt="{{ $ep.ShowName }}" loading="lazy">
+                            <img src="{{ showImage $ep.ShowID "medium" $ep.ShowImage }}" alt="{{ $ep.ShowName }}" loading="lazy">
                         </div>
                         <div class="cal-card-body">
                             <span class="cal-card-name" title="{{ $ep.ShowName }}">{{ $ep.ShowName }}</span>

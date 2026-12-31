@@ -9,6 +9,7 @@ import (
 
 	"github.com/jmoiron/sqlx"
 	"github.com/jusoaresg/gorgon/config"
+	"github.com/jusoaresg/gorgon/internal/artwork"
 	episodeModel "github.com/jusoaresg/gorgon/internal/episode/model"
 	"github.com/jusoaresg/gorgon/internal/health"
 	historyModel "github.com/jusoaresg/gorgon/internal/history/model"
@@ -163,8 +164,8 @@ func (h *Handler) TodayRoute(c echo.Context) error {
 			if !ok {
 				continue
 			}
-			item.BackdropURL = agg.Show.ImageOriginal
-			item.PosterURL = agg.Show.ImageMedium
+			item.BackdropURL = artwork.ShowImageURL(agg.Show.ID, artwork.SizeOriginal, agg.Show.ImageOriginal)
+			item.PosterURL = artwork.ShowImageURL(agg.Show.ID, artwork.SizeMedium, agg.Show.ImageMedium)
 			if item.EpisodeCount > 1 {
 				continue
 			}
@@ -292,7 +293,7 @@ func (h *Handler) TodayRoute(c echo.Context) error {
 			dayBuckets[dayKey] = append(dayBuckets[dayKey], UpcomingEpisode{
 				ShowID:      agg.Show.ID,
 				ShowName:    agg.Show.Name,
-				PosterURL:   agg.Show.ImageMedium,
+				PosterURL:   artwork.ShowImageURL(agg.Show.ID, artwork.SizeMedium, agg.Show.ImageMedium),
 				EpisodeCode: fmt.Sprintf("S%02dE%02d", ep.Season, ep.Number),
 				EpisodeName: ep.Name,
 				AirTime:     airTime.Format("15:04"),

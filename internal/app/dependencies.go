@@ -2,9 +2,11 @@ package app
 
 import (
 	"log/slog"
+	"path/filepath"
 
 	"github.com/jmoiron/sqlx"
 	"github.com/jusoaresg/gorgon/config"
+	"github.com/jusoaresg/gorgon/internal/artwork"
 	"github.com/jusoaresg/gorgon/internal/backup"
 	"github.com/jusoaresg/gorgon/internal/blacklist"
 	appConfig "github.com/jusoaresg/gorgon/internal/config"
@@ -38,6 +40,7 @@ type Dependencies struct {
 	Health         *health.Dependencies
 	Logger         *slog.Logger
 	DB             *sqlx.DB
+	Artwork        *artwork.Store
 }
 
 func NewDependencies() *Dependencies {
@@ -61,5 +64,6 @@ func NewDependencies() *Dependencies {
 		Health:         health.NewDependencies(db, logger),
 		Logger:         logger,
 		DB:             db,
+		Artwork:        artwork.NewStore(db, filepath.Join(config.ConfigFolder, "metadata"), logger),
 	}
 }

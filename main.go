@@ -57,7 +57,7 @@ func main() {
 	defer cancel()
 
 	// Initialize and start unified scheduler manager
-	schedManager := scheduler.NewManager(dependencies.DB)
+	schedManager := scheduler.NewManager(dependencies.DB, scheduler.WithArtwork(dependencies.Artwork))
 	schedManager.Start(ctx)
 
 	// Start Telegram bot listener with context and remote episode search trigger

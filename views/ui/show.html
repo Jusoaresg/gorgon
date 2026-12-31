@@ -12,11 +12,11 @@
 <div class="show-details-container">
     <!-- Hero Section Refined -->
     <div class="show-hero">
-        <div class="hero-backdrop" style="background-image: url('{{ $show.ImageOriginal }}');"></div>
+        <div class="hero-backdrop" style="background-image: url('{{ showImage $show.ID "original" $show.ImageOriginal }}');"></div>
         <div class="hero-content">
             <div class="hero-poster-column">
                 <div class="hero-poster">
-                    <img src="{{ if $show.ImageOriginal }}{{ $show.ImageOriginal }}{{ else }}{{ $show.ImageMedium }}{{ end }}"
+                    <img src="{{ if $show.ImageOriginal }}{{ showImage $show.ID "original" $show.ImageOriginal }}{{ else }}{{ showImage $show.ID "medium" $show.ImageMedium }}{{ end }}"
                         alt="{{ $show.Name }} Poster">
                 </div>
                 <div class="poster-footer-badges">

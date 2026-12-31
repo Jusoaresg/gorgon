@@ -96,7 +96,7 @@
         <div class="download-card" id="download-card-{{ $item.Torrent.Hash }}">
             <div class="download-card-poster">
                 {{ if and $item.Episode $item.Episode.ShowImage }}
-                <img src="{{ $item.Episode.ShowImage }}" alt="{{ $item.Episode.ShowName }}" loading="lazy">
+                <img src="{{ showImage $item.Episode.ShowID "medium" $item.Episode.ShowImage }}" alt="{{ $item.Episode.ShowName }}" loading="lazy">
                 {{ else }}
                 <div class="download-card-poster-fallback">
                     <svg class="download-card-fallback-icon" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 17l4 4 4-4m-4-5v9M20.88 18.09A5 5 0 0018 9h-1.26A8 8 0 103 16.29"></path></svg>

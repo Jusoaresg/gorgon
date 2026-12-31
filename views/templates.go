@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jusoaresg/gorgon/config"
+	"github.com/jusoaresg/gorgon/internal/artwork"
 	"github.com/jusoaresg/gorgon/internal/episode/model"
 	episodeModel "github.com/jusoaresg/gorgon/internal/episode/model"
 	"github.com/labstack/echo/v4"
@@ -51,6 +52,7 @@ func NewTemplate() *Template {
 			return template.HTML(buf.String()), err
 		},
 		"stripHtml": stripHTML,
+		"showImage": artwork.ShowImageURL,
 		"safeHtml": func(s string) template.HTML {
 			return template.HTML(s)
 		},

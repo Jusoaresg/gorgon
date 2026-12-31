@@ -19,7 +19,7 @@
     <div class="show-card{{ if $isPetrified }} is-petrified{{ end }}">
         <!-- Poster Top -->
         <div class="show-poster-wrapper">
-            <img src="{{ .Show.ImageMedium }}" alt="{{ .Show.Name }}" loading="lazy" class="show-poster-img">
+            <img src="{{ showImage .Show.ID "medium" .Show.ImageMedium }}" alt="{{ .Show.Name }}" loading="lazy" class="show-poster-img">
 
             <!-- Slim progress rail anchored to bottom of poster -->
             <div class="poster-progress-track">

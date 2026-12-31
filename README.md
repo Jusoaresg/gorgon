@@ -246,6 +246,7 @@ The **Today** page shows a setup checklist with what is still missing. Settings 
 
 -   **Backup** (**Settings → Backup**):
     - Create or restore SQLite backups on demand, or enable **Scheduled Backups** with an interval and retention. Backups are stored in `configs/backups`.
+    - Show covers are kept in `configs/metadata` so they load even when TVMaze is offline. They are not part of the backup because Gorgon downloads them again when needed.
 
 ---
 
