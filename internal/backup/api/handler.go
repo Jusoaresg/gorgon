@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -96,6 +97,14 @@ func (h *Handler) DeleteBackup(c echo.Context) error {
 	return nil
 }
 
+func sendRestoreError(c echo.Context, err error) {
+	if errors.Is(err, backup.ErrSettingsNotLoaded) {
+		schemas.SendError(c, http.StatusInternalServerError, "The backup was restored, but Gorgon could not load its settings. Restart Gorgon to use them.")
+		return
+	}
+	schemas.SendError(c, http.StatusBadRequest, "Restore failed: "+err.Error())
+}
+
 func (h *Handler) RestoreBackup(c echo.Context) error {
 	contentType := c.Request().Header.Get("Content-Type")
 
@@ -129,7 +138,7 @@ func (h *Handler) RestoreBackup(c echo.Context) error {
 
 		safetyName, err := h.Service.RestoreFromFile(tmpPath)
 		if err != nil {
-			schemas.SendError(c, http.StatusBadRequest, "Restore failed: "+err.Error())
+			sendRestoreError(c, err)
 			return nil
 		}
 
@@ -156,7 +165,7 @@ func (h *Handler) RestoreBackup(c echo.Context) error {
 
 	safetyName, err := h.Service.RestoreFromFile(fullPath)
 	if err != nil {
-		schemas.SendError(c, http.StatusBadRequest, "Restore failed: "+err.Error())
+		sendRestoreError(c, err)
 		return nil
 	}
 

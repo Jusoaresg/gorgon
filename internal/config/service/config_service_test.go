@@ -2,13 +2,17 @@ package service_test
 
 import (
 	"encoding/json"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/jusoaresg/gorgon/config"
 	"github.com/jusoaresg/gorgon/internal/config/repository"
 	"github.com/jusoaresg/gorgon/internal/config/service"
+	"github.com/jusoaresg/gorgon/internal/logging"
 	"github.com/jusoaresg/gorgon/pkg/schemas"
 	"github.com/jusoaresg/gorgon/testutils"
 	"github.com/stretchr/testify/assert"
@@ -154,4 +158,95 @@ func TestConfigService_MigrateLegacyConfigFile(t *testing.T) {
 
 	_, err = os.Stat(legacyFile + ".bak")
 	assert.NoError(t, err)
+}
+
+func TestUpdateWithLogTimezoneLookup(t *testing.T) {
+	db := testutils.GetTestDB()
+	defer db.Close()
+	defer config.SetConfigService(config.GetConfigService())
+
+	var loggedZone string
+	logger := slog.New(logging.NewHandler(logging.NewLevelController(slog.LevelInfo), nil, nil, nil, func() *time.Location {
+		loc := config.GetAppLocation()
+		loggedZone = loc.String()
+		return loc
+	}))
+	svc, err := service.NewConfigService(repository.NewAppConfigRepository(db, false), logger)
+	require.NoError(t, err)
+	config.SetConfigService(svc)
+
+	done := make(chan error, 1)
+	go func() {
+		zone := "America/Sao_Paulo"
+		_, err := svc.Update(&schemas.UpdateConfigInput{Timezone: &zone})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+		require.Equal(t, "America/Sao_Paulo", loggedZone)
+	case <-time.After(2 * time.Second):
+		t.Fatal("saving settings blocked during log timezone lookup")
+	}
+}
+
+func TestReadConfigWhileSaveWaitsForTransaction(t *testing.T) {
+	db := testutils.GetTestDB()
+	defer db.Close()
+	svc, err := service.NewConfigService(repository.NewAppConfigRepository(db, false), nil)
+	require.NoError(t, err)
+	before := svc.Get()
+	next := before
+	next.Timezone = "UTC"
+
+	tx, err := db.Begin()
+	require.NoError(t, err)
+	defer tx.Rollback()
+	waitCount := db.Stats().WaitCount
+	saved := make(chan error, 1)
+	go func() { saved <- svc.Save(&next) }()
+	require.Eventually(t, func() bool { return db.Stats().WaitCount > waitCount }, 2*time.Second, time.Millisecond)
+
+	// A show refresh logs inside its transaction and needs the last committed timezone.
+	read := make(chan schemas.ConfigFile, 1)
+	go func() { read <- svc.Get() }()
+	select {
+	case cfg := <-read:
+		require.Equal(t, before, cfg)
+	case <-time.After(2 * time.Second):
+		t.Fatal("config reader blocked behind a save waiting for the only connection")
+	}
+	require.NoError(t, tx.Rollback())
+	select {
+	case err := <-saved:
+		require.NoError(t, err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("save did not finish after releasing the connection")
+	}
+	next.Timezone = "changed by caller"
+	require.Equal(t, "UTC", svc.Get().Timezone)
+}
+
+func TestFailedMigrationKeepsCommittedSettings(t *testing.T) {
+	db := testutils.GetTestDB()
+	svc, err := service.NewConfigService(repository.NewAppConfigRepository(db, false), nil)
+	require.NoError(t, err)
+	before := svc.Get()
+	legacy := filepath.Join(t.TempDir(), "config.json")
+	require.NoError(t, os.WriteFile(legacy, []byte(`{"prowlarrHost":"unsaved"}`), 0600))
+	require.NoError(t, db.Close())
+	require.Error(t, svc.MigrateLegacyConfigFile(legacy))
+	require.Equal(t, before, svc.Get())
+}
+
+func TestFailedReloadKeepsCommittedSettings(t *testing.T) {
+	db := testutils.GetTestDB()
+	svc, err := service.NewConfigService(repository.NewAppConfigRepository(db, false), nil)
+	require.NoError(t, err)
+	cfg := svc.Get()
+	cfg.QBittorrentHost = "saved"
+	require.NoError(t, svc.Save(&cfg))
+	require.NoError(t, db.Close())
+	require.Error(t, svc.Reload())
+	require.Equal(t, cfg, svc.Get())
 }

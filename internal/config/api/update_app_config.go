@@ -45,6 +45,13 @@ func (h *Handler) UpdateAppConfig(c echo.Context) error {
 			})
 			return err
 		}
+		if errors.Is(err, configService.ErrBackupRestored) {
+			message := "A backup was restored while you were saving. Reload this page to see the restored settings, then save your change again."
+			schemas.SendError(c, http.StatusConflict, message, UpdatedConfigResponse{
+				ToastMessage: message,
+			})
+			return err
+		}
 		h.Logger.Error("Failed to update app config", slog.String("error", err.Error()))
 		schemas.SendError(c, 500, "Failed to save app config", UpdatedConfigResponse{
 			ToastMessage: "Failed to update config",

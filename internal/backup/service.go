@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -22,12 +23,16 @@ type BackupInfo struct {
 	CreatedAt int64  `json:"created_at"`
 }
 
+// ErrSettingsNotLoaded means the backup is in place, but the app still uses the old settings.
+var ErrSettingsNotLoaded = errors.New("restored settings were not loaded")
+
 type Service struct {
-	db             *sqlx.DB
-	backupDir      string
-	logger         *slog.Logger
-	onAfterRestore func()
-	mu             sync.Mutex
+	db              *sqlx.DB
+	backupDir       string
+	logger          *slog.Logger
+	onRestoreCommit func()
+	onAfterRestore  func() error
+	mu              sync.Mutex
 }
 
 func NewService(db *sqlx.DB, backupDir string, logger *slog.Logger) *Service {
@@ -38,7 +43,16 @@ func NewService(db *sqlx.DB, backupDir string, logger *slog.Logger) *Service {
 	}
 }
 
-func (s *Service) SetOnAfterRestore(fn func()) {
+// SetOnRestoreCommit sets a function that runs while the restore still holds the only
+// database connection. It must not use the database or wait for a lock.
+func (s *Service) SetOnRestoreCommit(fn func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.onRestoreCommit = fn
+}
+
+// SetOnAfterRestore sets a function that runs after the connection is free again.
+func (s *Service) SetOnAfterRestore(fn func() error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.onAfterRestore = fn
@@ -258,8 +272,32 @@ func (s *Service) RestoreFromFile(srcPath string) (string, error) {
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	safetyName, err := s.restoreLocked(srcPath)
+	afterRestore := s.onAfterRestore
+	s.mu.Unlock()
+	if err != nil {
+		return safetyName, err
+	}
 
+	if s.logger != nil {
+		s.logger.Info("Database restored successfully", slog.String("source", srcPath), slog.String("safety_backup", safetyName))
+	}
+
+	if afterRestore != nil {
+		if err := afterRestore(); err != nil {
+			if s.logger != nil {
+				s.logger.Error("Failed to load the restored settings", slog.String("error", err.Error()))
+			}
+			return safetyName, ErrSettingsNotLoaded
+		}
+	}
+
+	return safetyName, nil
+}
+
+// Finish SQLite cleanup and return the only connection before the callback
+// reloads settings from the same pool.
+func (s *Service) restoreLocked(srcPath string) (string, error) {
 	// 1. Create a safety backup before overwriting live data
 	if err := os.MkdirAll(s.backupDir, 0750); err != nil {
 		return "", fmt.Errorf("failed to create backup directory for safety backup: %w", err)
@@ -337,13 +375,8 @@ func (s *Service) RestoreFromFile(srcPath string) (string, error) {
 	if err := tx.Commit(); err != nil {
 		return safetyName, fmt.Errorf("failed to commit restore transaction: %w", err)
 	}
-
-	if s.logger != nil {
-		s.logger.Info("Database restored successfully", slog.String("source", srcPath), slog.String("safety_backup", safetyName))
-	}
-
-	if s.onAfterRestore != nil {
-		s.onAfterRestore()
+	if s.onRestoreCommit != nil {
+		s.onRestoreCommit()
 	}
 
 	return safetyName, nil

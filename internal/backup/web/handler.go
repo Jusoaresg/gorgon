@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -63,6 +64,13 @@ func (h *Handler) DeleteBackupHTMX(c echo.Context) error {
 	return h.renderList(c, "Deleted backup: "+filename, "")
 }
 
+func restoreError(err error, safetyName string) string {
+	if errors.Is(err, backup.ErrSettingsNotLoaded) {
+		return "The backup was restored, but Gorgon could not load its settings. Restart Gorgon to use them (safety backup saved as " + safetyName + ")"
+	}
+	return "Restore failed: " + err.Error()
+}
+
 func (h *Handler) RestoreSavedBackupHTMX(c echo.Context) error {
 	filename := c.Param("filename")
 	fullPath, err := h.Service.GetBackupPath(filename)
@@ -71,7 +79,7 @@ func (h *Handler) RestoreSavedBackupHTMX(c echo.Context) error {
 	}
 	safetyName, err := h.Service.RestoreFromFile(fullPath)
 	if err != nil {
-		return h.renderList(c, "", "Restore failed: "+err.Error())
+		return h.renderList(c, "", restoreError(err, safetyName))
 	}
 	return h.renderList(c, "Restored from "+filename+" (safety backup saved as "+safetyName+")", "")
 }
@@ -102,7 +110,7 @@ func (h *Handler) RestoreUploadHTMX(c echo.Context) error {
 
 	safetyName, err := h.Service.RestoreFromFile(tmpPath)
 	if err != nil {
-		return h.renderList(c, "", "Restore failed: "+err.Error())
+		return h.renderList(c, "", restoreError(err, safetyName))
 	}
 	return h.renderList(c, "Database restored from uploaded file (safety backup saved as "+safetyName+")", "")
 }
