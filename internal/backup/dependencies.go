@@ -16,10 +16,16 @@ type Dependencies struct {
 func NewDependencies(db *sqlx.DB, logger *slog.Logger) *Dependencies {
 	backupDir := filepath.Join(config.ConfigFolder, "backups")
 	svc := NewService(db, backupDir, logger)
-	svc.SetOnAfterRestore(func() {
+	svc.SetOnRestoreCommit(func() {
 		if cfgSvc := config.GetConfigService(); cfgSvc != nil {
-			_ = cfgSvc.Reload()
+			cfgSvc.MarkRestored()
 		}
+	})
+	svc.SetOnAfterRestore(func() error {
+		if cfgSvc := config.GetConfigService(); cfgSvc != nil {
+			return cfgSvc.Reload()
+		}
+		return nil
 	})
 	return &Dependencies{
 		Service: svc,

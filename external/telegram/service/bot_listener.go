@@ -1547,7 +1547,8 @@ func handleBotCallback(
 		if cb.Message != nil {
 			msgID = cb.Message.MessageID
 		}
-		go addShowFromBot(client, token, chatID, db, tvMazeID, trackingType, searchTrigger, logger, msgID)
+		tvMazeSvc := tvMazeService.NewTvMazeSearchService(logger).ReuseRecent()
+		go addShowFromBot(client, token, chatID, db, tvMazeID, trackingType, searchTrigger, tvMazeSvc, msgID)
 	}
 }
 
@@ -1762,7 +1763,7 @@ func addShowFromBot(
 	tvMazeID int64,
 	trackingType string,
 	searchTrigger EpisodeSearchTrigger,
-	logger *slog.Logger,
+	tvMazeSvc *tvMazeService.TvMazeSearchService,
 	editMsgID ...int64,
 ) {
 	if trackingType != "all" && trackingType != "future" && trackingType != "none" {
@@ -1779,8 +1780,6 @@ func addShowFromBot(
 		sendOrEditBotMessage(client, token, chatID, fmt.Sprintf("ℹ️ <b>%s</b> is already in your library.", html.EscapeString(existing.Name)), markup, editMsgID...)
 		return
 	}
-
-	tvMazeSvc := tvMazeService.NewTvMazeSearchService(logger).ReuseRecent()
 
 	showDto, err := tvMazeSvc.SearchByTvMazeId(tvMazeID)
 	if err != nil {
@@ -1802,6 +1801,12 @@ func addShowFromBot(
 	}
 
 	show := showDto.ToModel()
+	filterSettingsRepo := filterSettingsRepository.NewFilterSettingsRepository(db)
+	globalSettings, err := filterSettingsRepo.Get()
+	if err != nil {
+		globalSettings = filterSettingsModel.DefaultFilterSettings()
+	}
+
 	tx, err := db.Beginx()
 	if err != nil {
 		return
@@ -1814,12 +1819,6 @@ func addShowFromBot(
 		return
 	}
 	show.ID = showID
-
-	filterSettingsRepo := filterSettingsRepository.NewFilterSettingsRepository(db)
-	globalSettings, err := filterSettingsRepo.Get()
-	if err != nil {
-		globalSettings = filterSettingsModel.DefaultFilterSettings()
-	}
 
 	showSettingsRepo := showSettingsRepository.NewShowSettingsRepository(db)
 	showSettings := showSettingsModel.ShowSettings{

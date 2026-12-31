@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/jusoaresg/gorgon/internal/auth"
 	"github.com/jusoaresg/gorgon/internal/config/repository"
@@ -16,19 +17,31 @@ import (
 
 var ErrValidation = errors.New("invalid configuration")
 
+// ErrBackupRestored is returned to a save that started before a backup was restored.
+var ErrBackupRestored = errors.New("a backup was restored while these settings were being saved")
+
 type ConfigServiceInterface interface {
 	Get() schemas.ConfigFile
 	Update(input *schemas.UpdateConfigInput) (*schemas.ConfigFile, error)
 	Save(cfg *schemas.ConfigFile) error
 	MigrateLegacyConfigFile(legacyPath string) error
 	Reload() error
+	MarkRestored()
 }
 
 type ConfigService struct {
 	repo   repository.AppConfigRepositoryInterface
 	logger *slog.Logger
-	mu     sync.RWMutex
-	cached schemas.ConfigFile
+	mu     sync.Mutex // Serialize writers, including read-modify-write updates.
+	cached atomic.Pointer[snapshot]
+	// restores counts the restored backups. A snapshot with an older count does
+	// not match the database anymore.
+	restores atomic.Uint64
+}
+
+type snapshot struct {
+	cfg      schemas.ConfigFile
+	restores uint64
 }
 
 func NewConfigService(repo repository.AppConfigRepositoryInterface, logger *slog.Logger) (*ConfigService, error) {
@@ -37,24 +50,63 @@ func NewConfigService(repo repository.AppConfigRepositoryInterface, logger *slog
 		return nil, fmt.Errorf("failed to load initial app config from repository: %w", err)
 	}
 
-	return &ConfigService{
-		repo:   repo,
-		logger: logger,
-		cached: *cfg,
-	}, nil
+	s := &ConfigService{repo: repo, logger: logger}
+	s.publish(*cfg, 0)
+	return s, nil
 }
 
 func (s *ConfigService) Get() schemas.ConfigFile {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.cached
+	// Logs can read the timezone while a writer waits for their transaction.
+	return s.cached.Load().cfg
+}
+
+// ConfigFile contains only value fields. Keep the published copy private.
+func (s *ConfigService) publish(cfg schemas.ConfigFile, restores uint64) {
+	s.cached.Store(&snapshot{cfg: cfg, restores: restores})
+}
+
+// MarkRestored makes saves that already started fail instead of replacing the settings
+// of a restored backup. Call it while still holding the database connection used for the
+// restore. It never waits, so it cannot block a save that is waiting for that connection.
+func (s *ConfigService) MarkRestored() {
+	s.restores.Add(1)
+}
+
+// saveLocked needs s.mu. The count is the one read when the save started.
+func (s *ConfigService) saveLocked(cfg schemas.ConfigFile, restores uint64) error {
+	err := s.repo.SaveConfigIf(&cfg, func() error {
+		if s.restores.Load() != restores {
+			return ErrBackupRestored
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	s.publish(cfg, restores)
+	return nil
 }
 
 func (s *ConfigService) Update(input *schemas.UpdateConfigInput) (*schemas.ConfigFile, error) {
+	updated, err := s.update(input)
+	if err == nil && s.logger != nil {
+		s.logger.Info("App config updated successfully in SQLite app_settings table")
+	}
+	return updated, err
+}
+
+func (s *ConfigService) update(input *schemas.UpdateConfigInput) (*schemas.ConfigFile, error) {
+	restores := s.restores.Load()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	updated := s.cached
+	if s.cached.Load().restores != restores {
+		// The restore is done but its settings were not loaded yet.
+		if err := s.reloadLocked(); err != nil {
+			return nil, fmt.Errorf("failed to load restored config: %w", err)
+		}
+	}
+	updated := s.Get()
 	updated.Apply(input)
 
 	if input.AuthPassword != nil && strings.TrimSpace(*input.AuthPassword) != "" {
@@ -89,39 +141,40 @@ func (s *ConfigService) Update(input *schemas.UpdateConfigInput) (*schemas.Confi
 		}
 	}
 
-	if err := s.repo.SaveConfig(&updated); err != nil {
+	if err := s.saveLocked(updated, restores); err != nil {
 		return nil, fmt.Errorf("failed to save updated config to repository: %w", err)
 	}
-
-	s.cached = updated
-	if s.logger != nil {
-		s.logger.Info("App config updated successfully in SQLite app_settings table")
-	}
-
 	return &updated, nil
 }
 
 func (s *ConfigService) Save(cfg *schemas.ConfigFile) error {
+	restores := s.restores.Load()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if err := s.repo.SaveConfig(cfg); err != nil {
+	if s.cached.Load().restores != restores {
+		// The caller changed a copy of settings that were replaced by a restore.
+		return errors.Join(ErrBackupRestored, s.reloadLocked())
+	}
+	if err := s.saveLocked(*cfg, restores); err != nil {
 		return fmt.Errorf("failed to save config to repository: %w", err)
 	}
-
-	s.cached = *cfg
 	return nil
 }
 
 func (s *ConfigService) Reload() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.reloadLocked()
+}
 
+func (s *ConfigService) reloadLocked() error {
+	restores := s.restores.Load()
 	cfg, err := s.repo.GetConfig()
 	if err != nil {
 		return err
 	}
-	s.cached = *cfg
+	s.publish(*cfg, restores)
 	return nil
 }
 
@@ -147,57 +200,59 @@ func (s *ConfigService) MigrateLegacyConfigFile(legacyPath string) error {
 	}
 	file.Close()
 
+	restores := s.restores.Load()
 	s.mu.Lock()
+	updated := s.Get()
 	if legacyConfig.ProwlarrApiKey != "" {
-		s.cached.ProwlarrApiKey = legacyConfig.ProwlarrApiKey
+		updated.ProwlarrApiKey = legacyConfig.ProwlarrApiKey
 	}
 	if legacyConfig.ProwlarrHost != "" {
-		s.cached.ProwlarrHost = legacyConfig.ProwlarrHost
+		updated.ProwlarrHost = legacyConfig.ProwlarrHost
 	}
 	if legacyConfig.ProwlarrPort != "" {
-		s.cached.ProwlarrPort = legacyConfig.ProwlarrPort
+		updated.ProwlarrPort = legacyConfig.ProwlarrPort
 	}
 	if legacyConfig.QBittorrentHost != "" {
-		s.cached.QBittorrentHost = legacyConfig.QBittorrentHost
+		updated.QBittorrentHost = legacyConfig.QBittorrentHost
 	}
 	if legacyConfig.QBittorrentPort != "" {
-		s.cached.QBittorrentPort = legacyConfig.QBittorrentPort
+		updated.QBittorrentPort = legacyConfig.QBittorrentPort
 	}
 	if legacyConfig.QBittorrentUsername != "" {
-		s.cached.QBittorrentUsername = legacyConfig.QBittorrentUsername
+		updated.QBittorrentUsername = legacyConfig.QBittorrentUsername
 	}
 	if legacyConfig.QBittorrentPassword != "" {
-		s.cached.QBittorrentPassword = legacyConfig.QBittorrentPassword
+		updated.QBittorrentPassword = legacyConfig.QBittorrentPassword
 	}
 	if legacyConfig.QBittorrentDownloadFolder != "" {
-		s.cached.QBittorrentDownloadFolder = legacyConfig.QBittorrentDownloadFolder
+		updated.QBittorrentDownloadFolder = legacyConfig.QBittorrentDownloadFolder
 	}
 	if legacyConfig.ShowsFolder != "" {
-		s.cached.ShowsFolder = legacyConfig.ShowsFolder
+		updated.ShowsFolder = legacyConfig.ShowsFolder
 	}
 	if legacyConfig.DefaultShowInfoFolder != "" {
-		s.cached.DefaultShowInfoFolder = legacyConfig.DefaultShowInfoFolder
+		updated.DefaultShowInfoFolder = legacyConfig.DefaultShowInfoFolder
 	}
 	if legacyConfig.LinkMode != "" {
-		s.cached.LinkMode = legacyConfig.LinkMode
+		updated.LinkMode = legacyConfig.LinkMode
 	}
 	if legacyConfig.TelegramBotApiKey != "" {
-		s.cached.TelegramBotApiKey = legacyConfig.TelegramBotApiKey
+		updated.TelegramBotApiKey = legacyConfig.TelegramBotApiKey
 	}
 	if legacyConfig.TelegramChatID != "" {
-		s.cached.TelegramChatID = legacyConfig.TelegramChatID
+		updated.TelegramChatID = legacyConfig.TelegramChatID
 	}
 	if legacyConfig.TelegramDailySummaryTime != "" {
-		s.cached.TelegramDailySummaryTime = legacyConfig.TelegramDailySummaryTime
+		updated.TelegramDailySummaryTime = legacyConfig.TelegramDailySummaryTime
 	}
-	s.cached.TelegramDailySummaryEnabled = legacyConfig.TelegramDailySummaryEnabled
-	s.cached.TelegramNotifyEmptySummary = legacyConfig.TelegramNotifyEmptySummary
+	updated.TelegramDailySummaryEnabled = legacyConfig.TelegramDailySummaryEnabled
+	updated.TelegramNotifyEmptySummary = legacyConfig.TelegramNotifyEmptySummary
 
-	if err := s.repo.SaveConfig(&s.cached); err != nil {
-		s.mu.Unlock()
+	err = s.saveLocked(updated, restores)
+	s.mu.Unlock()
+	if err != nil {
 		return fmt.Errorf("failed to save migrated config to database: %w", err)
 	}
-	s.mu.Unlock()
 
 	if s.logger != nil {
 		s.logger.Info("Successfully migrated legacy config.json to SQLite database")

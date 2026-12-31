@@ -3,6 +3,7 @@ package api_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -131,4 +132,20 @@ func TestUpdateAppConfig_OrphanCleanupSettings(t *testing.T) {
 	require.NoError(t, json.Unmarshal(recGet.Body.Bytes(), &resp))
 	assert.True(t, resp.Data.AutoCleanOrphanedTorrents)
 	assert.Equal(t, 12, resp.Data.OrphanCleanupAgeHours)
+}
+
+type restoredWhileSaving struct{ service.ConfigServiceInterface }
+
+func (restoredWhileSaving) Update(*schemas.UpdateConfigInput) (*schemas.ConfigFile, error) {
+	return nil, fmt.Errorf("failed to save: %w", service.ErrBackupRestored)
+}
+
+func TestUpdateAppConfig_BackupRestoredWhileSaving(t *testing.T) {
+	h := api.NewHandler(config.NewDependencies(restoredWhileSaving{}, slog.Default()))
+	req := httptest.NewRequest(http.MethodPatch, "/api/v1/app/config", bytes.NewReader([]byte("{}")))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	require.Error(t, h.UpdateAppConfig(echo.New().NewContext(req, rec)))
+	assert.Equal(t, http.StatusConflict, rec.Code)
+	assert.Contains(t, rec.Body.String(), "A backup was restored while you were saving.")
 }

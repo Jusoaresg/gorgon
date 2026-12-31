@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/jusoaresg/gorgon/internal/backup"
+	"github.com/jusoaresg/gorgon/internal/config/repository"
+	"github.com/jusoaresg/gorgon/internal/config/service"
 	showRepository "github.com/jusoaresg/gorgon/internal/show/repository"
 	"github.com/jusoaresg/gorgon/testutils"
 	"github.com/stretchr/testify/assert"
@@ -59,8 +61,9 @@ func TestBackupService_CreateValidateRestoreAndPrune(t *testing.T) {
 
 	// 4. Restore from backup -> live DB reverts to 1 show, safety backup created, callback called
 	callbackCalled := false
-	svc.SetOnAfterRestore(func() {
+	svc.SetOnAfterRestore(func() error {
 		callbackCalled = true
+		return nil
 	})
 
 	safetyName, err := svc.RestoreFromFile(backupPath)
@@ -106,4 +109,39 @@ func TestBackupService_CreateValidateRestoreAndPrune(t *testing.T) {
 	require.NoError(t, svc.DeleteBackup(info.Filename))
 	_, err = svc.GetBackupPath(info.Filename)
 	assert.Error(t, err)
+}
+
+func TestRestoreReleasesConnectionBeforeReload(t *testing.T) {
+	db := testutils.GetTestDB()
+	defer db.Close()
+	cfg, err := service.NewConfigService(repository.NewAppConfigRepository(db, false), nil)
+	require.NoError(t, err)
+	saved := cfg.Get()
+	saved.Timezone = "UTC"
+	require.NoError(t, cfg.Save(&saved))
+	svc := backup.NewService(db, t.TempDir(), nil)
+	_, path, err := svc.CreateBackup("manual")
+	require.NoError(t, err)
+	saved.Timezone = "Europe/London"
+	require.NoError(t, cfg.Save(&saved))
+
+	svc.SetOnAfterRestore(func() error {
+		svc.SetOnAfterRestore(nil)
+		return cfg.Reload()
+	})
+	done := make(chan error, 1)
+	go func() {
+		_, err := svc.RestoreFromFile(path)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+		require.Equal(t, "UTC", cfg.Get().Timezone)
+		var foreignKeys int
+		require.NoError(t, db.Get(&foreignKeys, "PRAGMA foreign_keys"))
+		require.Equal(t, 1, foreignKeys)
+	case <-time.After(3 * time.Second):
+		t.Fatal("restore blocked in the config reload callback")
+	}
 }

@@ -37,6 +37,8 @@ func (m *mockConfigService) Reload() error {
 	return nil
 }
 
+func (m *mockConfigService) MarkRestored() {}
+
 func TestGetAppLocation(t *testing.T) {
 	oldService := GetConfigService()
 	defer SetConfigService(oldService)

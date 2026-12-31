@@ -100,6 +100,7 @@ type AppConfigRepositoryInterface interface {
 	GetAll() (map[string]string, error)
 	GetConfig() (*schemas.ConfigFile, error)
 	SaveConfig(config *schemas.ConfigFile) error
+	SaveConfigIf(config *schemas.ConfigFile, check func() error) error
 	SaveKey(key, value, category string) error
 	HasAnyConfig() (bool, error)
 }
@@ -148,7 +149,7 @@ func (r *AppConfigRepository) GetConfig() (*schemas.ConfigFile, error) {
 	cfg := DefaultConfigFile(r.inDocker)
 	m, err := r.GetAll()
 	if err != nil {
-		return &cfg, nil
+		return nil, err
 	}
 
 	if val, ok := m[KeyProwlarrApiKey]; ok {
@@ -271,6 +272,12 @@ func (r *AppConfigRepository) GetConfig() (*schemas.ConfigFile, error) {
 }
 
 func (r *AppConfigRepository) SaveConfig(config *schemas.ConfigFile) error {
+	return r.SaveConfigIf(config, func() error { return nil })
+}
+
+// SaveConfigIf saves nothing when check fails. The check runs once the save has the
+// only database connection, so everything done by the previous owner is visible to it.
+func (r *AppConfigRepository) SaveConfigIf(config *schemas.ConfigFile, check func() error) error {
 	linkMode := config.LinkMode
 	if linkMode != "hardlink" {
 		linkMode = "symlink"
@@ -339,6 +346,9 @@ func (r *AppConfigRepository) SaveConfig(config *schemas.ConfigFile) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := check(); err != nil {
+		return err
+	}
 
 	query := `
 		INSERT INTO app_settings (key, value, category, updated_at)
