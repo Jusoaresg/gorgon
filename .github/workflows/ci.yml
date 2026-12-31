@@ -3,47 +3,106 @@ name: CI
 on:
   push:
   pull_request:
+  release:
+    types: [published]
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   build:
     name: Build and Test
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      publish: ${{ steps.distribute.outputs.publish }}
+      release: ${{ steps.distribute.outputs.release }}
 
     steps:
+      - name: Select distribution for this ref
+        if: github.event_name == 'release' || (github.event_name == 'push' && !github.event.deleted)
+        id: distribute
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = release ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            case "$GITHUB_REF" in
+              refs/heads/main) echo "publish=true" >> "$GITHUB_OUTPUT" ;;
+              refs/tags/v*)
+                echo "publish=true" >> "$GITHUB_OUTPUT"
+                echo "release=true" >> "$GITHUB_OUTPUT"
+                ;;
+            esac
+          fi
+
+      - name: Look for successful CI on the release commit
+        if: github.event_name == 'release' || steps.distribute.outputs.release == 'true'
+        id: prior-ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if passed=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+              -f event=push -f head_sha="$GITHUB_SHA" -f status=success -F per_page=1 \
+              --jq '.total_count > 0') && [ "$passed" = true ]; then
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout
+        if: steps.prior-ci.outputs.passed != 'true'
         uses: actions/checkout@v7
 
       - name: Setup Go
+        if: steps.prior-ci.outputs.passed != 'true'
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
 
       - name: Install Go deps
+        if: steps.prior-ci.outputs.passed != 'true'
         run: go mod download
 
       - name: Install swag (docs)
+        if: steps.prior-ci.outputs.passed != 'true'
         run: |
           if ! command -v swag &> /dev/null; then
             go install github.com/swaggo/swag/cmd/swag@v1.16.6
           fi
 
       - name: Check ( tests + lint )
+        if: steps.prior-ci.outputs.passed != 'true'
         run: make check
 
       - name: Build for local validation
+        if: steps.prior-ci.outputs.passed != 'true'
         run: make build
 
       - name: Cross build for releases
+        if: steps.prior-ci.outputs.passed != 'true'
         run: make cross-build
 
       - name: Scan Go vulnerabilities (govulncheck)
+        if: steps.prior-ci.outputs.passed != 'true'
         run: |
           go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  publish:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/publish.yml
+
+  release:
+    needs: build
+    if: needs.build.outputs.release == 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml

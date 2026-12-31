@@ -181,7 +181,7 @@ This will pull the Gorgon image from GHCR along with its dependencies and start 
 Pre-built images are published automatically to the [GitHub Container Registry](https://github.com/Jusoaresg/gorgon/pkgs/container/gorgon) when pushing to `main` or creating a release:
 
 - `ghcr.io/jusoaresg/gorgon:latest`: built from `main`
-- `ghcr.io/jusoaresg/gorgon:vX.Y.Z` (and `vX.Y`): built from version tags / releases
+- `ghcr.io/jusoaresg/gorgon:X.Y.Z` and `X.Y` are built from releases, for example `ghcr.io/jusoaresg/gorgon:0.3.0` and `0.3`.
 
 Multi-architecture images are provided for `linux/amd64` and `linux/arm64`.
 
