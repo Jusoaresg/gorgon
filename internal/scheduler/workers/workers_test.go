@@ -27,7 +27,7 @@ func TestEpisodeSearchWorker_Cancellation(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		StartEpisodeSearchWorker(ctx, 2, nil, nil)
+		StartEpisodeSearchWorker(ctx, 2, &TorrentClient{})
 		close(done)
 	}()
 
@@ -50,7 +50,7 @@ func TestRssEpisodeFetcherWorker_Cancellation(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		StartRssEpisodeFetcherWorker(ctx, 2, nil)
+		StartRssEpisodeFetcherWorker(ctx, 2, &TorrentClient{})
 		close(done)
 	}()
 
@@ -73,7 +73,7 @@ func TestVerifySnatchedDownloadsWorker_Cancellation(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		VerifySnatchedDownloadsWorker(ctx, 2, nil)
+		VerifySnatchedDownloadsWorker(ctx, 2, &TorrentClient{}, 30*time.Second)
 		close(done)
 	}()
 
@@ -96,7 +96,7 @@ func TestProcessEpisodesWorker_ChannelCloseAndContext(t *testing.T) {
 	done := make(chan struct{})
 
 	go func() {
-		processEpisodesWorker(ctx, ch, nil, nil)
+		processEpisodesWorker(ctx, ch)
 		close(done)
 	}()
 
@@ -118,7 +118,7 @@ func TestProcessEpisodesWorker_ContextCancel(t *testing.T) {
 	done := make(chan struct{})
 
 	go func() {
-		processEpisodesWorker(ctx, ch, nil, nil)
+		processEpisodesWorker(ctx, ch)
 		close(done)
 	}()
 
@@ -258,7 +258,8 @@ func TestMatchReleasesToEpisodes_ReleaseFirstFiltering(t *testing.T) {
 	}
 
 	processor := NewRssReleaseProcessor(db)
-	jobs := processor.MatchReleasesToEpisodes([]model.Episode{ep1, ep2, ep3}, rssResponses)
+	jobs, err := processor.MatchReleasesToEpisodes([]model.Episode{ep1, ep2, ep3}, rssResponses)
+	require.NoError(t, err)
 
 	require.Len(t, jobs, 2)
 
@@ -290,10 +291,11 @@ func TestMatchReleasesToEpisodes_SimilarShowNames(t *testing.T) {
 
 	episode := model.Episode{ID: 1, ShowID: showID, Season: 6, Number: 5}
 	processor := NewRssReleaseProcessor(db)
-	matched := processor.MatchReleasesToEpisodes([]model.Episode{episode}, []schema.SearchResponse{
+	matched, err := processor.MatchReleasesToEpisodes([]model.Episode{episode}, []schema.SearchResponse{
 		{Title: "FBI.Most.Wanted.S06E05.1080p.WEB.h264-ETHEL", InfoHash: "wrong", Seeders: 300},
 		{Title: "FBI.S06E05.1080p.WEB.h264-ETHEL", InfoHash: "right", Seeders: 12},
 	})
+	require.NoError(t, err)
 
 	require.Len(t, matched, 1)
 	require.Len(t, matched[0].Responses, 1)
@@ -314,8 +316,10 @@ func TestMatchReleasesToEpisodes_CountryCheckCoversTheWholePoll(t *testing.T) {
 
 	episodes := []model.Episode{{ID: 1, ShowID: showID, Season: 1, Number: 1}, {ID: 2, ShowID: showID, Season: 1, Number: 2}}
 	processor := NewRssReleaseProcessor(db)
-	assert.Empty(t, processor.MatchReleasesToEpisodes(episodes, []schema.SearchResponse{
+	matched, err := processor.MatchReleasesToEpisodes(episodes, []schema.SearchResponse{
 		{Title: "The.Office.US.S01E01.1080p.WEB-DL", InfoHash: "us"},
 		{Title: "The.Office.UK.S01E02.1080p.WEB-DL", InfoHash: "uk"},
-	}))
+	})
+	require.NoError(t, err)
+	assert.Empty(t, matched)
 }

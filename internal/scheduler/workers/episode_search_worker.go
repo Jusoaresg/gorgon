@@ -2,72 +2,65 @@ package workers
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
-	"sync"
 	"time"
 
 	"github.com/jusoaresg/gorgon/config"
-	prowlarr "github.com/jusoaresg/gorgon/external/prowlarr/service"
-	qbittorrent "github.com/jusoaresg/gorgon/external/qbittorrent/service"
 	"github.com/jusoaresg/gorgon/internal/episode/model"
 	"github.com/jusoaresg/gorgon/internal/episode/repository"
 	"github.com/jusoaresg/gorgon/internal/logging"
 )
 
-func StartEpisodeSearchWorker(ctx context.Context, workerCount int, prowlarrService *prowlarr.ProwlarrSearchService, qbittorrentService *qbittorrent.QBittorrentService) {
+const episodeSearchInterval = 15 * time.Minute
+
+func StartEpisodeSearchWorker(ctx context.Context, workerCount int, torrents *TorrentClient) {
 	logger := config.GetLogger().WithGroup("worker").With("name", "episodeSync")
-
-	episodeChan := make(chan model.Episode, 50)
-	var wg sync.WaitGroup
-
-	logger.Info("Starting episode sync workers", slog.Int("count", workerCount))
-
-	for i := range workerCount {
-		workerID := i
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			logger.Info("worker started", slog.Int("worker_id", workerID))
-			processEpisodesWorker(ctx, episodeChan, prowlarrService, qbittorrentService)
-		}()
-	}
-
-	ticker := time.NewTicker(15 * time.Minute)
-	defer func() {
-		ticker.Stop()
-		close(episodeChan)
-		wg.Wait()
-		logger.Info("Episode sync workers stopped cleanly")
-	}()
+	ticker := time.NewTicker(episodeSearchInterval)
+	defer ticker.Stop()
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			cycleLogger := logger.With(slog.String("trace_id", logging.NewTraceID("backfill")))
-			cycleLogger.Info("Checking for backfill wanted episodes")
-
-			episodes := fetchEpisodeSearchWantedEpisodes()
-			if len(episodes) == 0 {
-				cycleLogger.Debug("No wanted or missing episodes due for backfill search")
-				continue
-			}
-
-			for _, ep := range episodes {
-				cycleLogger.Info("Queuing episode for backfill search",
-					slog.Int64("episode_id", ep.ID),
-					slog.Int64("show_id", ep.ShowID),
-					slog.String("name", ep.Name),
-				)
-				select {
-				case <-ctx.Done():
-					return
-				case episodeChan <- ep:
-				}
-			}
 		}
+
+		runEpisodeSearch(ctx, workerCount, torrents, logger.With(slog.String("trace_id", logging.NewTraceID("backfill"))))
 	}
+}
+
+func runEpisodeSearch(ctx context.Context, workerCount int, torrents *TorrentClient, logger *slog.Logger) {
+	err := searchWantedEpisodes(ctx, workerCount, torrents)
+	switch {
+	case err == nil, ctx.Err() != nil:
+	case errors.Is(err, errProwlarrNotConfigured), errors.Is(err, errTorrentNotConfigured):
+		logger.Debug("Skipping backfill search", slog.Any("error", err))
+	default:
+		logger.Error("Backfill search failed", slog.Any("error", err))
+	}
+}
+
+// searchWantedEpisodes runs one cycle with the settings saved at that moment.
+func searchWantedEpisodes(ctx context.Context, workerCount int, torrents *TorrentClient) error {
+	episodes := fetchEpisodeSearchWantedEpisodes()
+	if len(episodes) == 0 {
+		return nil
+	}
+	search, err := currentProwlarr()
+	if err != nil {
+		return err
+	}
+	if _, err := torrents.connect(ctx); err != nil {
+		return err
+	}
+	if err := checkProwlarr(ctx, search); err != nil {
+		return fmt.Errorf("could not connect to Prowlarr: %w", err)
+	}
+	return runBatch(ctx, workerCount, episodes, func(queue <-chan model.Episode) error {
+		return processEpisodesWorker(ctx, queue)
+	})
 }
 
 const (

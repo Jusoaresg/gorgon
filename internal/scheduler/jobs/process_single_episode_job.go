@@ -2,8 +2,6 @@ package jobs
 
 import (
 	"github.com/jusoaresg/gorgon/config"
-	prowlarr "github.com/jusoaresg/gorgon/external/prowlarr/service"
-	qbittorrent "github.com/jusoaresg/gorgon/external/qbittorrent/service"
 	"github.com/jusoaresg/gorgon/internal/episode/model"
 	episodeRepository "github.com/jusoaresg/gorgon/internal/episode/repository"
 	episodeService "github.com/jusoaresg/gorgon/internal/episode/service"
@@ -29,7 +27,7 @@ import (
 // 	}()
 // }
 
-func ProcessBackfillSingleEpisode(ep *model.Episode, prowlarrService *prowlarr.ProwlarrSearchService, qbittorrentService *qbittorrent.QBittorrentService) error {
+func ProcessBackfillSingleEpisode(ep *model.Episode) error {
 	logger := config.GetLogger().WithGroup("jobs").With("name", "ProcessSingleEpisode")
 	db := config.GetSQLite()
 

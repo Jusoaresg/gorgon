@@ -2,6 +2,7 @@ package workers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -9,10 +10,8 @@ import (
 
 	"github.com/jusoaresg/gorgon/config"
 	"github.com/jusoaresg/gorgon/external/prowlarr/schema"
-	"github.com/jusoaresg/gorgon/external/prowlarr/service"
 	"github.com/jusoaresg/gorgon/internal/episode/model"
 	"github.com/jusoaresg/gorgon/internal/episode/repository"
-	episodeService "github.com/jusoaresg/gorgon/internal/episode/service"
 	"github.com/jusoaresg/gorgon/internal/health"
 	"github.com/jusoaresg/gorgon/internal/logging"
 )
@@ -23,11 +22,9 @@ const (
 	rssSeenCacheTTL = 6 * time.Hour
 )
 
-// NOTE: Responses could be a pointer
 type EpisodeJob struct {
 	Episode   model.Episode
 	Responses []schema.SearchResponse
-	TraceID   string
 }
 
 func releaseIdentifier(r schema.SearchResponse) string {
@@ -40,83 +37,13 @@ func releaseIdentifier(r schema.SearchResponse) string {
 	return r.Title
 }
 
-func StartRssEpisodeFetcherWorker(ctx context.Context, workerCount int, prowlarrService *service.ProwlarrSearchService) {
+func StartRssEpisodeFetcherWorker(ctx context.Context, workerCount int, torrents *TorrentClient) {
 	logger := config.GetLogger().WithGroup("worker").With("name", "StartRssFeedWorker")
-	rssProcessor := NewRssReleaseProcessor(config.GetSQLite())
-	searcher := &episodeService.EpisodeSearcher{}
-	seenReleases := make(map[string]time.Time)
-	var seenMu sync.Mutex
-
-	jobChan := make(chan EpisodeJob, workerCount)
-
-	var wg sync.WaitGroup
-
-	logger.Info(
-		"Starting rss feed worker",
-		slog.Int("worker_count", workerCount),
-	)
-
-	for i := range workerCount {
-		workerID := i
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			logger.Info("Worker started", slog.Int("worker_id", workerID))
-
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case job, ok := <-jobChan:
-					if !ok {
-						return
-					}
-					func(j EpisodeJob) {
-						jobLogger := logger
-						if j.TraceID != "" {
-							jobLogger = logger.With(slog.String("trace_id", j.TraceID))
-						}
-						defer func() {
-							if r := recover(); r != nil {
-								jobLogger.Error(
-									"Recovered from panic processing RSS episode job",
-									slog.Int64("show_id", j.Episode.ShowID),
-									slog.Int64("episode_id", j.Episode.ID),
-									slog.Any("panic", r),
-								)
-							}
-						}()
-						err := rssProcessor.RssProcessRelease(j.Episode, j.Responses)
-						if err != nil {
-							jobLogger.Error(
-								"failed to process episode",
-								slog.String("error", err.Error()),
-								slog.Int64("show_id", j.Episode.ShowID),
-								slog.Int64("episode_id", j.Episode.ID),
-							)
-							return
-						}
-						processedAt := time.Now()
-						seenMu.Lock()
-						for _, r := range j.Responses {
-							cacheKey := fmt.Sprintf("%d:%s:%s", j.Episode.ID, j.Episode.Tracking, releaseIdentifier(r))
-							seenReleases[cacheKey] = processedAt
-						}
-						seenMu.Unlock()
-					}(job)
-				}
-			}
-		}()
-	}
+	processor := NewRssReleaseProcessor(config.GetSQLite())
+	seen := make(map[string]time.Time)
 
 	ticker := time.NewTicker(rssPollInterval)
-	defer func() {
-		ticker.Stop()
-		close(jobChan)
-		wg.Wait()
-		logger.Info("RSS feed worker stopped cleanly")
-	}()
-
+	defer ticker.Stop()
 	runNow := health.ListenRunNow(health.WorkerRSSFeed)
 	defer health.StopRunNow(health.WorkerRSSFeed)
 
@@ -128,92 +55,106 @@ func StartRssEpisodeFetcherWorker(ctx context.Context, workerCount int, prowlarr
 		case <-runNow:
 		}
 
-		{
-			traceID := logging.NewTraceID("rss")
-			cycleLogger := logger.With(slog.String("trace_id", traceID))
-			cycleLogger.Info("Polling RSS feed for latest indexer releases")
-
-			episodes := fetchRssFeedWantedEpisodes()
-			if len(episodes) == 0 {
-				cycleLogger.Debug("No released tracked episodes eligible for RSS check")
-				health.RecordWorkerRun(health.WorkerRSSFeed, "ok", "No eligible episodes")
-				continue
-			}
-
-			// Prune expired entries from seenReleases cache
-			now := time.Now()
-			seenMu.Lock()
-			for k, ts := range seenReleases {
-				if now.Sub(ts) > rssSeenCacheTTL {
-					delete(seenReleases, k)
-				}
-			}
-			seenMu.Unlock()
-
-			currentResponses, err := searcher.FetchRssFeed(rssFetchLimit)
-			if err != nil && prowlarrService != nil {
-				// Fallback to direct prowlarrService if indexer lookup fails
-				err = prowlarrService.FetchRssFeed(rssFetchLimit, &currentResponses)
-			}
-			if err != nil {
-				cycleLogger.Error("Failed to fetch RSS feed from Prowlarr", slog.String("error", err.Error()))
-				health.RecordWorkerRun(health.WorkerRSSFeed, "error", err.Error())
-				continue
-			}
-			health.RecordWorkerRun(health.WorkerRSSFeed, "ok", fmt.Sprintf("%d releases checked", len(currentResponses)))
-			if len(currentResponses) == 0 {
-				continue
-			}
-
-			matchedJobs := rssProcessor.MatchReleasesToEpisodes(episodes, currentResponses)
-			for _, job := range matchedJobs {
-				// Filter out releases already successfully evaluated for this specific episode and tracking state
-				var unseenForEpisode []schema.SearchResponse
-				seenMu.Lock()
-				for _, r := range job.Responses {
-					cacheKey := fmt.Sprintf("%d:%s:%s", job.Episode.ID, job.Episode.Tracking, releaseIdentifier(r))
-					if _, seen := seenReleases[cacheKey]; !seen {
-						unseenForEpisode = append(unseenForEpisode, r)
-					}
-				}
-				seenMu.Unlock()
-				if len(unseenForEpisode) == 0 {
-					continue
-				}
-
-				job.Responses = unseenForEpisode
-				job.TraceID = traceID
-				cycleLogger.Info(
-					"Queuing RSS matched episode for evaluation",
-					slog.Int64("episode_id", job.Episode.ID),
-					slog.Int64("show_id", job.Episode.ShowID),
-					slog.String("name", job.Episode.Name),
-					slog.Int("matched_releases", len(unseenForEpisode)),
-				)
-				select {
-				case <-ctx.Done():
-					return
-				case jobChan <- job:
-				}
-			}
+		cycleLogger := logger.With(slog.String("trace_id", logging.NewTraceID("rss")))
+		detail, err := processor.poll(ctx, workerCount, torrents, seen, cycleLogger)
+		if ctx.Err() != nil {
+			return
+		}
+		switch {
+		case errors.Is(err, errProwlarrNotConfigured), errors.Is(err, errTorrentNotConfigured):
+			health.RecordWorkerRun(health.WorkerRSSFeed, "pending", detail)
+		case err != nil:
+			cycleLogger.Error(detail, slog.Any("error", err))
+			health.RecordWorkerRun(health.WorkerRSSFeed, "error", detail)
+		default:
+			health.RecordWorkerRun(health.WorkerRSSFeed, "ok", detail)
 		}
 	}
 }
 
-func fetchRssFeedWantedEpisodes() []model.Episode {
-	logger := config.GetLogger().WithGroup("worker").With("name", "fetchWantedEps")
-	db := config.GetSQLite()
-
-	episodeRepository := repository.NewEpisodeRepository(db)
-
-	episodes, err := episodeRepository.ListReleasedByTracking(
-		model.TrackingWanted,
-		model.TrackingMissing,
-		model.TrackingSnatched,
-		model.TrackingDownloaded,
+func (rss *RssReleaseProcessor) poll(ctx context.Context, workerCount int, torrents *TorrentClient, seen map[string]time.Time, logger *slog.Logger) (string, error) {
+	search, err := currentProwlarr()
+	if err != nil {
+		return "Set up Prowlarr to search for episodes.", err
+	}
+	episodes, err := repository.NewEpisodeRepository(rss.db).ListReleasedByTracking(
+		model.TrackingWanted, model.TrackingMissing, model.TrackingSnatched, model.TrackingDownloaded,
 	)
 	if err != nil {
-		logger.Error("Failed to list released episodes for RSS worker", slog.String("error", err.Error()))
+		return "Could not read the episode list.", err
 	}
-	return episodes
+	if len(episodes) == 0 {
+		if err := checkProwlarr(ctx, search); err != nil {
+			return "Could not connect to Prowlarr.", err
+		}
+		return "No eligible episodes", nil
+	}
+
+	// Let the current server select its enabled indexers. Cached indexer IDs
+	// from another server may point at entirely different feeds.
+	var releases []schema.SearchResponse
+	if err := search.FetchRssFeed(rssFetchLimit, &releases); err != nil {
+		return "Could not get releases from Prowlarr. Check the address and API key.", err
+	}
+	detail := fmt.Sprintf("%d releases checked", len(releases))
+	now := time.Now()
+	for k, ts := range seen {
+		if now.Sub(ts) > rssSeenCacheTTL {
+			delete(seen, k)
+		}
+	}
+	matched, matchErr := rss.MatchReleasesToEpisodes(episodes, releases)
+	if matchErr != nil {
+		detail = "Could not match releases for all shows."
+	}
+	var pending []EpisodeJob
+	for _, job := range matched {
+		var unseen []schema.SearchResponse
+		for _, r := range job.Responses {
+			if _, ok := seen[releaseKey(job.Episode, r)]; !ok {
+				unseen = append(unseen, r)
+			}
+		}
+		if len(unseen) > 0 {
+			job.Responses = unseen
+			pending = append(pending, job)
+		}
+	}
+	if len(pending) == 0 {
+		return detail, matchErr
+	}
+	if _, err := torrents.connect(ctx); err != nil {
+		problem := torrentProblem(err)
+		if errors.Is(err, errTorrentNotConfigured) {
+			problem = "Set up qBittorrent to download new episodes."
+		}
+		if matchErr != nil {
+			// Reported as an error even when qBittorrent is only missing its settings.
+			return detail + " " + problem, fmt.Errorf("%w (qBittorrent: %v)", matchErr, err)
+		}
+		return problem, err
+	}
+
+	var seenMu sync.Mutex
+	err = runBatch(ctx, workerCount, pending, func(queue <-chan EpisodeJob) error {
+		return processQueue(ctx, queue, logger, func(job EpisodeJob) model.Episode { return job.Episode }, func(job EpisodeJob) error {
+			if err := rss.RssProcessRelease(job.Episode, job.Responses); err != nil {
+				return err
+			}
+			seenMu.Lock()
+			for _, r := range job.Responses {
+				seen[releaseKey(job.Episode, r)] = time.Now()
+			}
+			seenMu.Unlock()
+			return nil
+		})
+	})
+	if err != nil {
+		return "Could not process all releases.", errors.Join(matchErr, err)
+	}
+	return detail, matchErr
+}
+
+func releaseKey(ep model.Episode, r schema.SearchResponse) string {
+	return fmt.Sprintf("%d:%s:%s", ep.ID, ep.Tracking, releaseIdentifier(r))
 }

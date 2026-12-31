@@ -15,7 +15,13 @@ var (
 	indexerCacheMu     sync.RWMutex
 	indexerCache       []schema.IndexerResponse
 	indexerCacheExpiry time.Time
+	indexerCacheSource IndexerSource
 )
+
+// IndexerSource identifies the Prowlarr server and key a list of indexers came from.
+type IndexerSource struct {
+	url, apiKey string
+}
 
 type ProwlarrIndexerService struct {
 	ApiKey     string
@@ -38,9 +44,14 @@ func NewProwlarrIndexerService(logger *slog.Logger) *ProwlarrIndexerService {
 	}
 }
 
+// Source is the key for anything cached from this server's indexers.
+func (p *ProwlarrIndexerService) Source() IndexerSource {
+	return IndexerSource{url: p.APIService.Url, apiKey: p.ApiKey}
+}
+
 func (p *ProwlarrIndexerService) GetIndexers(model *[]schema.IndexerResponse) error {
 	indexerCacheMu.RLock()
-	if time.Now().Before(indexerCacheExpiry) && len(indexerCache) > 0 {
+	if indexerCacheSource == p.Source() && time.Now().Before(indexerCacheExpiry) && len(indexerCache) > 0 {
 		*model = make([]schema.IndexerResponse, len(indexerCache))
 		copy(*model, indexerCache)
 		indexerCacheMu.RUnlock()
@@ -52,7 +63,7 @@ func (p *ProwlarrIndexerService) GetIndexers(model *[]schema.IndexerResponse) er
 	defer indexerCacheMu.Unlock()
 
 	// Double check after acquiring write lock
-	if time.Now().Before(indexerCacheExpiry) && len(indexerCache) > 0 {
+	if indexerCacheSource == p.Source() && time.Now().Before(indexerCacheExpiry) && len(indexerCache) > 0 {
 		*model = make([]schema.IndexerResponse, len(indexerCache))
 		copy(*model, indexerCache)
 		return nil
@@ -64,6 +75,7 @@ func (p *ProwlarrIndexerService) GetIndexers(model *[]schema.IndexerResponse) er
 	}
 
 	indexerCache = fetched
+	indexerCacheSource = p.Source()
 	indexerCacheExpiry = time.Now().Add(2 * time.Minute)
 	*model = fetched
 	return nil

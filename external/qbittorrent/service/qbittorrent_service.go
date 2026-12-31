@@ -36,6 +36,18 @@ func (m *QBittorrentHostPortNotSet) IsProwlarrConfigWarn() bool {
 	return true
 }
 
+// LoginRefusedError means qBittorrent answered and turned the login down, so
+// repeating it with the same details only brings a ban closer.
+type LoginRefusedError struct {
+	// Banned is true when this address is blocked after too many failed logins.
+	Banned bool
+	reason string
+}
+
+func (e *LoginRefusedError) Error() string {
+	return e.reason
+}
+
 type addTorrentResponse struct {
 	AddedTorrentIds []string `json:"added_torrent_ids"`
 	FailureCount    int      `json:"failure_count"`
@@ -196,12 +208,16 @@ func (q *QBittorrentService) loginLocked(ctx context.Context, s *qbittorrentSess
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode == http.StatusForbidden {
-		return q.loginForbiddenError(resp)
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnauthorized {
+		return q.loginRefusedError(resp)
 	}
 
 	sid, cookieName, ok := extractSessionCookie(resp)
 	if !ok {
+		// A wrong username or password is a 200 with this body before qBittorrent 5.2.
+		if resp.StatusCode == http.StatusOK && responseBodySnippet(resp) == "Fails." {
+			return &LoginRefusedError{reason: "invalid credentials"}
+		}
 		return fmt.Errorf("QBittorrent SID not found (status=%d)", resp.StatusCode)
 	}
 
@@ -231,21 +247,21 @@ func extractSessionCookie(resp *http.Response) (sid, cookieName string, ok bool)
 	return "", "", false
 }
 
-// loginForbiddenError builds an error for a 403 login response. qBittorrent
+// loginRefusedError builds an error for a 401 or 403 login response. qBittorrent
 // returns 403 when the client IP is banned after too many failed attempts,
 // which is a different problem from wrong credentials.
-func (q *QBittorrentService) loginForbiddenError(resp *http.Response) error {
+func (q *QBittorrentService) loginRefusedError(resp *http.Response) error {
 	snippet := responseBodySnippet(resp)
-	if strings.Contains(strings.ToLower(snippet), "ban") {
-		return fmt.Errorf(
+	if resp.StatusCode == http.StatusForbidden && strings.Contains(strings.ToLower(snippet), "banned") {
+		return &LoginRefusedError{Banned: true, reason: fmt.Sprintf(
 			"qbittorrent refused login: this IP is temporarily banned after too many failed authentication attempts; wait for the ban to expire or restart qbittorrent (body=%q)",
 			snippet,
-		)
+		)}
 	}
 	if snippet == "" {
-		return fmt.Errorf("invalid credentials")
+		return &LoginRefusedError{reason: "invalid credentials"}
 	}
-	return fmt.Errorf("invalid credentials (body=%q)", snippet)
+	return &LoginRefusedError{reason: fmt.Sprintf("invalid credentials (body=%q)", snippet)}
 }
 
 func (q *QBittorrentService) EnsureAuthenticated() error {

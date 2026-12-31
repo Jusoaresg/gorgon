@@ -2,7 +2,6 @@ package scheduler
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"path/filepath"
 	"sync"
@@ -14,9 +13,6 @@ import (
 	"github.com/jusoaresg/gorgon/internal/backup"
 	"github.com/jusoaresg/gorgon/internal/scheduler/cron"
 	"github.com/jusoaresg/gorgon/internal/scheduler/workers"
-
-	prowlarrService "github.com/jusoaresg/gorgon/external/prowlarr/service"
-	qbittorrentService "github.com/jusoaresg/gorgon/external/qbittorrent/service"
 )
 
 type ManagerOption func(*Manager)
@@ -53,6 +49,7 @@ func WithArtwork(store *artwork.Store) ManagerOption {
 }
 
 type Manager struct {
+	startOnce           sync.Once
 	artwork             *artwork.Store
 	logger              *slog.Logger
 	db                  *sqlx.DB
@@ -88,17 +85,15 @@ func (m *Manager) recoverPanic(name string) {
 
 // Start initiates all background tasks, worker pools, and periodic crons under context control.
 func (m *Manager) Start(ctx context.Context) {
+	m.startOnce.Do(func() { m.start(ctx) })
+}
+
+func (m *Manager) start(ctx context.Context) {
 	m.logger.Info("Starting scheduler manager")
 
-	// 1. Connection & worker initialization
-	m.wg.Add(1)
-	go func() {
-		defer m.wg.Done()
-		defer m.recoverPanic("initWorkers")
-		m.initWorkers(ctx)
-	}()
+	m.initWorkers(ctx)
 
-	// 2. Periodic Crons
+	// Periodic Crons
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
@@ -157,82 +152,20 @@ func (m *Manager) Start(ctx context.Context) {
 }
 
 func (m *Manager) initWorkers(ctx context.Context) {
-	var prowlarr *prowlarrService.ProwlarrSearchService
-	var qbittorrent *qbittorrentService.QBittorrentService
-	var err error
-	var prowlarrConfigWarned bool
-	var qbittorrentConfigWarned bool
-
-	ticker := time.NewTicker(m.pollInterval)
-	defer ticker.Stop()
-
-	for {
-		if prowlarr == nil {
-			prowlarr, err = prowlarrService.NewProwlarrSearchService(m.logger)
-			if err == nil {
-				prowlarrConfigWarned = false
-				m.wg.Add(1)
-				go func() {
-					defer m.wg.Done()
-					defer m.recoverPanic("rssWorker")
-					workers.StartRssEpisodeFetcherWorker(ctx, 5, prowlarr)
-				}()
-				m.logger.Info("Prowlarr connected and RSS Worker initiated")
-			} else {
-				var cfgErr prowlarrService.ErrProwlarrHostPortNotSet
-				if errors.As(err, &cfgErr) && cfgErr.IsProwlarrConfigWarn() {
-					if !prowlarrConfigWarned {
-						m.logger.Warn(err.Error())
-						prowlarrConfigWarned = true
-					}
-				} else {
-					m.logger.Error("Failed to create prowlarr service", slog.String("error", err.Error()))
-				}
-			}
-		}
-
-		if qbittorrent == nil {
-			qbittorrent, err = qbittorrentService.NewQBittorrentService(m.logger)
-			if err == nil {
-				qbittorrentConfigWarned = false
-				m.wg.Add(1)
-				go func() {
-					defer m.wg.Done()
-					defer m.recoverPanic("verifySnatchedDownloads")
-					workers.VerifySnatchedDownloadsWorker(ctx, 5, qbittorrent)
-				}()
-				m.logger.Info("QBittorrent connected and Verify Worker initiated")
-			} else {
-				var cfgErr qbittorrentService.ErrQBittorrentHostPortNotSet
-				if errors.As(err, &cfgErr) && cfgErr.IsProwlarrConfigWarn() {
-					if !qbittorrentConfigWarned {
-						m.logger.Warn(err.Error())
-						qbittorrentConfigWarned = true
-					}
-				} else {
-					m.logger.Error("Failed to create qbittorrent service", slog.String("error", err.Error()))
-				}
-			}
-		}
-
-		if prowlarr != nil && qbittorrent != nil {
-			m.wg.Add(1)
-			go func() {
-				defer m.wg.Done()
-				defer m.recoverPanic("episodeSearch")
-				workers.StartEpisodeSearchWorker(ctx, 2, prowlarr, qbittorrent)
-			}()
-			m.logger.Info("All services connected. Scheduler completely operational")
-			return
-		}
-
-		select {
-		case <-ctx.Done():
-			m.logger.Info("Service connection poller stopped")
-			return
-		case <-ticker.C:
-		}
-	}
+	// Register each loop once, even if the user has not set up either service yet.
+	torrents := &workers.TorrentClient{}
+	m.wg.Go(func() {
+		defer m.recoverPanic("rssWorker")
+		workers.StartRssEpisodeFetcherWorker(ctx, 5, torrents)
+	})
+	m.wg.Go(func() {
+		defer m.recoverPanic("verifySnatchedDownloads")
+		workers.VerifySnatchedDownloadsWorker(ctx, 5, torrents, m.pollInterval)
+	})
+	m.wg.Go(func() {
+		defer m.recoverPanic("episodeSearch")
+		workers.StartEpisodeSearchWorker(ctx, 2, torrents)
+	})
 }
 
 // Wait blocks until all goroutines managed by Manager have exited cleanly.

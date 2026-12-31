@@ -24,6 +24,7 @@ var (
 	indexerCacheMu      sync.RWMutex
 	cachedIndexerIDs    []int
 	cachedIndexerExpiry time.Time
+	cachedIndexerSource service.IndexerSource
 	indexerCacheTTL     = 5 * time.Minute
 )
 
@@ -44,8 +45,11 @@ type EpisodeSearcherInterface interface {
 type EpisodeSearcher struct{}
 
 func (s *EpisodeSearcher) getEnabledIndexerIDs(logger *slog.Logger) ([]int, error) {
+	prowlarrIndexerService := service.NewProwlarrIndexerService(logger)
+	source := prowlarrIndexerService.Source()
+
 	indexerCacheMu.RLock()
-	if time.Now().Before(cachedIndexerExpiry) && len(cachedIndexerIDs) > 0 {
+	if cachedIndexerSource == source && time.Now().Before(cachedIndexerExpiry) && len(cachedIndexerIDs) > 0 {
 		ids := make([]int, len(cachedIndexerIDs))
 		copy(ids, cachedIndexerIDs)
 		indexerCacheMu.RUnlock()
@@ -56,13 +60,12 @@ func (s *EpisodeSearcher) getEnabledIndexerIDs(logger *slog.Logger) ([]int, erro
 	indexerCacheMu.Lock()
 	defer indexerCacheMu.Unlock()
 
-	if time.Now().Before(cachedIndexerExpiry) && len(cachedIndexerIDs) > 0 {
+	if cachedIndexerSource == source && time.Now().Before(cachedIndexerExpiry) && len(cachedIndexerIDs) > 0 {
 		ids := make([]int, len(cachedIndexerIDs))
 		copy(ids, cachedIndexerIDs)
 		return ids, nil
 	}
 
-	prowlarrIndexerService := service.NewProwlarrIndexerService(logger)
 	var indexers []schema.IndexerResponse
 	if err := prowlarrIndexerService.GetIndexers(&indexers); err != nil {
 		return nil, err
@@ -75,6 +78,7 @@ func (s *EpisodeSearcher) getEnabledIndexerIDs(logger *slog.Logger) ([]int, erro
 	}
 
 	cachedIndexerIDs = indexerIds
+	cachedIndexerSource = source
 	cachedIndexerExpiry = time.Now().Add(indexerCacheTTL)
 
 	ids := make([]int, len(indexerIds))
