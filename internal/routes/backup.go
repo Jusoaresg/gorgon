@@ -20,9 +20,9 @@ func SetupBackupRouter(v1 *echo.Group, deps *backup.Dependencies) {
 	{
 		group.GET("", handler.ListBackups)
 		group.POST("", handler.CreateBackup)
-		group.GET("/download", handler.DownloadFreshBackup)
+		group.GET("/download", handler.DownloadFreshBackup, requireBrowserOrigin)
 		group.POST("/restore", handler.RestoreBackup)
-		group.GET("/:filename", handler.DownloadSavedBackup)
+		group.GET("/:filename", handler.DownloadSavedBackup, requireBrowserOrigin)
 		group.DELETE("/:filename", handler.DeleteBackup)
 	}
 	logger.Info("Backup routes added successfully", slog.String("endpoint", "/api/v1/backup"))

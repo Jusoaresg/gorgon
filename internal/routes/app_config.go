@@ -18,7 +18,7 @@ func SetupAppConfigRouter(v1 *echo.Group, deps *appConfig.Dependencies) {
 	appConfigGroup := v1.Group("app/config")
 	{
 		appConfigGroup.Match([]string{"POST", "PATCH"}, "", handler.UpdateAppConfig)
-		appConfigGroup.GET("", handler.GetAppConfig)
+		appConfigGroup.GET("", handler.GetAppConfig, requireBrowserOrigin)
 	}
 	logger.Info("App Config routes added successfully", slog.String("endpoint", "/api/v1/app/config"))
 }

@@ -22,9 +22,18 @@ import (
 	gorgonMiddleware "github.com/jusoaresg/gorgon/pkg/middleware"
 	"github.com/jusoaresg/gorgon/views"
 	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v4/middleware"
 )
 
 const basePath = "/api/v1/"
+
+func NewServer(deps *app.Dependencies) *echo.Echo {
+	e := echo.New()
+	e.Use(middleware.Recover())
+	e.Use(middleware.RequestLogger())
+	InitializeRoutes(e, deps)
+	return e
+}
 
 func InitializeRoutes(e *echo.Echo, deps *app.Dependencies) {
 	logger := config.GetLogger().WithGroup("routes").With("name", "initializeRoutes")
@@ -38,7 +47,7 @@ func InitializeRoutes(e *echo.Echo, deps *app.Dependencies) {
 	e.Group("/static", staticCacheHeaders(), staticGzip()).StaticFS("/", staticFS)
 	e.FileFS("/favicon.ico", "brand/favicon.ico", staticFS)
 
-	e.Use(gorgonMiddleware.AuthMiddleware(config.GetAppConfig))
+	e.Use(protectBrowserRequests, gorgonMiddleware.AuthMiddleware(config.GetAppConfig))
 
 	docs.SwaggerInfo.BasePath = basePath
 	logger.Info("Initializing routes", slog.String("basePath", basePath))

@@ -2,7 +2,6 @@ package handler
 
 import (
 	"log/slog"
-	"net/http"
 	"sync"
 	"time"
 
@@ -13,12 +12,10 @@ import (
 
 const wsWriteTimeout = 5 * time.Second
 
+// Keep Gorilla's default Origin check against the request Host.
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
-	CheckOrigin: func(r *http.Request) bool {
-		return true
-	},
 }
 
 var clients = make(map[*websocket.Conn]bool)

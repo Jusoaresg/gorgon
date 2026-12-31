@@ -11,6 +11,6 @@ import (
 func SetupWebsocketRouter(v1 *echo.Group) {
 	logger := config.GetLogger()
 
-	v1.GET("ws", handler.WebSocketHandler)
+	v1.GET("ws", handler.WebSocketHandler, requireWebSocketOrigin)
 	logger.Info("Websocket router added successfully", slog.String("endpoint", "/api/v1/ws"))
 }
