@@ -214,6 +214,14 @@ Other useful targets: `make run` (run with `go run`), `make test`, `make lint`, 
 
 ---
 
+## 🔀 Using a Reverse Proxy
+
+Gorgon blocks requests that come from other websites. For this to work behind a reverse proxy, the proxy must pass the original address and port. In nginx, use `proxy_set_header Host $http_host;`.
+
+If the proxy changes the address or port, live updates stop. Without HTTPS, signing in and saving changes are blocked too. The same happens without HTTPS if the proxy sets `Referrer-Policy: no-referrer`.
+
+---
+
 ## ⚙️ Initial Setup
 
 The **Today** page shows a setup checklist with what is still missing. Settings live under **Settings**:

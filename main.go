@@ -15,9 +15,6 @@ import (
 	"github.com/jusoaresg/gorgon/internal/app"
 	"github.com/jusoaresg/gorgon/internal/routes"
 	"github.com/jusoaresg/gorgon/internal/scheduler"
-
-	"github.com/labstack/echo/v4"
-	"github.com/labstack/echo/v4/middleware"
 )
 
 // @title           Gongon
@@ -35,22 +32,8 @@ func main() {
 		panic(fmt.Errorf("failed to initialize config: %w", err))
 	}
 
-	e := echo.New()
-	e.Use(middleware.Recover())
-
-	cors := middleware.CORSConfig{
-		AllowOrigins:     []string{"*"},
-		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE"},
-		AllowHeaders:     []string{"Origin", "Content-Type", "Accept", "Authorization", "X-Api-Key"},
-		ExposeHeaders:    []string{"Content-Length"},
-		AllowCredentials: true,
-	}
-	e.Use(middleware.CORSWithConfig(cors))
-	e.Use(middleware.RequestLogger())
-
 	dependencies := app.NewDependencies()
-
-	routes.InitializeRoutes(e, dependencies)
+	e := routes.NewServer(dependencies)
 
 	// Root context for background processes and workers
 	ctx, cancel := context.WithCancel(context.Background())

@@ -19,7 +19,6 @@ func SetupAuthRoutes(e *echo.Echo, v1 *echo.Group, cfgDeps *appConfig.Dependenci
 	e.GET("/login", handler.LoginPage)
 	e.POST("/login", handler.LoginSubmit)
 	e.POST("/logout", handler.Logout)
-	e.GET("/logout", handler.Logout)
 	e.GET("/health", handler.HealthPing)
 
 	v1.GET("health/ping", handler.HealthPing)
