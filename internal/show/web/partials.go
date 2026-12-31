@@ -211,10 +211,21 @@ func (h *Handler) AddShowHTMX(c echo.Context) error {
 		return echo.NewHTTPError(400, "Invalid tracking type")
 	}
 
+	selectedProfileID, err := h.parseSelectedFilterProfile(c.FormValue("filter_profile_id"))
+	if err != nil {
+		return err
+	}
+
 	scanExisting := strings.EqualFold(c.FormValue("scan_existing"), "true") || strings.EqualFold(c.FormValue("scan_existing"), "on")
 	showID, err := h.addShowToLibrary(int64(request.Id), request.TrackingType, scanExisting)
 	if err != nil {
 		return err
+	}
+
+	if selectedProfileID != nil {
+		if err := h.applySelectedFilterProfile(showID, *selectedProfileID); err != nil {
+			return err
+		}
 	}
 
 	c.Response().Header().Set("HX-Redirect", fmt.Sprintf("/show/%d", showID))

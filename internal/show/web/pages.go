@@ -136,7 +136,7 @@ func (h *Handler) AddShowConfigRoute(c echo.Context) error {
 	return views.Render(c, views.View{
 		Layout:  "layout",
 		Default: "add-show-config",
-		Data:    show,
+		Data:    h.buildAddShowConfigData(show),
 		Styles:  []string{"add-show-config.css"},
 	})
 }

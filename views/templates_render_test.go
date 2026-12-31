@@ -20,6 +20,7 @@ import (
 	showSeasonMappingsModel "github.com/jusoaresg/gorgon/internal/show_season_mappings/model"
 	showSettingsModel "github.com/jusoaresg/gorgon/internal/show_settings/model"
 	"github.com/jusoaresg/gorgon/pkg/schemas"
+	"github.com/jusoaresg/gorgon/pkg/schemas/dtos"
 )
 
 type renderData struct {
@@ -944,4 +945,104 @@ func TestRenderShowPageScanLibraryButton(t *testing.T) {
 			t.Errorf("rendered show page missing %q", want)
 		}
 	}
+}
+
+func TestRenderAddShowConfig(t *testing.T) {
+	tmpl := NewTemplate()
+	defaultProfileID := int64(2)
+
+	type addShowConfigViewData struct {
+		Show                   *dtos.ShowDto
+		Network                string
+		ShowPath               string
+		HasDiskInfo            bool
+		DiskFreeBytes          uint64
+		Profiles               []filterProfileModel.FilterProfile
+		DefaultFilterProfileID *int64
+	}
+
+	t.Run("renders real network, path, disk space and profile selector", func(t *testing.T) {
+		data := addShowConfigViewData{
+			Show: &dtos.ShowDto{
+				TvMazeID:  169,
+				Name:      "Breaking Bad",
+				Status:    "Ended",
+				Premiered: "2008-01-20",
+				Language:  "English",
+			},
+			Network:       "AMC",
+			ShowPath:      "/media/shows/Breaking Bad",
+			HasDiskInfo:   true,
+			DiskFreeBytes: 500 * 1024 * 1024 * 1024,
+			Profiles: []filterProfileModel.FilterProfile{
+				{ID: 1, Name: "Anime"},
+				{ID: 2, Name: "Standard HD"},
+			},
+			DefaultFilterProfileID: &defaultProfileID,
+		}
+
+		var buf bytes.Buffer
+		if err := tmpl.templates.ExecuteTemplate(&buf, "add-show-config", PageData{Data: data}); err != nil {
+			t.Fatalf("failed to render add-show-config: %v", err)
+		}
+		out := buf.String()
+
+		for _, want := range []string{
+			"Breaking Bad",
+			"AMC",
+			"/media/shows/Breaking Bad",
+			"500.0 GB free",
+			`name="filter_profile_id"`,
+			"Standard HD (Default)",
+			"Anime",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("rendered add-show-config missing %q\n---\n%s", want, out)
+			}
+		}
+
+		for _, notWant := range []string{
+			"HBO",
+			"/data/media/tv",
+			"/data/media/anime",
+			"1.2 TB Free",
+			"HD 1080p",
+			`name="root_folder"`,
+		} {
+			if strings.Contains(out, notWant) {
+				t.Errorf("rendered add-show-config should not contain fake text %q", notWant)
+			}
+		}
+	})
+
+	t.Run("hides network, disk space and profile selector when absent", func(t *testing.T) {
+		data := addShowConfigViewData{
+			Show: &dtos.ShowDto{
+				TvMazeID: 999,
+				Name:     "Unknown Show",
+				Status:   "In Development",
+			},
+		}
+
+		var buf bytes.Buffer
+		if err := tmpl.templates.ExecuteTemplate(&buf, "add-show-config", PageData{Data: data}); err != nil {
+			t.Fatalf("failed to render add-show-config: %v", err)
+		}
+		out := buf.String()
+
+		if !strings.Contains(out, "No library folder set yet.") {
+			t.Errorf("expected empty destination hint when ShowPath is empty")
+		}
+		for _, notWant := range []string{
+			`<span class="label">Network</span>`,
+			`class="storage-info"`,
+			`name="filter_profile_id"`,
+			"HBO",
+			"HD 1080p",
+		} {
+			if strings.Contains(out, notWant) {
+				t.Errorf("rendered add-show-config should not contain %q", notWant)
+			}
+		}
+	})
 }
