@@ -34,6 +34,36 @@ type Context struct {
 	ShowType       string
 	Blacklist      []BlacklistedRelease
 	SeasonMappings []SeasonMapping
+	// Titles holds the show name and the aliases as they were saved. NormalizeTitle loses
+	// punctuation that tells how a title is split in words, as in "Re:Zero".
+	Titles []string
+	// Year is when the show premiered and Language is its original language. Both may be empty.
+	Year     int
+	Language string
+	// CountryDoubt is set when the results hold versions of the show from different countries.
+	CountryDoubt CountryDoubt
+}
+
+// CountryDoubt tells how much a release must say to be accepted when it names a country that
+// the show data cannot confirm.
+type CountryDoubt int
+
+const (
+	// NoCountryDoubt accepts the release, because no other version was found.
+	NoCountryDoubt CountryDoubt = iota
+	// CountryNeedsYear accepts it only when it also has the year of the show.
+	CountryNeedsYear
+	// CountryUnknown never accepts it, because versions from different countries have that year.
+	CountryUnknown
+)
+
+// OriginalNames returns the show name and the aliases as they were saved, or the normalized
+// names when the original ones are not set.
+func (c Context) OriginalNames() []string {
+	if len(c.Titles) > 0 {
+		return c.Titles
+	}
+	return c.names()
 }
 
 // AllNames returns the canonical show name followed by every alias.

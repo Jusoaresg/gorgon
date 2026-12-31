@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,7 +24,12 @@ import (
 	"github.com/jusoaresg/gorgon/utils"
 )
 
-var latinRegex = regexp.MustCompile(`^[a-zA-Z0-9\s\-_!?',.:]+$`)
+var latinRegex = regexp.MustCompile(`^[a-zA-Z0-9\s\-_!?',.:;&()/]+$`)
+
+// IsLatinAlias reports whether an alias is kept when non-latin aliases are ignored.
+func IsLatinAlias(alias string) bool {
+	return latinRegex.MatchString(alias)
+}
 
 // EffectiveSettings is the resolved filtering configuration for a show,
 // merging per-show settings over the global defaults. A show_settings row
@@ -156,6 +162,11 @@ func BuildContext(db *sqlx.DB, show showModel.Show, season, episode int, setting
 		Episode:        episode,
 		ShowType:       showType,
 		SeasonMappings: settings.SeasonMappings,
+		Titles:         []string{show.Name},
+		Language:       show.Language,
+	}
+	if len(show.Premiered) >= 4 {
+		ctx.Year, _ = strconv.Atoi(show.Premiered[:4])
 	}
 
 	if db != nil && show.ID > 0 {
@@ -183,7 +194,7 @@ func BuildContext(db *sqlx.DB, show showModel.Show, season, episode int, setting
 
 	seen := make(map[string]struct{})
 	for _, alias := range aliases {
-		if settings.OnlyLatin && !latinRegex.MatchString(alias.Alias) {
+		if settings.OnlyLatin && !IsLatinAlias(alias.Alias) {
 			continue
 		}
 
@@ -197,6 +208,7 @@ func BuildContext(db *sqlx.DB, show showModel.Show, season, episode int, setting
 
 		seen[normalized] = struct{}{}
 		ctx.Aliases = append(ctx.Aliases, normalized)
+		ctx.Titles = append(ctx.Titles, alias.Alias)
 	}
 
 	return ctx, nil

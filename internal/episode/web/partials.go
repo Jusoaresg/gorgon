@@ -6,7 +6,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -73,8 +72,6 @@ type aliasProgressItem struct {
 	Delay   string // " delay:3s" for low-priority aliases, empty for high-priority
 }
 
-var latinAliasRegex = regexp.MustCompile(`^[a-zA-Z0-9\s\-_!?',.:]+$`)
-
 type searchProgressData struct {
 	EpisodeID int64
 	Season    int
@@ -107,12 +104,12 @@ func (h *Handler) SearchEpisodeResults(c echo.Context) error {
 		return err
 	}
 
-	normalizedShowName := utils.NormalizeTitle(show.Name)
+	// Names with the same search form would send the same query twice.
 	seenTitles := make(map[string]struct{})
-	seenTitles[strings.ToLower(normalizedShowName)] = struct{}{}
+	seenTitles[strings.ToLower(utils.SearchTitle(show.Name))] = struct{}{}
 
 	titles := []aliasProgressItem{
-		{Name: normalizedShowName, Encoded: url.QueryEscape(normalizedShowName)},
+		{Name: show.Name, Encoded: url.QueryEscape(show.Name)},
 	}
 
 	var latinAliases []aliasProgressItem
@@ -120,10 +117,10 @@ func (h *Handler) SearchEpisodeResults(c echo.Context) error {
 
 	for _, alias := range aliases {
 		norm := strings.TrimSpace(alias.Alias)
-		if norm == "" {
+		normKey := strings.ToLower(utils.SearchTitle(norm))
+		if normKey == "" {
 			continue
 		}
-		normKey := strings.ToLower(utils.NormalizeTitle(norm))
 		if _, seen := seenTitles[normKey]; seen {
 			continue
 		}
@@ -133,7 +130,7 @@ func (h *Handler) SearchEpisodeResults(c echo.Context) error {
 			Name:    norm,
 			Encoded: url.QueryEscape(norm),
 		}
-		if latinAliasRegex.MatchString(norm) {
+		if filterService.IsLatinAlias(norm) {
 			latinAliases = append(latinAliases, item)
 		} else {
 			item.Delay = " delay:3s"

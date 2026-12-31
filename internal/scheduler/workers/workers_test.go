@@ -277,3 +277,45 @@ func TestMatchReleasesToEpisodes_ReleaseFirstFiltering(t *testing.T) {
 
 	assert.NotContains(t, matchedByEpID, ep3.ID)
 }
+
+func TestMatchReleasesToEpisodes_SimilarShowNames(t *testing.T) {
+	db := testutils.GetTestDB()
+	defer db.Close()
+
+	show := testutils.MakeFakeShow()
+	show.Name = "FBI"
+	show.Premiered = "2018-09-25"
+	showID, err := showRepository.NewShowRepository(db).Create(show)
+	require.NoError(t, err)
+
+	episode := model.Episode{ID: 1, ShowID: showID, Season: 6, Number: 5}
+	processor := NewRssReleaseProcessor(db)
+	matched := processor.MatchReleasesToEpisodes([]model.Episode{episode}, []schema.SearchResponse{
+		{Title: "FBI.Most.Wanted.S06E05.1080p.WEB.h264-ETHEL", InfoHash: "wrong", Seeders: 300},
+		{Title: "FBI.S06E05.1080p.WEB.h264-ETHEL", InfoHash: "right", Seeders: 12},
+	})
+
+	require.Len(t, matched, 1)
+	require.Len(t, matched[0].Responses, 1)
+	assert.Equal(t, "right", matched[0].Responses[0].InfoHash)
+}
+
+// One poll has the US version of an episode and the UK version of another. Nothing tells which
+// one is right, so neither is used.
+func TestMatchReleasesToEpisodes_CountryCheckCoversTheWholePoll(t *testing.T) {
+	db := testutils.GetTestDB()
+	defer db.Close()
+
+	show := testutils.MakeFakeShow()
+	show.Name = "The Office"
+	show.Premiered = "2001-07-09"
+	showID, err := showRepository.NewShowRepository(db).Create(show)
+	require.NoError(t, err)
+
+	episodes := []model.Episode{{ID: 1, ShowID: showID, Season: 1, Number: 1}, {ID: 2, ShowID: showID, Season: 1, Number: 2}}
+	processor := NewRssReleaseProcessor(db)
+	assert.Empty(t, processor.MatchReleasesToEpisodes(episodes, []schema.SearchResponse{
+		{Title: "The.Office.US.S01E01.1080p.WEB-DL", InfoHash: "us"},
+		{Title: "The.Office.UK.S01E02.1080p.WEB-DL", InfoHash: "uk"},
+	}))
+}
