@@ -1,6 +1,8 @@
 package workers
 
 import (
+	"errors"
+
 	"github.com/jmoiron/sqlx"
 	"github.com/jusoaresg/gorgon/config"
 	"github.com/jusoaresg/gorgon/external/prowlarr/schema"
@@ -56,9 +58,9 @@ func (rss *RssReleaseProcessor) RssProcessRelease(ep model.Episode, responses []
 
 // MatchReleasesToEpisodes performs a release-first pass by grouping episodes per show,
 // matching RSS items against each show's title/aliases once, and returning only episodes that have matching releases.
-func (rss *RssReleaseProcessor) MatchReleasesToEpisodes(episodes []model.Episode, responses []schema.SearchResponse) []EpisodeJob {
+func (rss *RssReleaseProcessor) MatchReleasesToEpisodes(episodes []model.Episode, responses []schema.SearchResponse) ([]EpisodeJob, error) {
 	if len(episodes) == 0 || len(responses) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	byShow := make(map[int64][]model.Episode)
@@ -68,19 +70,23 @@ func (rss *RssReleaseProcessor) MatchReleasesToEpisodes(episodes []model.Episode
 
 	releases := episodeService.ParseReleases(responses)
 	var jobs []EpisodeJob
+	var matchErr error
 	for showID, showEpisodes := range byShow {
 		show, err := rss.showRepo.GetById(showID)
 		if err != nil {
+			matchErr = errors.Join(matchErr, err)
 			continue
 		}
 
 		settings, err := filterService.ResolveSettings(rss.db, showID)
 		if err != nil {
+			matchErr = errors.Join(matchErr, err)
 			continue
 		}
 
 		showCtx, err := filterService.BuildContext(rss.db, show, 0, 0, settings)
 		if err != nil {
+			matchErr = errors.Join(matchErr, err)
 			continue
 		}
 
@@ -112,5 +118,5 @@ func (rss *RssReleaseProcessor) MatchReleasesToEpisodes(episodes []model.Episode
 		}
 	}
 
-	return jobs
+	return jobs, matchErr
 }

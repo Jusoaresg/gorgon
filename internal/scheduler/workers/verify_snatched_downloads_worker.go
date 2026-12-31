@@ -2,37 +2,26 @@ package workers
 
 import (
 	"context"
+	"errors"
 	"log/slog"
-	"sync"
 	"time"
 
 	"github.com/jusoaresg/gorgon/config"
-	qbittorrent "github.com/jusoaresg/gorgon/external/qbittorrent/service"
 	"github.com/jusoaresg/gorgon/internal/episode/model"
 	"github.com/jusoaresg/gorgon/internal/episode/repository"
 	"github.com/jusoaresg/gorgon/internal/health"
 )
 
-func VerifySnatchedDownloadsWorker(ctx context.Context, workerCount int, qbittorrentService *qbittorrent.QBittorrentService) {
-	episodeChan := make(chan model.Episode, 100)
-	var inFlight sync.Map
-	var wg sync.WaitGroup
+const defaultVerifyInterval = 30 * time.Second
 
-	for range workerCount {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			processSnatchedDownloadsWorker(ctx, episodeChan, qbittorrentService, &inFlight)
-		}()
+func VerifySnatchedDownloadsWorker(ctx context.Context, workerCount int, torrents *TorrentClient, interval time.Duration) {
+	logger := config.GetLogger().WithGroup("worker").With("name", health.WorkerVerifySnatched)
+	episodeRepo := repository.NewEpisodeRepository(config.GetSQLite())
+	if interval <= 0 {
+		interval = defaultVerifyInterval
 	}
-
-	ticker := time.NewTicker(time.Second * 30)
-	defer func() {
-		ticker.Stop()
-		close(episodeChan)
-		wg.Wait()
-	}()
-
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
 	runNow := health.ListenRunNow(health.WorkerVerifySnatched)
 	defer health.StopRunNow(health.WorkerVerifySnatched)
 
@@ -44,40 +33,34 @@ func VerifySnatchedDownloadsWorker(ctx context.Context, workerCount int, qbittor
 		case <-runNow:
 		}
 
-		episodes := fetchSnatchedEpisodes()
-		health.RecordWorkerRun(health.WorkerVerifySnatched, "ok", "")
-		if len(episodes) == 0 {
+		client, err := torrents.connect(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if errors.Is(err, errTorrentNotConfigured) {
+			health.RecordWorkerRun(health.WorkerVerifySnatched, "pending", "Set up qBittorrent to check downloads.")
+			continue
+		}
+		if err != nil {
+			logger.Error("Failed to connect to qBittorrent", slog.Any("error", err))
+			health.RecordWorkerRun(health.WorkerVerifySnatched, "error", torrentProblem(err))
 			continue
 		}
 
-		for _, ep := range episodes {
-			if _, loaded := inFlight.LoadOrStore(ep.ID, struct{}{}); loaded {
-				continue
-			}
-			select {
-			case <-ctx.Done():
-				inFlight.Delete(ep.ID)
-				return
-			case episodeChan <- ep:
-			}
+		episodes, err := episodeRepo.ListByTracking(model.TrackingSnatched)
+		if err == nil {
+			err = runBatch(ctx, workerCount, episodes, func(queue <-chan model.Episode) error {
+				return processSnatchedDownloadsWorker(ctx, queue, client)
+			})
 		}
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			logger.Error("Failed to verify downloads", slog.Any("error", err))
+			health.RecordWorkerRun(health.WorkerVerifySnatched, "error", "Could not check all downloads.")
+			continue
+		}
+		health.RecordWorkerRun(health.WorkerVerifySnatched, "ok", "")
 	}
-}
-
-func fetchSnatchedEpisodes() []model.Episode {
-	logger := config.GetLogger()
-	episodeRepo := repository.NewEpisodeRepository(config.GetSQLite())
-
-	//TODO: Put an limit of 100 here
-	episodes, err := episodeRepo.ListByTracking(model.TrackingSnatched)
-	if err != nil {
-		logger.Error(
-			"Error fetching snatched episodes",
-			slog.Any("Episodes", episodes),
-			slog.String("worker", "fetchSnatchedEpisodes"),
-			slog.String("error", err.Error()))
-		return nil
-	}
-
-	return episodes
 }
