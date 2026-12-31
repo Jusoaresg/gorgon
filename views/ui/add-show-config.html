@@ -1,5 +1,6 @@
 {{ define "add-show-config" }}
-{{ $show := .Data }}
+{{ $cfg := .Data }}
+{{ $show := $cfg.Show }}
 
 <div class="config-container-hybrid">
     
@@ -19,21 +20,28 @@
                 <div class="poster-status">{{ $show.Status }}</div>
             </div>
             
+            {{ if or $cfg.Network $show.Premiered $show.Language }}
             <div class="side-info">
+                {{ if $cfg.Network }}
                 <div class="info-item">
                     <span class="label">Network</span>
-                    <span class="val">HBO</span>
+                    <span class="val">{{ $cfg.Network }}</span>
                 </div>
+                {{ end }}
+                {{ if $show.Premiered }}
                 <div class="info-item">
                     <span class="label">Year</span>
-                    <span class="val">{{ $show.Premiered }}</span>
+                    <span class="val">{{ extractYear $show.Premiered }}</span>
                 </div>
-
+                {{ end }}
+                {{ if $show.Language }}
                 <div class="info-item">
                     <span class="label">Language</span>
                     <span class="val">{{ $show.Language }}</span>
                 </div>
+                {{ end }}
             </div>
+            {{ end }}
         </div>
 
         <!-- Right: Content & Form -->
@@ -84,17 +92,33 @@
                     <!-- Path Card -->
                     <div class="mini-card">
                         <h3>Destination</h3>
-                        <div class="select-wrapper">
-                            <select name="root_folder" class="clean-select">
-                                <option value="/data/media/tv">/data/media/tv</option>
-                                <option value="/data/media/anime">/data/media/anime</option>
+                        {{ if $cfg.ShowPath }}
+                        <div class="destination-info">
+                            <div class="destination-path" title="{{ $cfg.ShowPath }}">{{ $cfg.ShowPath }}</div>
+                            {{ if $cfg.HasDiskInfo }}
+                            <span class="storage-info">{{ formatBytes $cfg.DiskFreeBytes }} free</span>
+                            {{ end }}
+                        </div>
+                        {{ else }}
+                        <p class="destination-empty">
+                            No library folder set yet. <a href="/settings/gorgon">Choose one in Settings</a>.
+                        </p>
+                        {{ end }}
+
+                        {{ if $cfg.Profiles }}
+                        <div class="profile-field">
+                            <label class="profile-label" for="add-show-profile">Filter Profile</label>
+                            <select id="add-show-profile" name="filter_profile_id" class="clean-select">
+                                {{ if not $cfg.DefaultFilterProfileID }}
+                                <option value="" selected>None</option>
+                                {{ end }}
+                                {{ range $cfg.Profiles }}
+                                {{ $isDefault := and $cfg.DefaultFilterProfileID (eq (derefInt64 $cfg.DefaultFilterProfileID) .ID) }}
+                                <option value="{{ .ID }}"{{ if $isDefault }} selected{{ end }}>{{ .Name }}{{ if $isDefault }} (Default){{ end }}</option>
+                                {{ end }}
                             </select>
-                            <span class="storage-info">1.2 TB Free</span>
                         </div>
-                        
-                        <div class="quality-tag">
-                            Profile: <strong>HD 1080p</strong>
-                        </div>
+                        {{ end }}
 
                         <label class="scan-existing-option checkbox">
                             <input type="checkbox" name="scan_existing" value="true" checked>

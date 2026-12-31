@@ -12,6 +12,10 @@ import (
 	showAliasModel "github.com/jusoaresg/gorgon/internal/show_aliases/model"
 )
 
+type ShowChannelDto struct {
+	Name string `json:"name"`
+}
+
 type ShowDto struct {
 	TvMazeID  int64  `json:"id"`
 	Name      string `json:"name"`
@@ -25,6 +29,9 @@ type ShowDto struct {
 	} `json:"rating"`
 	Summary string `json:"summary"`
 	Updated int    `json:"updated"`
+
+	Network    *ShowChannelDto `json:"network"`
+	WebChannel *ShowChannelDto `json:"webChannel"`
 
 	Schedule struct {
 		Days []string `json:"days"`
@@ -185,6 +192,25 @@ func (d *ShowDto) ToModel() showModel.Show {
 		Genres:        genresStr,
 	}
 	return show
+}
+
+// NetworkName returns the broadcast network name when present, or the
+// streaming web channel name as a fallback.
+func (d *ShowDto) NetworkName() string {
+	if d == nil {
+		return ""
+	}
+	if d.Network != nil {
+		if name := strings.TrimSpace(d.Network.Name); name != "" {
+			return name
+		}
+	}
+	if d.WebChannel != nil {
+		if name := strings.TrimSpace(d.WebChannel.Name); name != "" {
+			return name
+		}
+	}
+	return ""
 }
 
 func (d *ShowDto) ToAliasModel() []showAliasModel.ShowAlias {

@@ -172,6 +172,64 @@ func TestTvMazeSearchService_SearchSeasons(t *testing.T) {
 	assert.Equal(t, 2, (*seasons)[1].Number)
 }
 
+func TestTvMazeSearchService_SearchByTvMazeId_NetworkVariants(t *testing.T) {
+	tests := []struct {
+		name        string
+		payload     string
+		wantNetwork string
+	}{
+		{
+			name: "with broadcast network",
+			payload: `{
+				"id": 169,
+				"name": "Breaking Bad",
+				"network": {"id": 20, "name": "AMC"},
+				"webChannel": null
+			}`,
+			wantNetwork: "AMC",
+		},
+		{
+			name: "with webChannel only",
+			payload: `{
+				"id": 2993,
+				"name": "Stranger Things",
+				"network": null,
+				"webChannel": {"id": 1, "name": "Netflix"}
+			}`,
+			wantNetwork: "Netflix",
+		},
+		{
+			name: "with neither network nor webChannel",
+			payload: `{
+				"id": 77777,
+				"name": "Unlisted Special",
+				"network": null,
+				"webChannel": null
+			}`,
+			wantNetwork: "",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(tc.payload))
+			}))
+			defer server.Close()
+
+			logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+			svc := NewTvMazeSearchServiceWithURL(server.URL, logger)
+
+			show, err := svc.SearchByTvMazeId(1)
+			require.NoError(t, err)
+			require.NotNil(t, show)
+			assert.Equal(t, tc.wantNetwork, show.NetworkName())
+		})
+	}
+}
+
 func TestNewTvMazeSearchService_DefaultHTTPS(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	svc := NewTvMazeSearchService(logger)
