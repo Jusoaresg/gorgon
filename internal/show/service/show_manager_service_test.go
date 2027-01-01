@@ -351,4 +351,7 @@ func TestUpdateShowWithRelations_RenamesShowFolderAndDownloadedEpisodeFiles(t *t
 	updatedContent, err := contentRepo.GetById(contentID)
 	require.NoError(t, err)
 	assert.Equal(t, expectedNewPath, updatedContent.FilePath)
+	entries, err := os.ReadDir(filepath.Dir(updatedContent.FilePath))
+	require.NoError(t, err)
+	assert.Len(t, entries, 1, "the old filename should not be left behind")
 }

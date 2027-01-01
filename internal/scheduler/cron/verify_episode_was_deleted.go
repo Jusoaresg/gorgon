@@ -10,9 +10,9 @@ import (
 
 func StartVerifyEpisodeWasDeleted(ctx context.Context, callback func()) {
 	logger := config.GetLogger().WithGroup("cron").With("name", "StartVerifyEpisodeWasDeleted")
+	// The verifier reports its result, including skipped and partial checks.
 	if callback != nil {
 		callback()
-		health.RecordWorkerRun(health.WorkerVerifyDeleted, "ok", "")
 	}
 
 	ticker := time.NewTicker(5 * time.Minute)
@@ -32,7 +32,6 @@ func StartVerifyEpisodeWasDeleted(ctx context.Context, callback func()) {
 		if callback != nil {
 			logger.Debug("Starting to verifying if any episode has been deleted")
 			callback()
-			health.RecordWorkerRun(health.WorkerVerifyDeleted, "ok", "")
 			logger.Debug("Verification of deleted episodes completed")
 		}
 	}

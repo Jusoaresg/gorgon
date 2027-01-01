@@ -38,22 +38,18 @@ func normalizeSeedHash(hash string) string {
 	return strings.ToLower(strings.TrimSpace(hash))
 }
 
-func episodeHasLiveSymlink(contentRepo episodeContentRepository.EpisodeContentRepository, episodeIDs []int64) bool {
+func episodeMayNeedSource(contentRepo episodeContentRepository.EpisodeContentRepository, episodeIDs []int64) bool {
 	for _, epID := range episodeIDs {
 		contents, err := contentRepo.ListByEpisodeId(epID)
-		if err != nil {
-			// Be conservative: if we cannot inspect contents, do not delete source files.
+		if err != nil || len(contents) == 0 {
+			// Without a file record we cannot verify a library copy.
 			return true
 		}
 		for _, c := range contents {
-			if strings.TrimSpace(c.FilePath) == "" {
-				continue
-			}
+			// The folder may have moved before the database path was updated.
+			// A missing path cannot prove the library has an independent copy.
 			info, err := os.Lstat(c.FilePath)
-			if err != nil {
-				continue
-			}
-			if info.Mode()&os.ModeSymlink != 0 {
+			if err != nil || !info.Mode().IsRegular() {
 				return true
 			}
 		}
@@ -66,8 +62,8 @@ func episodeHasLiveSymlink(contentRepo episodeContentRepository.EpisodeContentRe
 // qBittorrent once the configured seed ratio or seed time limit is reached.
 //
 // File deletion safety:
-//   - When LinkMode is "hardlink", files are deleted (deleteFiles=true) unless any
-//     linked episode still points to a legacy symlink on disk.
+//   - In hardlink mode keep downloads if any registered library file is a
+//     symlink, is missing or cannot be checked.
 //   - When LinkMode is "symlink" (or empty/other), deleteFiles is ALWAYS false so
 //     source files referenced by symlinks in /shows are never deleted.
 func CleanSeededTorrentsOnce(
@@ -170,8 +166,8 @@ func CleanSeededTorrentsOnce(
 		seen[hash] = true
 
 		if hardlinkMode {
-			if episodeHasLiveSymlink(contentRepo, episodeIDs) {
-				logger.Warn("Keeping source files for seeded torrent because linked episode still uses a symlink",
+			if episodeMayNeedSource(contentRepo, episodeIDs) {
+				logger.Warn("Keeping source files because a library copy could not be verified",
 					slog.String("hash", hash),
 					slog.String("name", t.Name),
 					slog.Float64("ratio", t.Ratio),

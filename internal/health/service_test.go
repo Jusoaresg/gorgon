@@ -177,3 +177,22 @@ func TestHealthService_ConnectivityDiskWorkersAndAlerts(t *testing.T) {
 	unhealthy := svc.Check(context.Background())
 	assert.Equal(t, health.StatusUnhealthy, unhealthy.OverallStatus)
 }
+
+func TestHealthService_AlertsWhenDeletionCheckIsPaused(t *testing.T) {
+	svc := health.NewService(nil, nil)
+	svc.SetConfigProvider(func() schemas.ConfigFile { return schemas.ConfigFile{} })
+	svc.SetDiskChecker(func(string, string, string) health.DiskUsage {
+		return health.DiskUsage{Status: health.StatusHealthy}
+	})
+	tracker := health.NewWorkerTracker()
+	svc.SetTracker(tracker)
+	const detail = "Check your drives first."
+	tracker.Record(health.WorkerVerifyDeleted, health.StatusDegraded, detail, time.Now())
+	status := svc.Check(context.Background())
+	require.Len(t, status.Alerts, 1)
+	assert.Equal(t, "warning", status.Alerts[0].Severity)
+	assert.Equal(t, detail, status.Alerts[0].Detail)
+	assert.Equal(t, health.StatusDegraded, status.OverallStatus)
+	tracker.Record(health.WorkerVerifyDeleted, "ok", "", time.Now())
+	assert.Empty(t, svc.Check(context.Background()).Alerts)
+}
