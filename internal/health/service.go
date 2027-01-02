@@ -179,6 +179,14 @@ func (s *Service) Check(ctx context.Context) SystemHealth {
 	}
 
 	for _, w := range workers {
+		if w.Key == WorkerVerifyDeleted && w.Status == StatusDegraded {
+			alerts = append(alerts, HealthAlert{
+				Severity: "warning",
+				Code:     "verify_deleted_incomplete",
+				Title:    "Library File Check Needs Attention",
+				Detail:   w.Detail,
+			})
+		}
 		if w.Key == WorkerTVMazeSync && w.Status == "error" {
 			alerts = append(alerts, HealthAlert{
 				Severity: "warning",

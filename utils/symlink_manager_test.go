@@ -10,6 +10,7 @@ import (
 	episodeModel "github.com/jusoaresg/gorgon/internal/episode/model"
 	epContentModel "github.com/jusoaresg/gorgon/internal/episode_content/model"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSymlinkManager_CreateAndCheckBroken(t *testing.T) {
@@ -130,6 +131,11 @@ func TestCreateMediaLink_HardlinkAndStrictErrors(t *testing.T) {
 }
 
 func TestReconcileEpisodeLink_UpgradesSymlinkToHardlinkAndRenames(t *testing.T) {
+	t.Run("without stored path", func(t *testing.T) { checkSymlinkUpgrade(t, false) })
+	t.Run("registered", func(t *testing.T) { checkSymlinkUpgrade(t, true) })
+}
+
+func checkSymlinkUpgrade(t *testing.T, registered bool) {
 	tempDir := t.TempDir()
 	downloadDir := filepath.Join(tempDir, "downloads")
 	showsDir := filepath.Join(tempDir, "shows")
@@ -147,6 +153,9 @@ func TestReconcileEpisodeLink_UpgradesSymlinkToHardlinkAndRenames(t *testing.T) 
 	assert.NoError(t, err)
 	assert.NoError(t, CreateSymlink(targetFile, oldDest))
 
+	if registered {
+		content.FilePath = oldDest
+	}
 	// Migrate show folder and reconcile episode link with LinkModeHardlink
 	assert.NoError(t, MigrateShowFolder(showsDir, "Old Show", "New Show"))
 	newDest, err := ReconcileEpisodeLink(showsDir, downloadDir, "Old Show", "New Show", oldEp, newEp, content, LinkModeHardlink)
@@ -187,6 +196,10 @@ func TestReconcileEpisodeLink_HardlinkSurvivesDeletedSourceOnRename(t *testing.T
 	oldDest, err := SymlinkPathForEpisode(showsDir, "My Show", oldEp, content)
 	assert.NoError(t, err)
 	assert.NoError(t, CreateMediaLink(targetFile, oldDest, LinkModeHardlink))
+
+	// The importer records this path. After the download is gone it is the
+	// only way to distinguish this link from a user file with the same name.
+	content.FilePath = oldDest
 
 	// Simulate torrent deletion from qBittorrent downloads folder before TVMaze updates the title
 	assert.NoError(t, os.Remove(targetFile))
@@ -245,6 +258,11 @@ func TestMatchesEpisodeCode_NoPrefixCollisionWithMultiDigitEpisodes(t *testing.T
 }
 
 func TestReconcileEpisodeLink_RenamesDiskTBAWhenDBAlreadyHasNewName(t *testing.T) {
+	t.Run("without stored path", func(t *testing.T) { checkLegacyTitle(t, false) })
+	t.Run("registered", func(t *testing.T) { checkLegacyTitle(t, true) })
+}
+
+func checkLegacyTitle(t *testing.T, registered bool) {
 	tempDir := t.TempDir()
 	downloadDir := filepath.Join(tempDir, "downloads")
 	showsDir := filepath.Join(tempDir, "shows")
@@ -260,6 +278,9 @@ func TestReconcileEpisodeLink_RenamesDiskTBAWhenDBAlreadyHasNewName(t *testing.T
 	tbaPath, _ := SymlinkPathForEpisode(showsDir, "My Show", tbaEp, content)
 	ep10Path, _ := SymlinkPathForEpisode(showsDir, "My Show", ep10, epContentModel.EpisodeContent{Name: "Show.S01E10.mkv"})
 	assert.NoError(t, CreateSymlink(targetFile, tbaPath))
+	if registered {
+		content.FilePath = tbaPath
+	}
 	assert.NoError(t, CreateSymlink(targetFile, ep10Path))
 
 	// Both oldEp and newEp in DB already have "Real Title" from an earlier sync
@@ -474,4 +495,344 @@ func TestResolveStoredLinkPath_AndReconcileAcrossTemplateChange(t *testing.T) {
 	assert.True(t, os.IsNotExist(err), "old link should be replaced")
 	_, err = os.Lstat(newPath)
 	assert.NoError(t, err, "new template link should exist")
+}
+
+func TestReconcileEpisodeLink_LeavesUnregisteredFilesInPlace(t *testing.T) {
+	shows, downloads := t.TempDir(), t.TempDir()
+	season := filepath.Join(shows, "My Show", "Season 1")
+	require.NoError(t, os.MkdirAll(season, 0755))
+	files := []string{
+		"My Show - S01E01 - Pilot 1080p.mkv",
+		"My Show - S01E01 - Pilot 720p.mkv",
+		"My Show - S01E01 - Pilot 1080p.en.srt",
+		"My Show - S01E01 - Pilot 1080p.pt-BR.srt",
+		"My Show - S1E1 - Pilot.mkv",
+	}
+	for _, name := range files {
+		require.NoError(t, os.WriteFile(filepath.Join(season, name), []byte(name), 0644))
+	}
+	foreign := filepath.Join(season, "My Show - S01E01 - Other.mkv")
+	require.NoError(t, os.Symlink(files[1], foreign))
+	ep := episodeModel.Episode{Season: 1, Number: 1, Name: "Pilot"}
+	for _, name := range []string{"release.mkv", "release.srt"} {
+		content := epContentModel.EpisodeContent{Name: name}
+		source := filepath.Join(downloads, name)
+		require.NoError(t, os.WriteFile(source, []byte(name), 0644))
+		hardlink := filepath.Join(season, "My Show - S01E01 - "+name)
+		require.NoError(t, os.Link(source, hardlink))
+		for range 2 {
+			path, err := ReconcileEpisodeLink(shows, downloads, "My Show", "My Show", ep, ep, content, LinkModeSymlink)
+			require.NoError(t, err)
+			if content.FilePath != "" {
+				assert.Equal(t, content.FilePath, path)
+			}
+			content.FilePath = path
+			data, err := os.ReadFile(path)
+			require.NoError(t, err)
+			assert.Equal(t, name, string(data))
+		}
+		assert.FileExists(t, hardlink)
+	}
+	for _, name := range files {
+		data, err := os.ReadFile(filepath.Join(season, name))
+		assert.NoError(t, err)
+		assert.Equal(t, name, string(data))
+	}
+	target, err := os.Readlink(foreign)
+	require.NoError(t, err)
+	assert.Equal(t, files[1], target)
+}
+
+func TestReconcileEpisodeLink_MissingSourceDoesNotAuthorizeRename(t *testing.T) {
+	shows, downloads := t.TempDir(), t.TempDir()
+	old := episodeModel.Episode{Season: 1, Number: 1, Name: "TBA"}
+	ep := episodeModel.Episode{Season: 1, Number: 1, Name: "Pilot"}
+	content := epContentModel.EpisodeContent{Name: "release.mkv"}
+	path, err := SymlinkPathForEpisode(shows, "My Show", old, content)
+	require.NoError(t, err)
+	writeTestFile(t, path)
+
+	_, _ = ReconcileEpisodeLink(shows, downloads, "My Show", "My Show", old, ep, content, LinkModeHardlink)
+
+	assert.FileExists(t, path)
+}
+
+func TestReconcileEpisodeLink_StableSubtitles(t *testing.T) {
+	for _, mode := range []string{LinkModeSymlink, LinkModeHardlink} {
+		t.Run(mode, func(t *testing.T) {
+			shows, downloads := t.TempDir(), t.TempDir()
+			ep := episodeModel.Episode{Season: 1, Number: 1, Name: "Pilot"}
+			contents := []epContentModel.EpisodeContent{
+				{Name: "Pilot.en.srt"}, {Name: "Pilot.pt-BR.srt"}, {Name: "Pilot.alt.pt-BR.srt"},
+			}
+			for i := range contents {
+				c := &contents[i]
+				source := filepath.Join(downloads, c.Name)
+				require.NoError(t, os.WriteFile(source, []byte(c.Name), 0644))
+				path, err := ReconcileEpisodeLink(shows, downloads, "My Show", "My Show", ep, ep, *c, mode)
+				require.NoError(t, err)
+				c.FilePath = path
+			}
+			assert.NotEqual(t, contents[0].FilePath, contents[1].FilePath)
+			assert.NotEqual(t, contents[1].FilePath, contents[2].FilePath)
+			for range 2 {
+				for i := len(contents) - 1; i >= 0; i-- {
+					c := contents[i]
+					path, err := ReconcileEpisodeLink(shows, downloads, "My Show", "My Show", ep, ep, c, mode)
+					require.NoError(t, err)
+					assert.Equal(t, c.FilePath, path)
+					data, err := os.ReadFile(c.FilePath)
+					require.NoError(t, err)
+					assert.Equal(t, c.Name, string(data))
+				}
+			}
+		})
+	}
+}
+
+func TestReconcileEpisodeLink_RegisteredHardlinkCannotReplaceAnotherFile(t *testing.T) {
+	shows, downloads := t.TempDir(), t.TempDir()
+	old := episodeModel.Episode{Season: 1, Number: 1, Name: "TBA"}
+	ep := episodeModel.Episode{Season: 1, Number: 1, Name: "Pilot"}
+	c := epContentModel.EpisodeContent{Name: "release.mkv"}
+	from, err := SymlinkPathForEpisode(shows, "My Show", old, c)
+	require.NoError(t, err)
+	to, err := SymlinkPathForEpisode(shows, "My Show", ep, c)
+	require.NoError(t, err)
+	c.FilePath = from
+	source := filepath.Join(downloads, c.Name)
+	writeTestFile(t, source)
+	require.NoError(t, CreateHardlink(source, from))
+	require.NoError(t, os.Remove(source))
+	require.NoError(t, os.WriteFile(to, []byte("someone else's video"), 0644))
+
+	path, err := ReconcileEpisodeLink(shows, downloads, "My Show", "My Show", old, ep, c, LinkModeHardlink)
+	require.NoError(t, err)
+	assert.Equal(t, from, path)
+	assert.FileExists(t, from)
+	data, err := os.ReadFile(to)
+	require.NoError(t, err)
+	assert.Equal(t, "someone else's video", string(data))
+}
+
+func TestReconcileEpisodeLink_KeepsStoredVideoVariant(t *testing.T) {
+	shows, downloads := t.TempDir(), t.TempDir()
+	ep := episodeModel.Episode{Season: 1, Number: 1, Name: "Pilot"}
+	content := epContentModel.EpisodeContent{
+		Name:     "Pilot.720p.mkv",
+		FilePath: filepath.Join(shows, "My Show", "Season 1", "My Show - S1E1 - Pilot 720p.mkv"),
+	}
+	source := filepath.Join(downloads, content.Name)
+	writeTestFile(t, source)
+	require.NoError(t, CreateSymlink(source, content.FilePath))
+
+	path, err := ReconcileEpisodeLink(shows, downloads, "My Show", "My Show", ep, ep, content, LinkModeSymlink)
+
+	require.NoError(t, err)
+	assert.Equal(t, content.FilePath, path)
+	assert.FileExists(t, content.FilePath)
+}
+
+func TestReconcileMovedShowAndSubtitles(t *testing.T) {
+	for _, mode := range []string{LinkModeHardlink, LinkModeSymlink} {
+		for _, removeSource := range []bool{true, false} {
+			name := mode
+			if removeSource {
+				name += " without download"
+			}
+			t.Run(name, func(t *testing.T) {
+				shows, downloads := t.TempDir(), t.TempDir()
+				old := episodeModel.Episode{Season: 1, Number: 1, Name: "TBA"}
+				ep := episodeModel.Episode{Season: 1, Number: 1, Name: "Pilot"}
+				contents := []epContentModel.EpisodeContent{{Name: "release.mkv"}, {Name: "release.en.srt"}, {Name: "release.pt-BR.srt"}}
+				for i := range contents {
+					c := &contents[i]
+					c.FilePath = filepath.Join(shows, "Old", "Season 1", "Old - S1E1 - TBA"+strings.TrimPrefix(c.Name, "release"))
+					source := filepath.Join(downloads, c.Name)
+					require.NoError(t, os.WriteFile(source, []byte(c.Name), 0644))
+					require.NoError(t, CreateMediaLink(source, c.FilePath, mode))
+					if removeSource {
+						require.NoError(t, os.Remove(source))
+					}
+				}
+				require.NoError(t, MigrateShowFolder(shows, "Old", "New"))
+				dir := filepath.Join(shows, "New", "Season 1")
+				for _, c := range contents {
+					got, err := ReconcileEpisodeLink(shows, downloads, "Old", "New", old, ep, c, mode)
+					require.NoError(t, err)
+					require.Equal(t, filepath.Join(dir, "New - S1E1 - Pilot"+strings.TrimPrefix(c.Name, "release")), got)
+					info, err := os.Lstat(got)
+					require.NoError(t, err)
+					assert.Equal(t, mode == LinkModeHardlink, info.Mode().IsRegular())
+					if removeSource && mode == LinkModeSymlink {
+						require.NoError(t, os.WriteFile(filepath.Join(downloads, c.Name), []byte(c.Name), 0644))
+					}
+					data, err := os.ReadFile(got)
+					require.NoError(t, err)
+					assert.Equal(t, c.Name, string(data))
+				}
+				entries, err := os.ReadDir(dir)
+				require.NoError(t, err)
+				assert.Len(t, entries, len(contents))
+			})
+		}
+	}
+}
+
+func TestReconcileLinkOnAnotherFilesystem(t *testing.T) {
+	// procfs provides a read-only source on another filesystem on Linux.
+	if _, err := os.Stat("/proc/version"); err != nil {
+		t.Skip("requires procfs")
+	}
+	shows := t.TempDir()
+	ep := episodeModel.Episode{Season: 1, Number: 1, Name: "Pilot"}
+	c := epContentModel.EpisodeContent{Name: "version"}
+	oldPath, err := SymlinkPathForEpisode(shows, "Old", ep, c)
+	require.NoError(t, err)
+	c.FilePath = oldPath
+	require.NoError(t, CreateSymlink("/proc/version", oldPath))
+	require.NoError(t, MigrateShowFolder(shows, "Old", "New"))
+	got, err := ReconcileEpisodeLink(shows, "/proc", "Old", "New", ep, ep, c, LinkModeHardlink)
+	require.NoError(t, err)
+	assert.FileExists(t, got)
+	_, err = os.Readlink(got)
+	require.NoError(t, err)
+	entries, err := os.ReadDir(filepath.Join(shows, "New", "Season 1"))
+	require.NoError(t, err)
+	assert.Len(t, entries, 1)
+}
+
+func TestMigrateShowFolder_PreservesConflicts(t *testing.T) {
+	shows := t.TempDir()
+	for _, folder := range []string{"Old", "New"} {
+		for _, name := range []string{"poster.jpg", "Season 1/Pilot.mkv"} {
+			path := filepath.Join(shows, folder, name)
+			require.NoError(t, os.MkdirAll(filepath.Dir(path), 0755))
+			require.NoError(t, os.WriteFile(path, []byte(folder), 0644))
+		}
+	}
+	require.NoError(t, MigrateShowFolder(shows, "Old", "New"))
+	for _, folder := range []string{"Old", "New"} {
+		for _, name := range []string{"poster.jpg", "Season 1/Pilot.mkv"} {
+			data, err := os.ReadFile(filepath.Join(shows, folder, name))
+			require.NoError(t, err)
+			assert.Equal(t, folder, string(data))
+		}
+	}
+}
+
+func TestRepairShorterTemplateKeepsSubtitleSuffix(t *testing.T) {
+	shows, downloads := t.TempDir(), t.TempDir()
+	ep := episodeModel.Episode{Season: 1, Number: 1, Name: "Pilot"}
+	links := EpisodeLinks{ShowsFolder: shows, DownloadFolder: downloads, NamingTemplate: "{show} - S{season}E{episode}"}
+	for _, ext := range []string{".mkv", ".pt-BR.srt"} {
+		path := filepath.Join(shows, "Show", "Season 1", "Show - S1E1 - Pilot"+ext)
+		c := epContentModel.EpisodeContent{FilePath: path, Name: "source" + ext}
+		source := filepath.Join(downloads, c.Name)
+		writeTestFile(t, source)
+		require.NoError(t, CreateSymlink(source, path))
+		got, err := links.Repair("Show", ep, c)
+		require.NoError(t, err)
+		assert.Equal(t, filepath.Join(filepath.Dir(path), "Show - S1E1"+ext), got)
+		assert.FileExists(t, got)
+	}
+}
+
+func TestRepairDoesNotLinkAFileToItself(t *testing.T) {
+	shows := t.TempDir()
+	ep := episodeModel.Episode{Season: 1, Number: 1, Name: "Pilot"}
+	downloads := filepath.Join(shows, "Show", "Season 1")
+	c := epContentModel.EpisodeContent{Name: "Show - S1E1 - Pilot.mkv"}
+	c.FilePath = filepath.Join(downloads, c.Name)
+	writeTestFile(t, c.FilePath)
+	links := EpisodeLinks{ShowsFolder: shows, DownloadFolder: downloads, LinkMode: LinkModeSymlink}
+	_, _ = links.Repair("Show", ep, c)
+	data, err := os.ReadFile(c.FilePath)
+	require.NoError(t, err)
+	assert.Equal(t, "x", string(data))
+}
+
+func TestRepairNoTitleAsSuffix(t *testing.T) {
+	for _, old := range []string{"Show - S01E01 Pilot.mkv", "Show - S01E01 - TBA.mkv"} {
+		t.Run(old, func(t *testing.T) {
+			links := EpisodeLinks{ShowsFolder: t.TempDir(), DownloadFolder: t.TempDir(), LinkMode: LinkModeSymlink}
+			if strings.Contains(old, "TBA") {
+				links.NamingTemplate = "{show} - S{season:02}E{episode:02} - {title}"
+			}
+			ep := episodeModel.Episode{Season: 1, Number: 1, Name: "Pilot"}
+			c := epContentModel.EpisodeContent{Name: "video.mkv", FilePath: filepath.Join(links.ShowsFolder, "Show", "Season 1", old)}
+			src := filepath.Join(links.DownloadFolder, c.Name)
+			writeTestFile(t, src)
+			require.NoError(t, CreateSymlink(src, c.FilePath))
+			got, err := links.Repair("Show", ep, c)
+			require.NoError(t, err)
+			assert.FileExists(t, got)
+			assert.NotContains(t, got, "Pilot Pilot")
+			assert.NotContains(t, got, "Pilot - TBA")
+		})
+	}
+}
+
+func TestCheckMissingLink_SharedPath(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "Show.S01E01E02.mkv")
+	links := EpisodeLinks{ShowsFolder: root, DownloadFolder: t.TempDir(), Registered: map[string]int64{path: -1}}
+	c := epContentModel.EpisodeContent{ID: 1, Name: filepath.Base(path), FilePath: path}
+	require.NoError(t, links.CheckMissingLink(c, false))
+	require.NoError(t, links.CheckMissingLink(c, true))
+	require.NoError(t, os.Symlink(filepath.Join(links.DownloadFolder, c.Name), path))
+	assert.Error(t, links.CheckMissingLink(c, true))
+	_, err := os.Lstat(path)
+	require.NoError(t, err)
+}
+
+func TestCheckMissingLink_RejectsUnregisteredAndNonPositiveID(t *testing.T) {
+	cases := []struct {
+		name       string
+		id         int64
+		registered func(path string) map[string]int64
+	}{
+		{
+			name: "zero ID with empty registry",
+			id:   0,
+		},
+		{
+			name: "zero ID in registry",
+			id:   0,
+			registered: func(path string) map[string]int64 {
+				return map[string]int64{path: 0}
+			},
+		},
+		{
+			name: "negative ID matching shared sentinel",
+			id:   -1,
+			registered: func(path string) map[string]int64 {
+				return map[string]int64{path: -1}
+			},
+		},
+		{
+			name: "positive ID not registered",
+			id:   1,
+			registered: func(string) map[string]int64 {
+				return map[string]int64{}
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root, dl := t.TempDir(), t.TempDir()
+			path := filepath.Join(root, "Show - S1E1 - Pilot.mkv")
+			require.NoError(t, os.Symlink(filepath.Join(dl, "Pilot.mkv"), path))
+			var reg map[string]int64
+			if tc.registered != nil {
+				reg = tc.registered(path)
+			}
+			links := EpisodeLinks{ShowsFolder: root, DownloadFolder: dl, Registered: reg}
+			c := epContentModel.EpisodeContent{ID: tc.id, Name: "Pilot.mkv", FilePath: path}
+			assert.ErrorIs(t, links.CheckMissingLink(c, false), os.ErrInvalid)
+			assert.ErrorIs(t, links.CheckMissingLink(c, true), os.ErrInvalid)
+			_, err := os.Lstat(path)
+			require.NoError(t, err, "broken symlink must stay when registration check fails")
+		})
+	}
 }

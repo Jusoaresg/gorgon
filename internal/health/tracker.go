@@ -18,7 +18,7 @@ type WorkerStatus struct {
 	Key       string `json:"key"`
 	Label     string `json:"label"`
 	LastRunAt int64  `json:"last_run_at"`
-	Status    string `json:"status"` // "ok", "error", "pending"
+	Status    string `json:"status"` // "ok", "degraded", "error", "pending"
 	Detail    string `json:"detail,omitempty"`
 	// CanRunNow is true while the worker loop is running and accepts manual triggers.
 	CanRunNow bool `json:"can_run_now"`

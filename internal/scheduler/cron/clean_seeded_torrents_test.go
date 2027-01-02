@@ -135,8 +135,13 @@ func TestCleanSeededTorrentsOnce_FiltersEligibilityAndCriteria(t *testing.T) {
 	db := testutils.GetTestDB()
 	defer db.Close()
 
-	seedEpisodeForCleanup(t, db, episodeModel.TrackingDownloaded, "hash_ratio_met", "", "")
-	seedEpisodeForCleanup(t, db, episodeModel.TrackingDownloaded, "hash_time_met", "", "")
+	for _, hash := range []string{"hash_ratio_met", "hash_time_met"} {
+		dir := t.TempDir()
+		source, dest := filepath.Join(dir, "download.mkv"), filepath.Join(dir, "episode.mkv")
+		require.NoError(t, os.WriteFile(source, []byte("video"), 0644))
+		require.NoError(t, os.Link(source, dest))
+		seedEpisodeForCleanup(t, db, episodeModel.TrackingDownloaded, hash, "", dest)
+	}
 	seedEpisodeForCleanup(t, db, episodeModel.TrackingDownloaded, "hash_below_limits", "", "")
 	seedEpisodeForCleanup(t, db, episodeModel.TrackingSnatched, "hash_snatched", "", "")
 	seedEpisodeForCleanup(t, db, episodeModel.TrackingDownloaded, "hash_upgrading", "hash_prev_rollback", "")
@@ -240,4 +245,36 @@ func TestCleanSeededTorrentsOnce_HardlinkModeProtectsLegacySymlinkOnDisk(t *test
 
 	assert.False(t, client.deleteCalls[1].deleteFiles)
 	assert.Equal(t, []string{"hash_legacy_symlink"}, client.deleteCalls[1].hashes)
+}
+
+func TestSeedCleanupKeepsSourceWhileShowIsMoving(t *testing.T) {
+	db := testutils.GetTestDB()
+	defer db.Close()
+	dir := t.TempDir()
+	source := filepath.Join(dir, "video.mkv")
+	require.NoError(t, os.WriteFile(source, []byte("video"), 0644))
+	stored := filepath.Join(dir, "Old", "Pilot.mkv")
+	require.NoError(t, utils.CreateSymlink(source, stored))
+	seedEpisodeForCleanup(t, db, episodeModel.TrackingDownloaded, "hash", "", stored)
+	require.NoError(t, os.Rename(filepath.Dir(stored), filepath.Join(dir, "New")))
+
+	client := &fakeSeedCleanupClient{torrents: []schema.CheckTorrentResponse{{Hash: "hash", Category: "gorgon", Progress: 1, Ratio: 2}}}
+	cfg := &schemas.ConfigFile{AutoRemoveSeededTorrents: true, SeedRatioLimit: 1, LinkMode: utils.LinkModeHardlink}
+	_, err := CleanSeededTorrentsOnce(db, cfg, client, nil)
+	require.NoError(t, err)
+	for _, call := range client.deleteCalls {
+		assert.False(t, call.deleteFiles, "the moved link still needs the source")
+	}
+}
+
+func TestSeedCleanupKeepsSourceWithoutContentRecords(t *testing.T) {
+	db := testutils.GetTestDB()
+	defer db.Close()
+	seedEpisodeForCleanup(t, db, episodeModel.TrackingDownloaded, "hash", "", "")
+	client := &fakeSeedCleanupClient{torrents: []schema.CheckTorrentResponse{{Hash: "hash", Category: "gorgon", Progress: 1, Ratio: 2}}}
+	cfg := &schemas.ConfigFile{AutoRemoveSeededTorrents: true, SeedRatioLimit: 1, LinkMode: utils.LinkModeHardlink}
+	_, err := CleanSeededTorrentsOnce(db, cfg, client, nil)
+	require.NoError(t, err)
+	require.Len(t, client.deleteCalls, 1)
+	assert.False(t, client.deleteCalls[0].deleteFiles)
 }
