@@ -191,6 +191,7 @@ func TestHealthService_AlertsWhenDeletionCheckIsPaused(t *testing.T) {
 	status := svc.Check(context.Background())
 	require.Len(t, status.Alerts, 1)
 	assert.Equal(t, "warning", status.Alerts[0].Severity)
+	assert.Equal(t, "Library File Check Needs Attention", status.Alerts[0].Title)
 	assert.Equal(t, detail, status.Alerts[0].Detail)
 	assert.Equal(t, health.StatusDegraded, status.OverallStatus)
 	tracker.Record(health.WorkerVerifyDeleted, "ok", "", time.Now())

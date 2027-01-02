@@ -785,3 +785,54 @@ func TestCheckMissingLink_SharedPath(t *testing.T) {
 	_, err := os.Lstat(path)
 	require.NoError(t, err)
 }
+
+func TestCheckMissingLink_RejectsUnregisteredAndNonPositiveID(t *testing.T) {
+	cases := []struct {
+		name       string
+		id         int64
+		registered func(path string) map[string]int64
+	}{
+		{
+			name: "zero ID with empty registry",
+			id:   0,
+		},
+		{
+			name: "zero ID in registry",
+			id:   0,
+			registered: func(path string) map[string]int64 {
+				return map[string]int64{path: 0}
+			},
+		},
+		{
+			name: "negative ID matching shared sentinel",
+			id:   -1,
+			registered: func(path string) map[string]int64 {
+				return map[string]int64{path: -1}
+			},
+		},
+		{
+			name: "positive ID not registered",
+			id:   1,
+			registered: func(string) map[string]int64 {
+				return map[string]int64{}
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root, dl := t.TempDir(), t.TempDir()
+			path := filepath.Join(root, "Show - S1E1 - Pilot.mkv")
+			require.NoError(t, os.Symlink(filepath.Join(dl, "Pilot.mkv"), path))
+			var reg map[string]int64
+			if tc.registered != nil {
+				reg = tc.registered(path)
+			}
+			links := EpisodeLinks{ShowsFolder: root, DownloadFolder: dl, Registered: reg}
+			c := epContentModel.EpisodeContent{ID: tc.id, Name: "Pilot.mkv", FilePath: path}
+			assert.ErrorIs(t, links.CheckMissingLink(c, false), os.ErrInvalid)
+			assert.ErrorIs(t, links.CheckMissingLink(c, true), os.ErrInvalid)
+			_, err := os.Lstat(path)
+			require.NoError(t, err, "broken symlink must stay when registration check fails")
+		})
+	}
+}

@@ -387,8 +387,10 @@ func checkEpisodeFiles(db *sqlx.DB, cfg *schemas.ConfigFile, newClient torrentCl
 		}
 		return missing == nil || evidence.shows.info.Mode().IsRegular() && (independentCopy || missing.hasBrokenLink())
 	}
-	if len(absent) != 0 && !storageReady() {
-		if cfg.LinkMode == utils.LinkModeHardlink && roots.unchanged() && evidence.shows.unchanged() {
+	unconfirmedOnly := len(absent) == 1 && missing == nil && unconfirmed
+	showsReady := roots.unchanged() && evidence.shows.unchanged()
+	if len(absent) != 0 && !storageReady() && !(unconfirmedOnly && showsReady) {
+		if cfg.LinkMode == utils.LinkModeHardlink && showsReady {
 			cleanEmptyFolders()
 		}
 		return missingEpisodesMessage(absent)
@@ -402,11 +404,26 @@ func checkEpisodeFiles(db *sqlx.DB, cfg *schemas.ConfigFile, newClient torrentCl
 			return checkStorage
 		}
 	}
+	ambiguous := make(map[string]bool)
+	claimed := make(map[string]int)
+	for _, check := range present {
+		for _, c := range check.contents {
+			if c.Name == "" {
+				continue
+			}
+			if dest, ok := lib.MovedExpectedPath(check.showName, check.episode, c); ok {
+				claimed[dest]++
+				if claimed[dest] > 1 {
+					ambiguous[dest] = true
+				}
+			}
+		}
+	}
 	for _, check := range present {
 		if !roots.unchanged() {
 			return checkStorage
 		}
-		if err := check.repair(db, lib); err != nil {
+		if err := check.repair(db, lib, ambiguous); err != nil {
 			logger.Warn("Could not repair episode links", slog.Int64("episode_id", check.episode.ID), slog.Any("error", err))
 			detail = checkFiles
 		}
@@ -432,7 +449,7 @@ func (check checkedEpisode) unchanged(db *sqlx.DB) bool {
 	return err == nil && slices.Equal(files, check.contents)
 }
 
-func (check checkedEpisode) repair(db *sqlx.DB, lib utils.EpisodeLinks) error {
+func (check checkedEpisode) repair(db *sqlx.DB, lib utils.EpisodeLinks, ambiguous map[string]bool) error {
 	unlock, ok := concurrency.TryLockEpisode(check.episode.ID)
 	if !ok {
 		return errors.New("episode is busy")
@@ -446,6 +463,9 @@ func (check checkedEpisode) repair(db *sqlx.DB, lib utils.EpisodeLinks) error {
 		if c.Name == "" {
 			continue
 		}
+		if dest, ok := lib.MovedExpectedPath(check.showName, check.episode, c); ok && ambiguous[dest] {
+			continue
+		}
 		path, err := lib.Repair(check.showName, check.episode, c)
 		if os.IsNotExist(err) {
 			continue
@@ -454,7 +474,9 @@ func (check checkedEpisode) repair(db *sqlx.DB, lib utils.EpisodeLinks) error {
 			return err
 		}
 		if path != "" && c.FilePath != path {
-			lib.Registered[path] = c.ID
+			if lib.Registered[path] != -1 {
+				lib.Registered[path] = c.ID
+			}
 			c.FilePath = path
 			if err := repo.Update(c); err != nil {
 				return err

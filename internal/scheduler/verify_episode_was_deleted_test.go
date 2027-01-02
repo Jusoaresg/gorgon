@@ -992,7 +992,7 @@ func TestFileCheck_RechecksTitlesBeforeRepair(t *testing.T) {
 func TestFileCheck_RecordsExpectedPathAfterRootChange(t *testing.T) {
 	db, id, cfg := fileCheckFixture(t)
 	cfg.LinkMode = utils.LinkModeHardlink
-	old := filepath.Join(t.TempDir(), "Test Show - S1E1 - Pilot.mkv")
+	old := filepath.Join(t.TempDir(), "Test Show", "Season 1", "Test Show - S1E1 - Pilot.mkv")
 	path := filepath.Join(cfg.ShowsFolder, "Test Show", "Season 1", filepath.Base(old))
 	require.NoError(t, os.WriteFile(path, []byte("library"), 0644))
 	original, err := os.Lstat(path)
@@ -1037,4 +1037,379 @@ func TestFileCheck_SingleStalePathNamesAffectedSeason(t *testing.T) {
 	assert.Equal(t, health.StatusDegraded, worker.Status)
 	assert.Contains(t, worker.Detail, "Test Show, season 1")
 	assert.Contains(t, worker.Detail, "1 episode")
+}
+
+func TestFileCheck_DoesNotAdoptUnrelatedOrLegacyPath(t *testing.T) {
+	cases := []struct {
+		name      string
+		setupPath func(t *testing.T, cfg *schemas.ConfigFile) string
+	}{
+		{
+			name: "saved path with another name",
+			setupPath: func(t *testing.T, _ *schemas.ConfigFile) string {
+				return filepath.Join(t.TempDir(), "Test Show", "Season 1", "Show.S01E01.720p.mkv")
+			},
+		},
+		{
+			name: "saved path in another season folder",
+			setupPath: func(t *testing.T, _ *schemas.ConfigFile) string {
+				return filepath.Join(t.TempDir(), "Test Show", "Season 2", "Test Show - S1E1 - Pilot.mkv")
+			},
+		},
+		{
+			name: "saved path without season folder",
+			setupPath: func(t *testing.T, _ *schemas.ConfigFile) string {
+				return filepath.Join(t.TempDir(), "Test Show - S1E1 - Pilot.mkv")
+			},
+		},
+		{
+			name: "saved path equal to download folder v0.3.0",
+			setupPath: func(_ *testing.T, cfg *schemas.ConfigFile) string {
+				return cfg.QBittorrentDownloadFolder
+			},
+		},
+		{
+			name: "download folder matching expected season and filename",
+			setupPath: func(t *testing.T, cfg *schemas.ConfigFile) string {
+				dlDir := filepath.Join(t.TempDir(), "Season 1", "Test Show - S1E1 - Pilot.mkv")
+				require.NoError(t, os.MkdirAll(dlDir, 0755))
+				cfg.QBittorrentDownloadFolder = dlDir
+				return dlDir
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db, id, _, _, cleanup := seedDownloadedEpisode(t, []string{"Pilot.mkv"}, "")
+			defer cleanup()
+			cfg := &schemas.ConfigFile{
+				ShowsFolder:               t.TempDir(),
+				QBittorrentDownloadFolder: t.TempDir(),
+				LinkMode:                  utils.LinkModeHardlink,
+			}
+			saved := tc.setupPath(t, cfg)
+			ownFile := filepath.Join(cfg.ShowsFolder, "Test Show", "Season 1", "Test Show - S1E1 - Pilot.mkv")
+			require.NoError(t, os.MkdirAll(filepath.Dir(ownFile), 0755))
+			require.NoError(t, os.WriteFile(ownFile, []byte("personal 4k copy"), 0644))
+			db.MustExec("UPDATE episode_contents SET file_path=? WHERE episode_id=?", saved, id)
+
+			assert.Empty(t, runFileCheck(t, db, cfg).deleteFiles)
+
+			repo := epContentRepository.NewEpisodeContentRepository(db)
+			c, err := repo.GetByEpisodeId(id)
+			require.NoError(t, err)
+			assert.Equal(t, saved, c.FilePath, "periodic check must not adopt an unrelated or download folder path")
+
+			// A later title change must not rename the person's own file.
+			oldEp := episodeModel.Episode{Season: 1, Number: 1, Name: "Pilot"}
+			newEp := episodeModel.Episode{Season: 1, Number: 1, Name: "Pilot Final"}
+			_, _ = utils.ReconcileEpisodeLink(cfg.ShowsFolder, cfg.QBittorrentDownloadFolder, "Test Show", "Test Show", oldEp, newEp, c, cfg.LinkMode)
+
+			data, err := os.ReadFile(ownFile)
+			require.NoError(t, err, "person's own file must remain at its original name")
+			assert.Equal(t, "personal 4k copy", string(data))
+			renamed := filepath.Join(filepath.Dir(ownFile), "Test Show - S1E1 - Pilot Final.mkv")
+			assert.NoFileExists(t, renamed)
+		})
+	}
+}
+
+func TestFileCheck_MovedRootSubtitlesDoNotStealEachOther(t *testing.T) {
+	for _, ptFirst := range []bool{true, false} {
+		name := "srt then pt-BR"
+		if ptFirst {
+			name = "pt-BR then srt"
+		}
+		t.Run(name, func(t *testing.T) {
+			db, id, _, _, cleanup := seedDownloadedEpisode(t, nil, "")
+			defer cleanup()
+			cfg := &schemas.ConfigFile{
+				ShowsFolder:               t.TempDir(),
+				QBittorrentDownloadFolder: t.TempDir(),
+				LinkMode:                  utils.LinkModeHardlink,
+			}
+			oldSeason := filepath.Join(t.TempDir(), "Test Show", "Season 1")
+			newSeason := filepath.Join(cfg.ShowsFolder, "Test Show", "Season 1")
+			require.NoError(t, os.MkdirAll(newSeason, 0755))
+
+			newBase := filepath.Join(newSeason, "Test Show - S1E1 - Pilot.srt")
+			newPT := filepath.Join(newSeason, "Test Show - S1E1 - Pilot.pt-BR.srt")
+			require.NoError(t, os.WriteFile(newBase, []byte("english subtitle"), 0644))
+			require.NoError(t, os.WriteFile(newPT, []byte("portuguese subtitle"), 0644))
+
+			oldBase := filepath.Join(oldSeason, "Test Show - S1E1 - Pilot.srt")
+			oldPT := filepath.Join(oldSeason, "Test Show - S1E1 - Pilot.pt-BR.srt")
+
+			repo := epContentRepository.NewEpisodeContentRepository(db)
+			rows := []epContentModel.EpisodeContent{
+				{EpisodeId: id, Name: "rel.en.srt", FilePath: oldBase, Size: 100},
+				{EpisodeId: id, Name: "rel.pt-BR.srt", FilePath: oldPT, Size: 100},
+			}
+			if ptFirst {
+				rows[0], rows[1] = rows[1], rows[0]
+			}
+			var enID, ptID int64
+			for _, r := range rows {
+				cid, err := repo.Create(r)
+				require.NoError(t, err)
+				if r.Name == "rel.en.srt" {
+					enID = cid
+				} else {
+					ptID = cid
+				}
+			}
+
+			for range 2 {
+				assert.Empty(t, runFileCheck(t, db, cfg).deleteFiles)
+				assert.Equal(t, "ok", checkHealth(t).Status)
+
+				enRow, err := repo.GetById(enID)
+				require.NoError(t, err)
+				ptRow, err := repo.GetById(ptID)
+				require.NoError(t, err)
+
+				assert.Equal(t, newBase, enRow.FilePath, "base subtitle row should record the moved base subtitle")
+				assert.Equal(t, oldPT, ptRow.FilePath, "pt-BR subtitle row must never steal the base subtitle")
+
+				enData, err := os.ReadFile(newBase)
+				require.NoError(t, err)
+				assert.Equal(t, "english subtitle", string(enData))
+				ptData, err := os.ReadFile(newPT)
+				require.NoError(t, err)
+				assert.Equal(t, "portuguese subtitle", string(ptData))
+			}
+		})
+	}
+}
+
+func TestFileCheck_AmbiguousMovedPathClaimsLeaveRowsUnchanged(t *testing.T) {
+	for _, sameOldPath := range []bool{true, false} {
+		name := "different old roots"
+		if sameOldPath {
+			name = "same old path"
+		}
+		t.Run(name, func(t *testing.T) {
+			db, id, _, _, cleanup := seedDownloadedEpisode(t, nil, "")
+			defer cleanup()
+			cfg := &schemas.ConfigFile{
+				ShowsFolder:               t.TempDir(),
+				QBittorrentDownloadFolder: t.TempDir(),
+				LinkMode:                  utils.LinkModeHardlink,
+			}
+			newFile := filepath.Join(cfg.ShowsFolder, "Test Show", "Season 1", "Test Show - S1E1 - Pilot.srt")
+			require.NoError(t, os.MkdirAll(filepath.Dir(newFile), 0755))
+			require.NoError(t, os.WriteFile(newFile, []byte("subtitle"), 0644))
+
+			old1 := filepath.Join(t.TempDir(), "Test Show", "Season 1", "Test Show - S1E1 - Pilot.srt")
+			old2 := old1
+			if !sameOldPath {
+				old2 = filepath.Join(t.TempDir(), "Test Show", "Season 1", "Test Show - S1E1 - Pilot.srt")
+			}
+
+			repo := epContentRepository.NewEpisodeContentRepository(db)
+			id1, err := repo.Create(epContentModel.EpisodeContent{EpisodeId: id, Name: "a.srt", FilePath: old1, Size: 100})
+			require.NoError(t, err)
+			id2, err := repo.Create(epContentModel.EpisodeContent{EpisodeId: id, Name: "b.srt", FilePath: old2, Size: 100})
+			require.NoError(t, err)
+
+			assert.Empty(t, runFileCheck(t, db, cfg).deleteFiles)
+
+			c1, err := repo.GetById(id1)
+			require.NoError(t, err)
+			c2, err := repo.GetById(id2)
+			require.NoError(t, err)
+			assert.Equal(t, old1, c1.FilePath)
+			assert.Equal(t, old2, c2.FilePath)
+		})
+	}
+}
+
+func TestFileCheck_UnconfirmedEpisodeWithoutDownloadsStillRepairsHealthy(t *testing.T) {
+	for _, kind := range []string{"no contents", "stale path"} {
+		t.Run(kind, func(t *testing.T) {
+			db, ep1ID, episodes, _, cleanup := seedDownloadedEpisode(t, []string{"Pilot.mkv"}, "")
+			defer cleanup()
+			cfg := &schemas.ConfigFile{
+				ShowsFolder:               t.TempDir(),
+				QBittorrentDownloadFolder: t.TempDir(),
+				LinkMode:                  utils.LinkModeHardlink,
+			}
+			oldEp1 := filepath.Join(t.TempDir(), "Test Show", "Season 1", "Test Show - S1E1 - Pilot.mkv")
+			newEp1 := filepath.Join(cfg.ShowsFolder, "Test Show", "Season 1", "Test Show - S1E1 - Pilot.mkv")
+			require.NoError(t, os.MkdirAll(filepath.Dir(newEp1), 0755))
+			require.NoError(t, os.WriteFile(newEp1, []byte("library video"), 0644))
+			db.MustExec("UPDATE episode_contents SET file_path=? WHERE episode_id=?", oldEp1, ep1ID)
+
+			ep, err := episodes.GetByID(ep1ID)
+			require.NoError(t, err)
+			ep.Number, ep.Name = 2, "Second"
+			ep2ID, err := episodes.Create(ep)
+			require.NoError(t, err)
+			if kind == "stale path" {
+				contents := epContentRepository.NewEpisodeContentRepository(db)
+				_, err = contents.Create(epContentModel.EpisodeContent{
+					EpisodeId: ep2ID,
+					Name:      "Second.mkv",
+					FilePath:  filepath.Join(t.TempDir(), "Test Show", "Season 1", "Test Show - S1E2 - Second.mkv"),
+				})
+				require.NoError(t, err)
+			}
+
+			qbit := runFileCheck(t, db, cfg)
+			assert.Empty(t, qbit.deleteFiles)
+
+			repo := epContentRepository.NewEpisodeContentRepository(db)
+			c1, err := repo.GetByEpisodeId(ep1ID)
+			require.NoError(t, err)
+			assert.Equal(t, newEp1, c1.FilePath, "healthy episode should still be repaired when another episode is unconfirmed")
+
+			ep2, err := episodes.GetByID(ep2ID)
+			require.NoError(t, err)
+			assert.Equal(t, episodeModel.TrackingDownloaded, ep2.Tracking, "unconfirmed episode must stay downloaded")
+
+			worker := checkHealth(t)
+			assert.Equal(t, health.StatusDegraded, worker.Status)
+			assert.Contains(t, worker.Detail, "1 episode")
+			assert.Contains(t, worker.Detail, "Test Show, season 1")
+		})
+	}
+}
+
+func TestFileCheck_UnconfirmedGuardDoesNotAllowRemovalOrUnprovenRepair(t *testing.T) {
+	t.Run("confirmed missing without downloads is not removed", func(t *testing.T) {
+		db, ep1ID, episodes, _, cleanup := seedDownloadedEpisode(t, []string{"Pilot.mkv"}, "hash1")
+		defer cleanup()
+		cfg := &schemas.ConfigFile{
+			ShowsFolder:               t.TempDir(),
+			QBittorrentDownloadFolder: t.TempDir(),
+			LinkMode:                  utils.LinkModeHardlink,
+		}
+		// ep1 is confirmed missing (empty file_path, absent everywhere).
+		// ep2 is healthy in ShowsFolder without downloads.
+		addSecondDownload(t, db, ep1ID, cfg, false, true)
+
+		qbit := runFileCheck(t, db, cfg)
+		assert.Empty(t, qbit.deleteFiles)
+		ep1, err := episodes.GetByID(ep1ID)
+		require.NoError(t, err)
+		assert.Equal(t, episodeModel.TrackingDownloaded, ep1.Tracking)
+		assert.Equal(t, health.StatusDegraded, checkHealth(t).Status)
+	})
+
+	t.Run("library folder not proven available blocks repair and cleanup", func(t *testing.T) {
+		db, ep1ID, episodes, _, cleanup := seedDownloadedEpisode(t, nil, "")
+		defer cleanup()
+		cfg := &schemas.ConfigFile{
+			ShowsFolder:               t.TempDir(),
+			QBittorrentDownloadFolder: t.TempDir(),
+			LinkMode:                  utils.LinkModeHardlink,
+		}
+		// ep1 has 0 contents (unconfirmed). No healthy library file proves ShowsFolder is available.
+		emptySeason := filepath.Join(cfg.ShowsFolder, "Test Show", "Season 2")
+		require.NoError(t, os.MkdirAll(emptySeason, 0755))
+
+		// Add ep2 with a stat error (symlink loop) so it cannot serve as library evidence.
+		ep, err := episodes.GetByID(ep1ID)
+		require.NoError(t, err)
+		ep.Number, ep.Name = 2, "Second"
+		ep2ID, err := episodes.Create(ep)
+		require.NoError(t, err)
+		loop := filepath.Join(cfg.ShowsFolder, "Test Show", "Season 1", "loop.mkv")
+		require.NoError(t, os.MkdirAll(filepath.Dir(loop), 0755))
+		require.NoError(t, os.Symlink(loop, loop))
+		contents := epContentRepository.NewEpisodeContentRepository(db)
+		_, err = contents.Create(epContentModel.EpisodeContent{EpisodeId: ep2ID, Name: "Second.mkv", FilePath: loop})
+		require.NoError(t, err)
+
+		qbit := runFileCheck(t, db, cfg)
+		assert.Empty(t, qbit.deleteFiles)
+		assert.DirExists(t, emptySeason, "empty folder must not be removed when library folder is not proven available")
+		assert.Equal(t, health.StatusDegraded, checkHealth(t).Status)
+	})
+}
+
+func TestFileCheck_SharedDoubleEpisodeKeepsSingleFile(t *testing.T) {
+	for _, mode := range []string{utils.LinkModeSymlink, utils.LinkModeHardlink} {
+		t.Run(mode, func(t *testing.T) {
+			db, ep1ID, episodes, _, cleanup := seedDownloadedEpisode(t, []string{"Show.S01E01E02.mkv"}, "")
+			defer cleanup()
+			cfg := &schemas.ConfigFile{
+				ShowsFolder:               t.TempDir(),
+				QBittorrentDownloadFolder: t.TempDir(),
+				LinkMode:                  mode,
+			}
+			ep, err := episodes.GetByID(ep1ID)
+			require.NoError(t, err)
+			ep.Number, ep.Name = 2, "Second"
+			ep2ID, err := episodes.Create(ep)
+			require.NoError(t, err)
+
+			source := filepath.Join(cfg.QBittorrentDownloadFolder, "Show.S01E01E02.mkv")
+			require.NoError(t, os.WriteFile(source, []byte("double episode"), 0644))
+			seasonDir := filepath.Join(cfg.ShowsFolder, "Test Show", "Season 1")
+			shared := filepath.Join(seasonDir, "Show.S01E01E02.mkv")
+			require.NoError(t, utils.CreateMediaLink(source, shared, mode))
+
+			db.MustExec("UPDATE episode_contents SET file_path=? WHERE episode_id=?", shared, ep1ID)
+			contents := epContentRepository.NewEpisodeContentRepository(db)
+			_, err = contents.Create(epContentModel.EpisodeContent{
+				EpisodeId: ep2ID,
+				Name:      "Show.S01E01E02.mkv",
+				FilePath:  shared,
+				Size:      1024,
+			})
+			require.NoError(t, err)
+
+			for range 2 {
+				assert.Empty(t, runFileCheck(t, db, cfg).deleteFiles)
+				assert.Equal(t, "ok", checkHealth(t).Status)
+
+				entries, err := os.ReadDir(seasonDir)
+				require.NoError(t, err)
+				require.Len(t, entries, 1, "shared double episode file must stay as a single file without extra links")
+				assert.Equal(t, "Show.S01E01E02.mkv", entries[0].Name())
+
+				for _, id := range []int64{ep1ID, ep2ID} {
+					c, err := contents.GetByEpisodeId(id)
+					require.NoError(t, err)
+					assert.Equal(t, shared, c.FilePath)
+				}
+				data, err := os.ReadFile(shared)
+				require.NoError(t, err)
+				assert.Equal(t, "double episode", string(data))
+			}
+		})
+	}
+}
+
+// Without the show name in the file name, only the folder tells two shows apart.
+func TestFileCheck_MovedPathMustMatchShowFolder(t *testing.T) {
+	for folder, adopted := range map[string]bool{"Test Show": true, "Other Show": false} {
+		t.Run(folder, func(t *testing.T) {
+			db, id, _, _, cleanup := seedDownloadedEpisode(t, []string{"Pilot.mkv"}, "")
+			defer cleanup()
+			cfg := &schemas.ConfigFile{
+				ShowsFolder:               t.TempDir(),
+				QBittorrentDownloadFolder: t.TempDir(),
+				LinkMode:                  utils.LinkModeHardlink,
+				EpisodeNamingTemplate:     "S{season:02}E{episode:02}",
+			}
+			path := filepath.Join(cfg.ShowsFolder, "Test Show", "Season 1", "S01E01.mkv")
+			require.NoError(t, os.MkdirAll(filepath.Dir(path), 0755))
+			require.NoError(t, os.WriteFile(path, []byte("library"), 0644))
+			saved := filepath.Join(t.TempDir(), folder, "Season 1", "S01E01.mkv")
+			db.MustExec("UPDATE episode_contents SET file_path=? WHERE episode_id=?", saved, id)
+
+			assert.Empty(t, runFileCheck(t, db, cfg).deleteFiles)
+			repo := epContentRepository.NewEpisodeContentRepository(db)
+			c, err := repo.GetByEpisodeId(id)
+			require.NoError(t, err)
+			want := saved
+			if adopted {
+				want = path
+			}
+			assert.Equal(t, want, c.FilePath)
+			assert.FileExists(t, path)
+		})
+	}
 }

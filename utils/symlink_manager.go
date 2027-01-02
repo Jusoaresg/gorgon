@@ -818,6 +818,76 @@ func (lib EpisodeLinks) reserved(path string, c epContentModel.EpisodeContent) b
 	return ok && id != c.ID
 }
 
+// MovedExpectedPath returns the expected library path when a missing download
+// leaves a saved path from an earlier library root that unambiguously matches it.
+func (lib EpisodeLinks) MovedExpectedPath(show string, ep episodeModel.Episode, c epContentModel.EpisodeContent) (string, bool) {
+	if lib.ShowsFolder == "" || lib.DownloadFolder == "" || !filepath.IsLocal(c.Name) || !filepath.IsLocal(NormalizeFileName(show)) {
+		return "", false
+	}
+	source, err := filepath.Abs(filepath.Join(lib.DownloadFolder, c.Name))
+	if err != nil {
+		return "", false
+	}
+	if _, err := os.Stat(source); !os.IsNotExist(err) {
+		return "", false
+	}
+	dest, err := SymlinkPathForEpisodeWithTemplate(lib.ShowsFolder, show, ep, c, lib.NamingTemplate)
+	if err != nil || !lib.movedExpectedPath(c, dest) {
+		return "", false
+	}
+	return dest, true
+}
+
+func (lib EpisodeLinks) movedExpectedPath(c epContentModel.EpisodeContent, dest string) bool {
+	if c.FilePath == "" || !filepath.IsAbs(c.FilePath) ||
+		strings.HasSuffix(c.FilePath, string(filepath.Separator)) || strings.HasSuffix(c.FilePath, "/") {
+		return false
+	}
+	saved := filepath.Clean(c.FilePath)
+	showDir := filepath.Base(filepath.Dir(filepath.Dir(saved)))
+	if filepath.Base(saved) != filepath.Base(dest) ||
+		filepath.Base(filepath.Dir(saved)) != filepath.Base(filepath.Dir(dest)) ||
+		showDir != filepath.Base(filepath.Dir(filepath.Dir(dest))) {
+		return false
+	}
+	absSaved, err := filepath.Abs(saved)
+	if err != nil {
+		return false
+	}
+	absShows, err := filepath.Abs(lib.ShowsFolder)
+	if err != nil {
+		return false
+	}
+	if rel, err := filepath.Rel(absShows, absSaved); err == nil && (rel == "." || filepath.IsLocal(rel)) {
+		return false
+	}
+	absDownloads, err := filepath.Abs(lib.DownloadFolder)
+	if err != nil {
+		return false
+	}
+	if rel, err := filepath.Rel(absDownloads, absSaved); err == nil && (rel == "." || filepath.IsLocal(rel)) {
+		return false
+	}
+	if info, err := os.Lstat(absSaved); err == nil && info.IsDir() {
+		return false
+	}
+	if lib.reserved(absSaved, c) || lib.reserved(dest, c) {
+		return false
+	}
+	for regPath, regID := range lib.Registered {
+		regClean := filepath.Clean(regPath)
+		if regClean == saved && regID == c.ID && c.ID > 0 {
+			continue
+		}
+		if filepath.Base(regClean) == filepath.Base(dest) &&
+			filepath.Base(filepath.Dir(regClean)) == filepath.Base(filepath.Dir(dest)) &&
+			filepath.Base(filepath.Dir(filepath.Dir(regClean))) == showDir {
+			return false
+		}
+	}
+	return true
+}
+
 // FindSourceEntry recognizes a previous title by file identity. An episode
 // number alone does not distinguish different releases or subtitle tracks.
 func (lib EpisodeLinks) FindSourceEntry(dir string, ep episodeModel.Episode, c epContentModel.EpisodeContent, src os.FileInfo) (string, error) {
@@ -979,6 +1049,15 @@ func (lib EpisodeLinks) reconcile(oldShow, show string, oldEp, ep episodeModel.E
 			}
 		}
 	}
+	if stored != "" && lib.Registered[stored] == -1 && src != nil {
+		info, err := os.Stat(stored)
+		if err != nil && !os.IsNotExist(err) {
+			return "", err
+		}
+		if info != nil && os.SameFile(info, src) {
+			return stored, nil
+		}
+	}
 	if stored != "" && !lib.reserved(stored, c) {
 		info, err := os.Lstat(stored)
 		if err != nil && !os.IsNotExist(err) {
@@ -1010,8 +1089,9 @@ func (lib EpisodeLinks) reconcile(oldShow, show string, oldEp, ep episodeModel.E
 	}
 	if src == nil {
 		// After a library move the old absolute path can be outside the
-		// current root. Record the expected file without modifying it.
-		if mode == periodicRepair && stored == "" && c.FilePath != "" && !lib.reserved(dest, c) {
+		// current root. Record the expected file only when the saved path
+		// clearly matches it.
+		if mode == periodicRepair && stored == "" && lib.movedExpectedPath(c, dest) {
 			if info, err := os.Lstat(dest); err == nil && info.Mode().IsRegular() {
 				return dest, nil
 			}
@@ -1207,7 +1287,7 @@ func (lib EpisodeLinks) CheckMissingLink(c epContentModel.EpisodeContent, remove
 	if err != nil {
 		return err
 	}
-	if lib.Registered[path] != c.ID {
+	if id, ok := lib.Registered[path]; !ok || c.ID <= 0 || id != c.ID {
 		return os.ErrInvalid
 	}
 	source, err := filepath.Abs(filepath.Join(lib.DownloadFolder, c.Name))

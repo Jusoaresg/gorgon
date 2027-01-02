@@ -183,7 +183,7 @@ func (s *Service) Check(ctx context.Context) SystemHealth {
 			alerts = append(alerts, HealthAlert{
 				Severity: "warning",
 				Code:     "verify_deleted_incomplete",
-				Title:    "Some Episodes Could Not Be Checked",
+				Title:    "Library File Check Needs Attention",
 				Detail:   w.Detail,
 			})
 		}
